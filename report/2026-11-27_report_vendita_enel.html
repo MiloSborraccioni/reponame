@@ -32,7 +32,8 @@
   tr.sub td { background: #f6f8fb; }
   .section { break-inside: avoid; }
   .note { font-size: 8.5pt; color: #666; margin-top: 4pt; }
-  .box { border: 1px solid #ddd; border-left: 3px solid #999; padding: 6pt 10pt; font-size: 9.5pt; margin: 10pt 0 0 0; background: #fafafa; }
+  .box { border: 1px solid #ddd; border-left: 3px solid #999; padding: 5pt 10pt; font-size: 9pt; margin: 8pt 0 0 0; background: #fafafa; }
+  .kpis { margin-top: 12pt; }
   .footer { font-size: 8pt; color: #666; border-top: 1px solid #ddd; padding-top: 6pt; margin-top: 18pt; }
   .pagebreak { break-before: page; }
 </style>
@@ -44,13 +45,13 @@
 <p class="meta">Acquisto 09/10/2026 (ordine n. 55686492) · Vendita 27/11/2026 (ordine n. 56124210) · Documento per uso interno e per la contabilità</p>
 
 <div class="kpis">
-  <div class="kpi"><div class="v pos">910,49 €</div><div class="l">Plusvalenza netta sulla quota venduta (al netto di tutti i costi)</div></div>
-  <div class="kpi"><div class="v pos">+8,21 %</div><div class="l">Rendimento netto sul costo di carico della quota venduta</div></div>
-  <div class="kpi"><div class="v">11.995,44 €</div><div class="l">Controvalore netto incassato</div></div>
+  <div class="kpi"><div class="v pos">1.239,11 €</div><div class="l">Plusvalenza netta (al netto di tutti i costi)</div></div>
+  <div class="kpi"><div class="v pos">+8,27 %</div><div class="l">Rendimento netto sul costo totale di acquisto</div></div>
+  <div class="kpi"><div class="v">16.229,59 €</div><div class="l">Controvalore netto incassato</div></div>
   <div class="kpi"><div class="v">49 giorni</div><div class="l">Periodo di detenzione (09/10/2026 → 27/11/2026)</div></div>
 </div>
 
-<div class="box"><b>Vendita parziale.</b> Sono state vendute 1.246 azioni delle 1.685 acquistate il 09/10/2026 (73,95 % della posizione). Restano in portafoglio 439 azioni. Il costo di acquisto e i relativi oneri sono attribuiti alla quota venduta in proporzione alla quantità (1.246 / 1.685).</div>
+<div class="box"><b>Nota sulla quantità.</b> La vendita ha chiuso integralmente la posizione di 1.685 azioni. Il dettaglio ordine n. 56124210 riporta una quantità eseguita di 1.246, non corretta: i controvalori di vendita sono stati ricalcolati su 1.685 azioni al prezzo eseguito di 9,645 €. I costi dell'operazione sono quelli indicati nell'eseguito.</div>
 
 <div class="section">
 <h2>1. Strumento finanziario</h2>
@@ -74,37 +75,37 @@
   <tbody>
     <tr><td>Data operazione</td><td class="r">09/10/2026</td><td class="r">27/11/2026</td></tr>
     <tr><td>Numero ordine</td><td class="r">55686492</td><td class="r">56124210</td></tr>
-    <tr><td>Quantità</td><td class="r">1.685 azioni</td><td class="r">1.246 azioni (73,95 % della posizione)</td></tr>
+    <tr><td>Quantità</td><td class="r">1.685 azioni</td><td class="r">1.685 azioni (100 % della posizione)</td></tr>
     <tr><td>Prezzo medio eseguito</td><td class="r">8,880 €</td><td class="r">9,645 €</td></tr>
-    <tr><td>Controvalore lordo</td><td class="r">14.962,80 €</td><td class="r">12.017,67 €</td></tr>
+    <tr><td>Controvalore lordo</td><td class="r">14.962,80 €</td><td class="r">16.251,82 €</td></tr>
     <tr><td>Costi dell'operazione</td><td class="r">27,68 €</td><td class="r">22,23 €</td></tr>
-    <tr class="sub"><td>Controvalore netto</td><td class="r">14.990,48 € (addebitato)</td><td class="r">11.995,44 € (accreditato)</td></tr>
-    <tr><td>Costo / ricavo unitario netto</td><td class="r">8,896 €</td><td class="r">9,627 €</td></tr>
+    <tr class="sub"><td>Controvalore netto</td><td class="r">14.990,48 € (addebitato)</td><td class="r">16.229,59 € (accreditato)</td></tr>
+    <tr><td>Costo / ricavo unitario netto</td><td class="r">8,896 €</td><td class="r">9,632 €</td></tr>
     <tr><td>Tipo ordine</td><td class="r w">Al mercato, Esegui o Cancella, fase Continua</td><td class="r w">Al mercato, Esegui o Cancella, fase Continua</td></tr>
-    <tr><td>Esecuzione</td><td class="r">Integrale (1.685/1.685)</td><td class="r">Integrale (1.246/1.246)</td></tr>
+    <tr><td>Esecuzione</td><td class="r">Integrale (1.685/1.685)</td><td class="r">Integrale (1.685/1.685)</td></tr>
   </tbody>
 </table>
-<p class="note">Fonte: dettaglio ordini ed eseguiti Banca Sella n. 55686492 del 09/10/2026 e n. 56124210 del 27/11/2026.</p>
+<p class="note">Fonte: eseguiti Banca Sella n. 55686492 (09/10/2026) e n. 56124210 (27/11/2026); controvalori di vendita su 1.685 azioni.</p>
 </div>
 
 <div class="section pagebreak">
-<h2>3. Calcolo della plusvalenza sulla quota venduta</h2>
+<h2>3. Calcolo della plusvalenza</h2>
 <table>
   <thead><tr><th style="width:34%">Passaggio</th><th class="r" style="width:18%">Importo</th><th>Note</th></tr></thead>
   <tbody>
-    <tr><td>Controvalore lordo di vendita</td><td class="r">12.017,67 €</td><td>1.246 × 9,645 €</td></tr>
+    <tr><td>Controvalore lordo di vendita</td><td class="r">16.251,82 €</td><td>1.685 × 9,645 €</td></tr>
     <tr><td>– Costi di vendita</td><td class="r">– 22,23 €</td><td>Costo operazione da eseguito</td></tr>
-    <tr class="sub"><td>= Controvalore netto incassato</td><td class="r">11.995,44 €</td><td>Importo accreditato sul conto</td></tr>
-    <tr><td>– Costo lordo di acquisto della quota venduta</td><td class="r">– 11.064,48 €</td><td>1.246 × 8,880 € del 09/10/2026</td></tr>
-    <tr><td>– Costi di acquisto pro-quota</td><td class="r">– 20,47 €</td><td>27,68 € × 1.246 / 1.685</td></tr>
-    <tr class="total"><td>= Plusvalenza netta</td><td class="r">910,49 €</td><td>+8,21 % sul costo di carico della quota venduta (11.084,95 €)</td></tr>
+    <tr class="sub"><td>= Controvalore netto incassato</td><td class="r">16.229,59 €</td><td>Importo accreditato sul conto</td></tr>
+    <tr><td>– Controvalore lordo di acquisto</td><td class="r">– 14.962,80 €</td><td>1.685 × 8,880 € del 09/10/2026</td></tr>
+    <tr><td>– Costi di acquisto</td><td class="r">– 27,68 €</td><td>Costo operazione da eseguito</td></tr>
+    <tr class="total"><td>= Plusvalenza netta</td><td class="r">1.239,11 €</td><td>+8,27 % sul costo totale di acquisto (14.990,48 €)</td></tr>
   </tbody>
 </table>
 
 <div class="kpis">
-  <div class="kpi"><div class="v">953,19 €</div><div class="l">Plusvalenza lorda (prezzo vendita − prezzo acquisto)</div></div>
+  <div class="kpi"><div class="v">1.289,02 €</div><div class="l">Plusvalenza lorda (prezzo vendita − prezzo acquisto)</div></div>
   <div class="kpi"><div class="v">+8,61 %</div><div class="l">Rendimento lordo</div></div>
-  <div class="kpi"><div class="v">42,70 €</div><div class="l">Costi attribuiti alla quota venduta (0,39 % del capitale)</div></div>
+  <div class="kpi"><div class="v">49,91 €</div><div class="l">Costi totali A/R (0,33 % del capitale)</div></div>
   <div class="kpi"><div class="v">0,765 €</div><div class="l">Guadagno lordo per azione</div></div>
 </div>
 </div>
@@ -112,27 +113,13 @@
 <div class="section">
 <h3>Dettaglio costi dell'operazione</h3>
 <table>
-  <thead><tr><th>Voce</th><th class="r">Acquisto 09/10</th><th class="r">Vendita 27/11</th><th class="r">Attribuito alla quota venduta</th></tr></thead>
+  <thead><tr><th>Voce</th><th class="r">Acquisto 09/10</th><th class="r">Vendita 27/11</th><th class="r">Totale</th></tr></thead>
   <tbody>
-    <tr><td>Costo operazione da eseguito (commissioni e spese)</td><td class="r">27,68 €</td><td class="r">22,23 €</td><td class="r">42,70 €</td></tr>
-    <tr><td>Incidenza sul controvalore lordo</td><td class="r">0,18 %</td><td class="r">0,18 %</td><td class="r">0,39 %</td></tr>
-    <tr><td>Quota di costo di acquisto attribuita</td><td class="r">1.246 / 1.685 = 73,95 %</td><td class="r">—</td><td class="r">20,47 €</td></tr>
+    <tr><td>Costo operazione da eseguito (commissioni e spese)</td><td class="r">27,68 €</td><td class="r">22,23 €</td><td class="r">49,91 €</td></tr>
+    <tr><td>Incidenza sul controvalore lordo</td><td class="r">0,18 %</td><td class="r">0,14 %</td><td class="r">0,33 %</td></tr>
   </tbody>
 </table>
 <p class="note">Fonte: campo "Costo operazione" degli eseguiti Banca Sella. Il dettaglio per singola voce di costo non è riportato negli eseguiti.</p>
-</div>
-
-<div class="section">
-<h3>Posizione residua dopo la vendita</h3>
-<table>
-  <thead><tr><th style="width:34%">Voce</th><th class="r">Valore</th><th>Note</th></tr></thead>
-  <tbody>
-    <tr><td>Azioni rimanenti in portafoglio</td><td class="r">439</td><td>1.685 − 1.246</td></tr>
-    <tr><td>Costo lordo residuo</td><td class="r">3.898,32 €</td><td>439 × 8,880 €</td></tr>
-    <tr><td>Costi di acquisto residui</td><td class="r">7,21 €</td><td>27,68 € − 20,47 €</td></tr>
-    <tr class="sub"><td>Costo di carico residuo</td><td class="r">3.905,53 €</td><td>14.990,48 € − 11.084,95 € (8,896 € per azione)</td></tr>
-  </tbody>
-</table>
 </div>
 
 <p class="footer">Importi in euro, arrotondati al centesimo (prezzi unitari a tre decimali). Fonti: eseguiti Banca Sella n. 55686492 (09/10/2026) e n. 56124210 (27/11/2026). Report redatto il 27/11/2026.</p>
