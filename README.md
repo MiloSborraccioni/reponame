@@ -1,204 +1,255 @@
-# Liquidity Buy Zones per TradingView (1D / 1W)
+# Ingressi su ritracciamento [A/B] per TradingView (1D / 1W)
 
-Indicatore Pine Script v6 che legge la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
+Indicatore Pine Script v6 che segnala dove comprare un'azione per costruire una posizione: un titolo in trend rialzista che ritraccia mentre anche il suo indice sta scendendo. Non è una strategia automatica e non apre operazioni. Mostra il punto d'ingresso con un grado (A o B), la zona d'acquisto, lo stop suggerito e come sono andati i segnali passati sul titolo.
 
-Le soglie non sono uguali per tutti: l'indicatore le tara sugli ultimi 5 anni del titolo che hai sul grafico. Lo script è stato compilato e provato su TradingView (Siemens Energy, GE, Eni) e le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
+La regola è stata scelta su metà dei titoli e sugli anni 2000-2019, poi misurata una volta sola su titoli e anni mai guardati. Lo script è stato confrontato barra per barra con il calcolo in Python, anche sui valori calcolati da TradingView. I numeri sono in [Cosa dicono i test](#cosa-dicono-i-test), compresi quelli che ridimensionano il risultato.
 
-## Come si adatta al titolo
+Nessun ingresso è sicuro. Dopo un segnale di grado A lo stop suggerito è stato toccato entro 20 sedute in circa un caso su cinque. Negli anni 2020-2026 il vantaggio misurato è circa la metà di quello degli anni precedenti e non si distingue con certezza dal caso.
 
-A ogni barra l'indicatore guarda solo le barre precedenti dello stesso titolo, negli ultimi 5 anni, e ne ricava tre soglie. Le barre più vecchie vengono dimenticate: se il titolo cambia modo di muoversi, le soglie lo seguono. Il motivo dei 5 anni è in [Quanta storia usare](#quanta-storia-usare).
+## La regola
 
-| Soglia | Come viene tarata | Effetto |
-|---|---|---|
-| Ampiezza della banda | 33° percentile della distanza dall'EMA 200, in ATR, nelle barre passate chiuse sopra l'EMA | Un titolo che in uptrend corre lontano dalla media ha una banda larga, uno che le resta vicino una banda stretta |
-| Volatilità alta | ATR in percentuale del prezzo sopra la mediana degli ultimi 5 anni del titolo | "Alta" significa alta per quel titolo, non in assoluto |
-| Ribasso profondo | Discesa dal massimo delle ultime 20 barre, in ATR, oltre l'85° percentile delle discese fatte dal titolo sopra l'EMA | Conta quanto è insolito il ribasso per quel titolo |
+Tutto è calcolato sulle barre giornaliere del titolo e del suo indice.
 
-Oggi, sul grafico giornaliero, la banda è larga 4,9 ATR su SPY, 3,8 su NVDA, 3,2 su AAPL, 2,8 su ENI e 2,4 su KO. La prima versione usava 2 ATR per tutti.
+| Condizione | Definizione |
+|---|---|
+| Trend | Chiusura sopra la media a 200 sedute, e la media è più alta di 20 sedute prima |
+| Zona | Chiusura almeno 1 ATR (14 sedute) sotto la EMA a 20 sedute |
+| Indice in calo | L'indice di riferimento ha chiuso almeno il 3% sotto la sua chiusura più alta delle ultime 20 sedute |
+| Conferma 1 | L'indice è sopra la sua media a 200 sedute |
+| Conferma 2 | Ribasso ordinato: in 5 sedute il titolo non ha perso più di 0,75 passi oltre l'indice (un passo è l'ATR in percentuale del prezzo, per la radice di 5) |
+| Conferma 3 | Trend forte: la media a 50 sedute è sopra la media a 200 di almeno 3,5 ATR |
 
-Un ribasso sulla liquidità diventa BUY solo se la volatilità è alta o il ribasso è profondo. Gli altri sono segnali deboli: nei test non hanno dato alcun vantaggio, quindi di default non compaiono.
+- **Grado A**: trend, zona, indice in calo e tutte e tre le conferme.
+- **Grado B**: trend, zona, indice in calo e due conferme su tre.
 
-Finché nella finestra non ci sono 200 barre utili valgono soglie fisse (banda 2 ATR, ribasso profondo da 3 ATR) e il pannello dice quali. Su 1W cinque anni sono circa 260 barre: banda e ribasso restano spesso sulle soglie fisse, a meno di allungare la finestra.
+Il punto centrale è l'indice. Il ritracciamento di un titolo in trend ha reso più del solito solo quando era il mercato a trascinarlo giù. Quando il titolo scende da solo, con l'indice fermo, nello studio non c'è alcun vantaggio: +0,10% rispetto a una barra qualsiasi in trend (t 0,4).
 
-## Come si legge
+L'indice è scelto dal Paese del titolo, oppure a mano nelle impostazioni:
 
-- **Banda di trend.** Va dall'EMA 200 (bordo inferiore) al bordo superiore tarato sul titolo. Chiusura sopra la banda: trend rialzista, banda verde. Chiusura sotto l'EMA: trend ribassista, banda rossa. Chiusura dentro la banda: zona neutra, banda grigia, resta valido l'ultimo trend.
-- **Livelli di liquidità.** Ogni swing low confermato (5 barre più alte a sinistra e a destra) è un livello sotto cui si accumulano gli stop di chi è long. Ogni swing high è un livello sopra cui si accumulano gli stop di chi è short. Un livello resta attivo finché il prezzo non lo supera.
-- **BUY.** Una barra scende sotto almeno uno swing low ancora attivo, chiude comunque sopra la banda, e la volatilità è alta o il ribasso è profondo per quel titolo.
-- **Zona d'acquisto.** Il riquadro verde a destra dell'ultima barra va dal bordo superiore della banda allo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, può nascere un BUY. Gli swing low da cui può nascere un BUY sono tratteggiati in verde, gli altri in grigio.
-- **SELL.** Prima chiusura sotto l'EMA 200 dopo un trend rialzista. Dice che il trend si è rotto, non che il prezzo è a un massimo.
-- **Triangolo verde.** Prima chiusura sopra la banda dopo un trend ribassista o neutro: il trend è tornato rialzista.
-- **Pannello.** In alto a destra, o in un altro angolo scelto negli input. Trend, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori e ampiezza della banda, stato della taratura, volatilità e ribasso di adesso con il loro percentile sulla storia del titolo, barre trascorse dall'ultimo BUY, storico dei BUY sul titolo.
-- **Storico su questo titolo.** Numero di BUY passati, rendimento medio 20 barre dopo (comprando all'apertura successiva) accanto a quello di una barra qualsiasi del titolo, e quota di BUY chiusi in positivo. È una descrizione del passato, non una previsione: nei test i titoli su cui i segnali avevano reso bene fino a quel momento non sono andati meglio degli altri in seguito.
+| Paese del titolo | Indice su TradingView |
+|---|---|
+| Stati Uniti | `SP:SPX` |
+| Germania, Austria | `XETR:DAX` |
+| Francia, Belgio | `EURONEXT:PX1` |
+| Italia | `TVC:FTMIB` |
+| Spagna, Portogallo | `BME:IBC` |
+| Paesi Bassi | `EURONEXT:AEX` |
+| Svizzera | `SIX:SMI` |
+| Regno Unito, Irlanda | `TVC:UKX` |
+| Svezia, Danimarca, Finlandia, Norvegia | `OMXSTO:OMXS30` |
+| Altri | `SP:SPX`, con l'avviso che lì la regola non è stata verificata |
 
-I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 barre di ritardo, quindi non si ridisegnano (nessun repaint).
+### In che senso si adatta al titolo
+
+Le soglie sono misurate in ATR del titolo: un ritracciamento di 1 ATR può valere il 2% per un titolo tranquillo e il 6% per uno nervoso. Il titolo è confrontato con l'indice del suo mercato, non con uno uguale per tutti.
+
+Non ci sono soglie tarate titolo per titolo, e lo storico del titolo non entra nella regola. È una scelta fatta sui dati: i titoli su cui i segnali avevano reso meglio fino a quel momento non sono andati meglio degli altri in seguito ([Lo storico sul titolo non predice](#lo-storico-sul-titolo-non-predice)).
+
+## Cosa si vede sul grafico
+
+- **Medie.** Media a 200 sedute, verde quando il titolo è in trend e grigia quando non lo è. Media a 50 sedute in grigio, EMA a 20 sedute in blu.
+- **Zona d'acquisto.** Banda blu sotto la EMA 20, visibile solo quando il titolo è in trend. Il bordo alto, 1 ATR sotto la EMA, è la soglia: una chiusura lì sotto è "in zona". Il bordo basso, a 3 ATR, è solo un riferimento. La banda è più scura nelle sedute in cui l'indice è in calo: lì una chiusura in zona può diventare un segnale.
+- **Etichetta A (verde).** Prima barra di grado A di un episodio.
+- **Etichetta B (ambra).** Prima barra di un episodio che comincia con un grado B.
+- **Triangoli.** Le altre barre con segnale dello stesso episodio, nel colore del grado. Un episodio è una serie di barre con segnale; ne comincia uno nuovo dopo almeno 10 sedute senza segnali (2 settimane sul grafico 1W).
+- **Puntini rossi.** Lo stop suggerito per ogni barra con segnale: 3 ATR sotto la chiusura. La linea tratteggiata con l'etichetta "Stop" prolunga a destra quello dell'ultimo segnale, e resta sul grafico per 20 sedute (4 settimane sul grafico 1W).
+- **Pannello.** Lo stato in una riga ("INGRESSO A", "In trend: aspettare il ritracciamento", "In zona, ma l'indice non è in calo", "Prezzo tirato: non inseguire", "Fuori trend: non comprare"), poi le condizioni una per una, in verde quelle soddisfatte. Sotto: la zona, lo stop comprando adesso e lo storico sul titolo.
+
+Lo storico conta le barre con segnale già concluse e dice in quanti episodi sono cadute, perché le barre di uno stesso episodio raccontano la stessa occasione. Accanto c'è l'esito medio dopo 20 sedute, comprando all'apertura successiva, e la quota in guadagno. La riga "In trend" dà gli stessi numeri per una barra qualsiasi del titolo in trend, come termine di paragone. È una descrizione del passato su pochi casi, non una previsione.
+
+Il pannello "Completo" aggiunge il valore di ogni conferma, l'indice usato e, nello storico, la quota di segnali in cui lo stop è stato toccato. Tutti i valori sono anche nella finestra dati di TradingView.
 
 ## Installazione su TradingView
 
-1. Apri un grafico su TradingView e imposta il timeframe su `1D` (consigliato) o `1W`.
-2. In basso apri **Pine Editor**, crea un nuovo indicatore e incolla tutto il contenuto di [`pine/liquidity_zones_indicator.pine`](pine/liquidity_zones_indicator.pine).
-3. Premi **Aggiungi al grafico**.
-4. Per ricevere gli avvisi: **Crea avviso**, condizione `LiqZones`, poi scegli fra `BUY: ribasso in trend rialzista`, `SELL: trend rotto` e `Trend tornato rialzista`.
+1. Apri il grafico di un'azione con timeframe `1D` oppure `1W`.
+2. Apri il **Pine Editor**, crea un nuovo indicatore e incolla tutto il contenuto di [`pine/ingressi_ritracciamento.pine`](pine/ingressi_ritracciamento.pine).
+3. Salva e premi **Add to chart**.
 
-Swing, livelli di liquidità e storico dei BUY usano tutte le barre che TradingView carica; la taratura delle soglie usa gli ultimi 5 anni. Con il piano Ultimate il grafico giornaliero arriva a circa 40.000 barre, cioè all'inizio della quotazione per quasi tutti i titoli.
+Su altri timeframe, o con candele non standard come Heikin Ashi e Renko, l'indicatore non dà segnali e il pannello lo dice. Funziona con i prezzi rettificati per i dividendi (ADJ attivo) e con quelli non rettificati: lo studio dà le stesse conclusioni in entrambi i casi (sezione 10 dei risultati).
 
-### Input
+### Impostazioni
 
-| Input | Default | A cosa serve |
+| Impostazione | Default | A cosa serve |
 |---|---|---|
-| Tara le soglie sulla storia del titolo | attivo | Se lo disattivi torna la versione generica: banda fissa e nessun filtro sui BUY |
-| Anni di storia usati per la taratura (0 = tutta) | 5 | Quanto passato conta per le soglie. 0 usa tutta la storia del titolo |
-| Banda: percentile della distanza storica dall'EMA | 33 | Più alto: banda più larga e meno BUY |
-| Volatilità alta: percentile minimo | 50 | Soglia sulla storia dell'ATR in percentuale del prezzo |
-| Ribasso profondo: percentile minimo | 85 | Soglia sulla storia dei ribassi del titolo in uptrend |
-| Ribasso misurato dal massimo delle ultime N barre | 20 | Finestra del massimo recente |
-| Barre di storia richieste per la taratura | 200 | Con meno barre nella finestra valgono le soglie fisse |
-| Senza taratura: ampiezza della banda | 2 ATR | Usata se la taratura è disattivata o la storia non basta |
-| Senza taratura: ribasso profondo | 3 ATR | Usata se la storia non basta |
-| Periodo EMA di trend | 200 | Bordo inferiore della banda |
-| Periodo ATR | 14 | Unità di misura di banda e ribassi |
-| Lunghezza swing | 5 | Barre per lato richieste per confermare uno swing |
-| Livelli attivi massimi per lato | 40 | Quanti swing low e swing high tenere in memoria |
-| Barre dopo il BUY su cui misurare il rendimento | 20 | Orizzonte dello storico nel pannello |
-| Posizione del pannello | In alto a destra | Sposta il pannello in un altro angolo se copre le candele |
-| Grafica | | Mostra o nasconde BUY, segnali deboli, SELL, triangoli, livelli, zona d'acquisto e pannello; colori |
+| Indice | vuoto | Vuoto: l'indice del Paese del titolo. Altrimenti il simbolo che scegli |
+| Segnali di grado B | attivo | Mostra le etichette e i triangoli ambra |
+| Zona di acquisto | attivo | Mostra la banda blu |
+| Medie | attivo | Mostra EMA 20, media 50 e media 200 |
+| Stop suggerito sui segnali | attivo | Mostra i puntini rossi e la linea dello stop |
+| Barre con prezzo tirato | spento | Segna le barre in trend oltre 2 ATR sopra la EMA 20 |
+| Pannello | Compatto | Compatto, Completo o Nascosto |
+| Posizione | In alto a destra | Angolo del grafico in cui sta il pannello |
+| Capitale | 0 | Se maggiore di zero, il pannello calcola quante azioni comprare |
+| Rischio per operazione | 1% | Quota del capitale che si perde se lo stop viene toccato |
 
-I default sono quelli misurati nei test. Ottimizzarli a mano su un singolo grafico fa sembrare l'indicatore molto migliore di quanto sarà in futuro: vedi [Scegliere i parametri titolo per titolo](#scegliere-i-parametri-titolo-per-titolo-non-funziona).
+### Avvisi
+
+In **Create alert** scegli l'indicatore e una di queste condizioni, con attivazione "Once per bar close":
+
+- `Nuovo ingresso A`: compare un'etichetta A.
+- `Nuovo ingresso B`: compare un'etichetta B.
+- `Ingresso A o B (ogni barra)`: ogni barra con segnale.
+- `Trend perso`: il titolo chiude sotto la media a 200 sedute, o la media smette di salire.
+
+## Come usarlo
+
+1. **Aspetta la chiusura.** Durante la seduta lo stato cambia con il prezzo; vale quello a barra chiusa. Nello studio si compra all'apertura della seduta successiva.
+2. **Metti lo stop.** Il livello è il puntino rosso sotto la barra del segnale, 3 ATR sotto la chiusura.
+3. **Decidi quanto comprare dallo stop.** Con capitale e rischio impostati, il pannello dà il numero di azioni per cui lo stop costa quella quota del capitale.
+4. **Non serve correre sulla prima barra.** Nello studio le barre successive di un episodio hanno reso più della prima barra di grado A: +2,84% contro +2,54% nel 2000-2019, +1,89% contro +1,01% nel 2020-2026.
+5. **Scegli prima l'uscita.** L'indicatore non dà un segnale di vendita. Lo studio ha misurato queste uscite sui segnali di grado A (tutti i titoli, 2000-2026, senza commissioni né slippage):
+
+| Uscita | Rendimento medio | In guadagno | Una barra qualsiasi in trend |
+|---|---:|---:|---:|
+| Stop a 3 ATR, uscita dopo 20 sedute | +2,37% | 63% | +0,60% |
+| Stop a 3 ATR, uscita dopo 60 sedute | +3,59% | 53% | +1,39% |
+| Stop a 4 ATR, uscita dopo 60 sedute | +4,01% | 59% | +1,70% |
+| Stop che sale, 3 ATR sotto la chiusura più alta | +2,45% | 50% | +0,79% |
+| Stop che sale, 4 ATR sotto la chiusura più alta | +3,43% | 51% | +1,44% |
+
+"Prezzo tirato" non è un segnale di vendita. Dopo quelle barre il rendimento è stato un po' sotto il solito (-0,34% nel 2000-2019, t -1,6), troppo poco per agire: serve a non comprare in rincorsa.
+
+Il grafico 1W legge i valori giornalieri dell'ultima seduta della settimana. Mostra quindi solo i segnali ancora validi a fine settimana, più o meno una barra con segnale su cinque, e il suo storico misura l'esito dopo 4 settimane. Per cercare gli ingressi conviene il grafico 1D.
 
 ## Cosa dicono i test
 
-Il rapporto completo è in [`backtest/REPORT_INDICATORE.md`](backtest/REPORT_INDICATORE.md). Dati Yahoo Finance fino al 30 novembre 2026. Si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, rispetto a una barra qualsiasi dello stesso titolo. I titoli sono divisi in 16 di sviluppo e 35 di verifica. `t` è la significatività statistica: sopra 2 è difficile che sia un caso.
+Tutte le tabelle sono in [`research/RISULTATI.md`](research/RISULTATI.md). Il rendimento è quello di chi compra all'apertura della seduta dopo il segnale e tiene 20 sedute. Il termine di paragone è una barra qualsiasi dello stesso titolo in trend, nello stesso campione.
 
-### BUY su 1D
+### Grado A
 
-Circa un BUY l'anno per titolo.
-
-| Dopo il BUY | Sviluppo: dopo un BUY | Sviluppo: barra qualsiasi | Sviluppo: differenza | Verifica: dopo un BUY | Verifica: barra qualsiasi | Verifica: differenza |
+| Campione | Segnali | Dopo 20 sedute | Barra qualsiasi in trend | Differenza (t) | In guadagno | Stop toccato entro 20 sedute |
 |---|---:|---:|---:|---:|---:|---:|
-| 5 barre | +1,06% | +0,30% | +0,76% (t 3,7) | +0,99% | +0,35% | +0,63% (t 4,4) |
-| 20 barre | +2,16% | +1,12% | +1,05% (t 2,7) | +2,62% | +1,33% | +1,28% (t 4,0) |
-| 60 barre | +5,13% | +3,33% | +1,80% (t 2,7) | +6,40% | +4,00% | +2,41% (t 3,4) |
+| Progetto: metà dei titoli, 2000-2019 | 13.238 | +3,14% | +0,86% | +2,28% (6,2) | 70% contro 57% | 19% contro 30% |
+| Validazione: un quarto dei titoli, 2000-2019 | 7.353 | +3,01% | +0,81% | +2,20% (5,2) | 69% contro 56% | 21% contro 30% |
+| Test: titoli mai guardati, 2000-2019 | 6.634 | +3,02% | +0,84% | +2,18% (4,9) | 69% contro 57% | 19% contro 30% |
+| Anni mai guardati, tutti i titoli, 2020-2026 | 12.068 | +1,99% | +0,81% | +1,18% (0,9) | 63% contro 55% | 26% contro 32% |
+| Anni e titoli mai guardati, 2020-2026 | 2.859 | +2,30% | +0,72% | +1,58% (1,1) | 65% contro 54% | 26% contro 33% |
 
-- **La taratura sul titolo dà più vantaggio con metà dei segnali.** Con la banda fissa a 2 ATR e nessun filtro i BUY erano circa due l'anno per titolo e la differenza a 20 barre era +0,76% (sviluppo) e +0,69% (verifica); a 60 barre +1,11% e +0,64%.
-- **I segnali scartati non valevano niente.** A 20 barre i segnali deboli danno +0,27% (t 0,7) e +0,07% (t 0,2).
-- **Il risultato non dipende da una soglia precisa.** Spostando una alla volta le soglie della taratura e la lunghezza della finestra, la differenza a 20 barre resta fra +0,90% e +1,65%, sempre con t di almeno 2,5.
-- **Il vantaggio non è uguale in tutti i periodi.** A 20 barre: +1,72% nel 1962-1989 (t 3,0), +0,89% nel 1990-1999 (t 1,3), +0,51% nel 2000-2009 (t 0,7), +0,77% nel 2010-2019 (t 1,5), +1,29% nel 2020-2026 (t 2,1). È positivo in tutti i periodi, ma fra il 1990 e il 2019 non è statisticamente dimostrato, e nel 2000-2009 la versione tarata non ha fatto meglio di quella generica.
-- **Oltre i tre mesi non fidarti del numero.** La differenza resta positiva anche a 250 barre, ma le finestre di segnali vicini si sovrappongono e la significatività è sopravvalutata; sul gruppo di verifica t scende comunque sotto 2.
-- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,7%, e in un caso su dieci supera l'11,4%. È lo stesso di una barra qualsiasi sopra la banda: conviene entrare a rate.
-- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,22% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+Il valore t dice quanto la differenza si distingue dal caso; sopra 2 è un buon segno.
 
-### Quanta storia usare
+Sui titoli mai guardati, negli stessi anni, la regola tiene: stessa differenza e t vicino a 5. Sugli anni mai guardati il segno resta, la differenza è circa la metà e non si distingue dal caso (t 0,9 e 1,1). I segnali arrivano tutti insieme nei ribassi di mercato, quindi sette anni contengono poche occasioni indipendenti: il t li conta per mese, non per segnale.
 
-I mercati di oggi non si muovono come quelli di trent'anni fa, quindi ho confrontato quattro modi di tarare le soglie: su tutta la storia del titolo, sugli ultimi 10, 5 e 3 anni. Differenza a 20 barre dopo un BUY rispetto a una barra qualsiasi dello stesso titolo, tutti i 51 titoli.
+Il grado B è più debole: +1,37% sopra una barra qualsiasi in trend nel 2000-2019 (t 3,7) e +0,65% nel 2020-2026 (t 0,5).
 
-| Taratura | Tutta la storia dei prezzi | 2006-2015 | 2016-2026 | 2021-2026 |
-|---|---:|---:|---:|---:|
-| Generica (nessuna taratura) | +0,71% (t 3,2) | +0,10% (t 0,2) | +0,56% (t 1,6) | +0,70% (t 1,6) |
-| Su tutta la storia del titolo | +1,31% (t 4,5) | +0,47% (t 0,7) | +0,70% (t 1,4) | +1,12% (t 2,0) |
-| Sugli ultimi 10 anni | +1,20% (t 4,4) | +0,41% (t 0,7) | +0,94% (t 2,0) | +1,20% (t 2,2) |
-| **Sugli ultimi 5 anni** | +1,20% (t 4,3) | +0,24% (t 0,4) | +1,21% (t 2,5) | +1,54% (t 2,7) |
-| Sugli ultimi 3 anni | +1,30% (t 4,6) | +0,31% (t 0,6) | +1,07% (t 2,2) | +1,46% (t 2,5) |
+Le soglie non sono state ritarate sugli anni recenti. Sono pochi ribassi di mercato, e una regola tarata lì non avrebbe più anni su cui essere verificata.
 
-- **Negli ultimi dieci anni le soglie tarate sul passato recente hanno funzionato meglio.** Dal 2016 la taratura su tutta la storia dava +0,70% a 20 barre, quella sugli ultimi 5 anni +1,21%. A 60 barre +0,61% contro +1,74%. Per questo il default è 5 anni.
-- **Sull'intera storia dei prezzi le quattro finestre si equivalgono.** Il guadagno è tutto nel periodo recente.
-- **Il miglioramento viene soprattutto dal gruppo di verifica.** Dal 2016, a 20 barre: +0,70% contro +0,70% sui titoli di sviluppo, +1,43% contro +0,70% su quelli di verifica.
-- **Nel 2006-2015 nessuna versione ha dato un vantaggio dimostrabile.** L'indicatore non funziona in ogni fase di mercato.
-- **La finestra è stata scelta fra quattro guardando questi stessi risultati**, quindi il +1,21% è un po' ottimistico. Conta di più che 3, 5 e 10 anni diano tutti più di tutta la storia.
-- **Cambiare le regole per il periodo recente non è servito.** Sul 2016-2026 ho provato altre EMA, altri swing, altri percentili, solo volatilità o solo ribasso: nessuna variante è stata migliore in modo coerente sui due gruppi di titoli e sui due sottoperiodi, quindi le regole sono rimaste quelle.
+### Anni in cui ha perso
 
-### Con ADJ attiva o disattivata
+Rendimento medio dopo 20 sedute dei segnali di grado A: 2005 -0,39%, 2006 -0,73%, 2008 -2,25% (7 segnali), 2020 -4,49%, 2022 -2,93%, 2023 +0,07%. Lo stop non sempre aiuta: nel 2020 ha limitato il danno (+0,80% con lo stop a 3 ATR), nel 2006 lo ha peggiorato (-2,48%).
 
-Il pulsante **ADJ** in basso a destra del grafico rettifica i prezzi per i dividendi. Sui titoli che ne pagano molti cambia la storia dei prezzi, quindi anche banda, livelli e segnali: su Eni, a inizio dicembre 2026, con ADJ attiva c'è un BUY del 20 novembre che con ADJ disattivata non esiste. Su un titolo senza dividendi rilevanti come Siemens Energy non cambia nulla.
+Il grado B ha perso negli anni di mercato ribassista: 2002 -3,05%, 2008 -2,38%, 2020 -6,88%. Nel 2001 e nel 2002 non c'è nessun segnale A, perché durante i cali l'indice era sotto la sua media a 200 sedute.
 
-I numeri di questa pagina sono calcolati con ADJ disattivata. Con ADJ attiva ([`backtest/REPORT_INDICATORE_ADJ.md`](backtest/REPORT_INDICATORE_ADJ.md)) il quadro è lo stesso, un po' più debole nell'ultimo decennio:
+### Rischio
 
-| Differenza dopo un BUY, 1D | ADJ disattivata | ADJ attiva |
+Dopo un segnale di grado A, su tutti i titoli e tutti gli anni:
+
+- lo stop a 3 ATR è stato toccato entro 20 sedute nel 22% dei casi (30% per una barra qualsiasi in trend) ed entro 60 sedute nel 42% (52%);
+- in un caso su dieci il prezzo è sceso di oltre 4,4 ATR entro 20 sedute;
+- nel 28% dei casi il prezzo ha perso oltre il 10% entro 60 sedute (33% per una barra qualsiasi in trend).
+
+### Frequenza
+
+In media 2,5 barre di grado A e 2,5 di grado B per titolo all'anno, raccolte in 1,35 episodi di 3,7 barre. Non sono distribuite nel tempo: quando l'indice perde il 3% molti titoli danno il segnale insieme, e nei mercati tranquilli passano mesi senza segnali.
+
+### Lo storico sul titolo non predice
+
+I segnali di grado A con almeno 10 segnali precedenti sullo stesso titolo sono stati divisi in tre gruppi secondo l'esito medio di quei precedenti. Il gruppo con lo storico migliore ha reso +2,71% nel 2000-2019 e +1,96% nel 2020-2026; quello con lo storico peggiore +2,85% e +2,29%. La differenza non si distingue da zero (sezione 11 dei risultati). Lo storico nel pannello dice com'è andata, non su quale titolo il prossimo segnale funzionerà.
+
+### Cosa è stato provato e scartato
+
+Sul campione di progetto, rispetto a una barra qualsiasi del titolo:
+
+| Idea | Differenza (t) |
+|---|---:|
+| Ritracciamento in trend, senza altre condizioni | +0,79% (3,2) |
+| Ritracciamento con l'indice in calo di almeno il 3% | +1,55% (4,6) |
+| Ritracciamento senza calo dell'indice | +0,06% (0,3) |
+| Ritracciamento con presa di liquidità e recupero (minimo precedente violato, chiusura sopra) | +0,84% (3,0) |
+| Ritracciamento con chiusura sopra il massimo del giorno prima | +0,51% (1,7) |
+| Ritracciamento con volume oltre 2 volte la media | +0,61% (2,0) |
+| Stesso ritracciamento sotto una media a 200 sedute che scende | +0,43% (0,6) |
+| Nuovo massimo a 252 sedute | -0,55% (-2,9) |
+| Nuovo massimo a 55 sedute con volume oltre 1,5 volte la media | -0,35% (-1,4) |
+
+La presa di liquidità, la candela di conferma e il volume non aggiungono nulla al semplice ritracciamento. Comprare i nuovi massimi ha reso meno di una barra qualsiasi.
+
+### Metodo e limiti
+
+- **Dati.** Prezzi giornalieri di Yahoo Finance, rettificati per split e dividendi, con correzione delle barre sbagliate. 979 titoli e circa 4 milioni di barre: 611 titoli statunitensi dal 1999 e 368 europei dal 2007. Contano solo le barre con almeno 300 sedute di storia alle spalle e scambi sufficienti (mediana a 60 sedute di 2 milioni di dollari o 1 milione di euro).
+- **Stati Uniti.** Titoli che hanno fatto parte dell'S&P 500, contati solo nei giorni in cui erano nell'indice. Dei 1.203 titoli passati dall'indice dal 1996, Yahoo ha i prezzi di 757: mancano soprattutto le società fallite o acquisite, quindi i risultati sono un po' più rosei del vero.
+- **Europa.** Componenti attuali di dieci indici. Qui la composizione storica non c'è e il difetto è più forte: sono titoli che sappiamo essere arrivati fino a oggi. L'indice svedese su Yahoo comincia a novembre 2008: per le date precedenti lo studio usa il DAX.
+- **Suddivisione.** I titoli sono divisi in progetto (metà), validazione (un quarto) e test (un quarto) da una funzione del simbolo, gli anni in 2000-2019 e 2020-2026. La regola è stata scelta guardando solo il progetto, dopo circa 200 varianti: i numeri del progetto sono perciò ottimistici, quelli degli altri campioni no.
+- **Soglie.** Spostando una soglia alla volta il risultato cambia poco (sezione 9 dei risultati): la regola non dipende da un valore preciso.
+- **Costi.** Nessuna commissione e nessuno slippage nei rendimenti.
+- **Portafoglio.** Lo studio misura i segnali uno per uno. Non simula un portafoglio: quando arrivano cinquanta segnali nello stesso giorno non si possono comprare tutti.
+- **Mercati.** Solo azioni grandi di Stati Uniti ed Europa occidentale. Su ETF, criptovalute, futures e piccole capitalizzazioni la regola non è stata verificata. Su ciò che non è un'azione di quei Paesi il pannello lo segnala.
+- **Dati diversi.** TradingView e Yahoo non hanno sempre gli stessi prezzi, quindi qualche segnale al limite di una soglia può differire.
+
+## Verifiche
+
+| Controllo | Esito |
+|---|---|
+| La regola dell'indicatore è quella dello studio (`research/check_reference.py`) | Stesso grado su 8.043.181 barre di 1.092 titoli |
+| Script Pine eseguito con PineTS contro il Python (`tests/parity/check_parity.py`) | 35 serie uguali su 10 titoli: 83.936 barre giornaliere e 17.469 settimanali |
+| Valori calcolati da TradingView contro il Python (`tests/tradingview/check_export.py`) | 36 colonne uguali su 14.335 barre: Siemens Energy 1D e 1W, Apple 1D e 1W, Santander 1D, Eni 1D |
+| Test unitari (`pytest`) | 24 superati |
+
+Su TradingView lo script compila senza errori né avvisi. Nei confronti i segnali e i conteggi devono coincidere esattamente, i prezzi entro una parte su un milione.
+
+PineTS è un motore Pine open source, non quello di TradingView. Per farlo comportare come TradingView servono due adattamenti, scritti in `tests/parity/run_pine.mjs`: eseguire le richieste annidate, e far durare ogni barra dell'indice fino all'apertura della successiva. Per questo il controllo che conta è il terzo, fatto sui file esportati da TradingView.
+
+### L'indice va letto alla stessa data del titolo
+
+TradingView abbina le barre di due simboli in base all'ora di chiusura. Se la seduta dell'indice finisce anche solo qualche minuto dopo quella del titolo, una `request.security` normale restituisce sulle barre storiche l'indice del giorno prima, mentre sulla barra in tempo reale dà quello di oggi. Misurato sul grafico con uno script di prova:
+
+| Titolo e indice | Barre storiche con l'indice dello stesso giorno, richiesta normale | Con `lookahead` |
 |---|---:|---:|
-| Sviluppo, 20 barre | +1,05% (t 2,7) | +1,02% (t 2,8) |
-| Verifica, 20 barre | +1,28% (t 4,0) | +1,28% (t 4,0) |
-| Sviluppo, 60 barre | +1,80% (t 2,7) | +1,88% (t 2,8) |
-| Verifica, 60 barre | +2,41% (t 3,4) | +2,46% (t 3,5) |
-| Tutti, 2016-2026, 20 barre, taratura su 5 anni | +1,21% (t 2,5) | +0,95% (t 1,9) |
-| Tutti, 2016-2026, 20 barre, taratura su tutta la storia | +0,70% (t 1,4) | +0,69% (t 1,5) |
+| Azioni USA e `SP:SPX` | 0 su 11.579 | 11.576 su 11.579 |
+| Azioni spagnole e `BME:IBC` | 4 su 9.100 | 9.079 su 9.100 |
+| Azioni svedesi e `OMXSTO:OMXS30` | 17 su 6.755 | 6.753 su 6.755 |
 
-Con ADJ attiva, dal 2016 le finestre di 3, 5 e 10 anni danno tutte circa +0,9% contro +0,7% di tutta la storia: la taratura recente resta migliore, ma di meno, e i 5 anni non spiccano sulle altre due.
+Lo script chiede l'indice due volte, con e senza `lookahead`, e tiene la barra più recente: quella dello stesso giorno quando esiste, altrimenti l'ultima già chiusa. Nelle poche barre che restano vale l'ultima barra dell'indice già chiusa, e il pannello completo ne mostra la data. Tutto avviene dentro una richiesta giornaliera sul titolo, così anche il grafico 1W legge l'ultima seduta della settimana.
 
-### Scegliere i parametri titolo per titolo non funziona
+Con questi tre indici, quando la barra del titolo chiude l'indice può non avere ancora il valore definitivo della giornata. Sono pochi minuti di scambi: la differenza può contare solo per un segnale proprio al limite di una soglia.
 
-Il modo più ovvio per adattarsi al titolo è ottimizzare swing, EMA e banda su ciascun grafico. L'ho provato con 48 combinazioni, scegliendo barra per barra quella che sul titolo aveva reso di più fino a quel momento.
-
-| 20 barre dopo il segnale | Sviluppo | Verifica |
-|---|---:|---:|
-| Parametri uguali per tutti | +0,65% | +0,60% |
-| Parametri scelti titolo per titolo sul passato | +0,72% | +0,57% |
-| Parametri migliori col senno di poi (non ottenibile) | +3,15% | +2,76% |
-
-Scegliere sul passato non batte i parametri uguali per tutti, mentre la combinazione migliore vista col senno di poi sembra quattro o cinque volte più forte. Quel numero è ciò che si vede ottimizzando gli input a mano su un grafico, e non si ripete. Per questo l'indicatore non ottimizza i parametri: misura volatilità e ribassi sulla scala del titolo, che è la forma di adattamento che ha retto ai test.
-
-Per lo stesso motivo lo storico nel pannello va letto come descrizione. A 20 barre i segnali sui titoli dove fino a quel momento avevano reso bene hanno dato +0,62% e +0,53%; dove avevano reso male, +0,73% e +0,70%.
-
-### SELL su 1D
-
-- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,5% contro +14,4% di una barra qualsiasi sui titoli di sviluppo, +15,3% contro +17,0% su quelli di verifica.
-- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -62% (sviluppo) e da -77% a -58% (verifica), ed è minore sul 94% e sul 77% dei titoli. Il rendimento annuo mediano scende da 8,9% a 5,4% e da 9,9% a 6,3%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
-- **Non ho trovato un segnale che anticipi i massimi.** Vendere quando viene preso uno swing high, o quando il prezzo è molto sopra l'EMA, non è seguito da rendimenti più bassi: i titoli molto sopra la media hanno continuato a salire più degli altri.
-
-### 1W
-
-Sul settimanale il vantaggio dei BUY non è dimostrato nemmeno con la taratura. A 13 settimane la differenza è +3,16% sui titoli di sviluppo (t 2,6) e +0,58% su quelli di verifica (t 0,5); a 4 settimane sul gruppo di verifica è nulla. I BUY sono circa uno ogni cinque anni per titolo, e con 5 anni di finestra la taratura settimanale è solo parziale. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
-
-### Altre idee scartate
-
-Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alcun vantaggio (+0,10% a 20 barre). Nemmeno il filtro sui volumi e lo "sweep" con richiusura sopra il livello, provati sulla versione strategia, hanno migliorato i risultati.
-
-## Limiti
-
-- **Le regole di taratura e la finestra di 5 anni sono state scelte guardando tutti i 51 titoli**, quindi il gruppo di verifica non è un controllo indipendente. Il vantaggio reale sarà probabilmente più piccolo di quello misurato.
-- **Survivorship bias.** Tutti i titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
-- **Verifica su TradingView limitata a tre titoli.** Il 2 dicembre 2026 lo script è stato compilato dal Pine Editor senza errori né avvisi e provato su Siemens Energy (XETR:ENR, 1D e 1W), GE (NYSE:GE, 1D, storia dal 1962) ed Eni (MIL:ENI, 1D), senza errori di esecuzione e con ricalcolo in uno o due secondi. Su Siemens Energy i 6 BUY e i 2 SELL giornalieri e il BUY settimanale cadono sulle stesse date del codice Python; su Eni banda e ultimo BUY coincidono con il calcolo sui prezzi rettificati per i dividendi. Sugli altri titoli il controllo è fatto con PineTS, un runtime Pine Script open source: segnali, banda, soglie tarate, livelli e storico identici al codice Python su 7 titoli, 2 timeframe e 7 combinazioni di impostazioni.
-- **Titoli con poca storia.** Sotto le 200 barre utili l'indicatore usa le soglie fisse; nei primi anni dopo la quotazione le soglie tarate si muovono ancora molto. Siemens Energy, quotata dal 2020, ha banda e ribasso tarati solo dall'aprile 2024.
-- **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse. Su GE, per esempio, TradingView conta 65 BUY conclusi e il calcolo su Yahoo 59.
-- **Niente tasse e slippage** nei rendimenti misurati; i dividendi entrano solo nel rapporto con ADJ attiva.
-- **Non è una consulenza finanziaria.** Un test descrive il passato.
-
-## Rifare le verifiche sul Mac
-
-Servono Python 3.10 o successivo e, solo per il controllo di parità, Node 20 o successivo.
+## Riprodurre lo studio
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
 pip install -r requirements.txt
+python research/data.py                 # scarica i prezzi da Yahoo nella cache
+python research/panel.py                # tabella di lavoro, prezzi rettificati
+python research/panel.py --unadjusted   # la stessa con prezzi non rettificati
+python research/study.py --write        # riscrive research/RISULTATI.md
+python research/check_reference.py      # la regola dell'indicatore è quella dello studio
 
-# rigenera backtest/REPORT_INDICATORE.md su tutti i 51 titoli
-python backtest/make_indicator_report.py
-
-# lo stesso studio con prezzi rettificati per i dividendi (ADJ attiva)
-python backtest/make_indicator_report.py --adjusted
-
-# test del codice Python
-python -m pytest -q tests
-
-# confronto fra gli script Pine e il codice Python
+pytest
 cd tests/parity && npm install && cd ../..
-python tests/parity/check_parity.py
+python tests/parity/check_parity.py     # Pine (PineTS) contro Python
 ```
 
-I dati vengono scaricati da Yahoo Finance e salvati in `backtest/.cache`. Cancella quella cartella per riscaricarli.
+Per il controllo sui dati di TradingView: con l'indicatore sul grafico, menu del layout, **Download chart data** con formato ISO, una volta per il titolo e una per il suo indice. Poi:
+
+```bash
+python tests/tradingview/check_export.py "XETR_ENR, 1D.csv" "XETR_DAX, 1D.csv" --weekly "XETR_ENR, 1W.csv"
+```
+
+I file esportati non sono nel repository.
 
 ## Struttura
 
 | Percorso | Contenuto |
 |---|---|
-| `pine/liquidity_zones_indicator.pine` | L'indicatore da incollare su TradingView |
-| `backtest/zones.py` | Banda, taratura sul titolo, regime, BUY e SELL con le stesse regole dell'indicatore |
-| `backtest/per_ticker_tuning.py` | La prova scartata: parametri scelti titolo per titolo sul passato |
-| `backtest/make_indicator_report.py` | Studio dei segnali su 51 titoli, scrive `backtest/REPORT_INDICATORE.md` (con `--adjusted`: `backtest/REPORT_INDICATORE_ADJ.md`) |
-| `backtest/engine.py` | Indicatori di base, swing e livelli di liquidità; simulazione degli ordini per la versione strategia |
-| `tests/` | Test del codice Python e controllo di parità Pine/Python |
+| `pine/ingressi_ritracciamento.pine` | L'indicatore |
+| `research/universe.py`, `research/universe/` | Titoli dello studio e loro suddivisione |
+| `research/data.py` | Download e pulizia dei prezzi |
+| `research/features.py`, `research/panel.py` | Grandezze per barra, esiti futuri, tabella di lavoro |
+| `research/rule.py` | La regola, come è stata studiata |
+| `research/stats.py`, `research/study.py` | Misure e tabelle |
+| `research/RISULTATI.md` | Tutte le tabelle |
+| `research/reference.py` | La regola ricalcolata come la calcola lo script |
+| `research/check_reference.py` | Confronto fra la regola dello studio e quella dello script |
+| `tests/` | Test unitari, parità con PineTS, controllo sui dati di TradingView |
 
-`tests/parity` usa [PineTS](https://github.com/LuxAlgo/PineTS), distribuito con licenza AGPL-3.0, solo come strumento di verifica: non è incluso negli script.
+La composizione storica dell'S&P 500 viene da [fja05680/sp500](https://github.com/fja05680/sp500) (licenza MIT, Copyright (c) 2019-2020 Farrell J. Aultman).
 
-## Versione strategia
-
-[`pine/liquidity_dip_strategy.pine`](pine/liquidity_dip_strategy.pine) è la prima versione, scritta come strategia per lo Strategy Tester di TradingView: compra sopra l'EMA 200 senza la banda, vende quando viene preso uno swing high e usa uno stop in ATR. Non serve per usare l'indicatore. I suoi risultati sono in [`backtest/REPORT.md`](backtest/REPORT.md) e si rigenerano con `python backtest/make_report.py`; `python backtest/run_backtest.py AAPL ENI.MI` fa il backtest di singoli titoli.
+Questo indicatore descrive che cosa è successo in passato dopo certe situazioni. Non è una consulenza finanziaria e non garantisce risultati.
