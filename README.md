@@ -1,24 +1,24 @@
 # Liquidity Buy Zones per TradingView (1D / 1W)
 
-Indicatore Pine Script v6 che legge tutta la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
+Indicatore Pine Script v6 che legge la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
 
-Le soglie non sono uguali per tutti: l'indicatore le tara sulla storia del titolo che hai sul grafico. Le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
+Le soglie non sono uguali per tutti: l'indicatore le tara sugli ultimi 5 anni del titolo che hai sul grafico. Le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
 
 ## Come si adatta al titolo
 
-A ogni barra l'indicatore guarda solo le barre precedenti dello stesso titolo e ne ricava tre soglie.
+A ogni barra l'indicatore guarda solo le barre precedenti dello stesso titolo, negli ultimi 5 anni, e ne ricava tre soglie. Le barre più vecchie vengono dimenticate: se il titolo cambia modo di muoversi, le soglie lo seguono. Il motivo dei 5 anni è in [Quanta storia usare](#quanta-storia-usare).
 
 | Soglia | Come viene tarata | Effetto |
 |---|---|---|
 | Ampiezza della banda | 33° percentile della distanza dall'EMA 200, in ATR, nelle barre passate chiuse sopra l'EMA | Un titolo che in uptrend corre lontano dalla media ha una banda larga, uno che le resta vicino una banda stretta |
-| Volatilità alta | ATR in percentuale del prezzo sopra la mediana storica del titolo | "Alta" significa alta per quel titolo, non in assoluto |
+| Volatilità alta | ATR in percentuale del prezzo sopra la mediana degli ultimi 5 anni del titolo | "Alta" significa alta per quel titolo, non in assoluto |
 | Ribasso profondo | Discesa dal massimo delle ultime 20 barre, in ATR, oltre l'85° percentile delle discese fatte dal titolo sopra l'EMA | Conta quanto è insolito il ribasso per quel titolo |
 
-Oggi, sul grafico giornaliero, la banda è larga 3,8 ATR su SPY, 3,5 su NVDA, 3,3 su AAPL, 2,8 su KO e 2,1 su ENI. La versione precedente usava 2 ATR per tutti.
+Oggi, sul grafico giornaliero, la banda è larga 4,9 ATR su SPY, 3,8 su NVDA, 3,2 su AAPL, 2,8 su ENI e 2,4 su KO. La prima versione usava 2 ATR per tutti.
 
 Un ribasso sulla liquidità diventa BUY solo se la volatilità è alta o il ribasso è profondo. Gli altri sono segnali deboli: nei test non hanno dato alcun vantaggio, quindi di default non compaiono.
 
-Finché il titolo non ha 200 barre di storia valgono soglie fisse (banda 2 ATR, ribasso profondo da 3 ATR) e il pannello lo segnala.
+Finché nella finestra non ci sono 200 barre utili valgono soglie fisse (banda 2 ATR, ribasso profondo da 3 ATR) e il pannello dice quali. Su 1W cinque anni sono circa 260 barre: banda e ribasso restano spesso sulle soglie fisse, a meno di allungare la finestra.
 
 ## Come si legge
 
@@ -40,18 +40,19 @@ I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 ba
 3. Premi **Aggiungi al grafico**.
 4. Per ricevere gli avvisi: **Crea avviso**, condizione `LiqZones`, poi scegli fra `BUY: ribasso in trend rialzista`, `SELL: trend rotto` e `Trend tornato rialzista`.
 
-La taratura usa tutte le barre che TradingView carica: più storia c'è, più le soglie sono stabili. Con il piano Ultimate il grafico giornaliero arriva a circa 40.000 barre, cioè all'inizio della quotazione per quasi tutti i titoli.
+Swing, livelli di liquidità e storico dei BUY usano tutte le barre che TradingView carica; la taratura delle soglie usa gli ultimi 5 anni. Con il piano Ultimate il grafico giornaliero arriva a circa 40.000 barre, cioè all'inizio della quotazione per quasi tutti i titoli.
 
 ### Input
 
 | Input | Default | A cosa serve |
 |---|---|---|
 | Tara le soglie sulla storia del titolo | attivo | Se lo disattivi torna la versione generica: banda fissa e nessun filtro sui BUY |
+| Anni di storia usati per la taratura (0 = tutta) | 5 | Quanto passato conta per le soglie. 0 usa tutta la storia del titolo |
 | Banda: percentile della distanza storica dall'EMA | 33 | Più alto: banda più larga e meno BUY |
 | Volatilità alta: percentile minimo | 50 | Soglia sulla storia dell'ATR in percentuale del prezzo |
 | Ribasso profondo: percentile minimo | 85 | Soglia sulla storia dei ribassi del titolo in uptrend |
 | Ribasso misurato dal massimo delle ultime N barre | 20 | Finestra del massimo recente |
-| Barre di storia richieste per la taratura | 200 | Prima valgono le soglie fisse |
+| Barre di storia richieste per la taratura | 200 | Con meno barre nella finestra valgono le soglie fisse |
 | Senza taratura: ampiezza della banda | 2 ATR | Usata se la taratura è disattivata o la storia non basta |
 | Senza taratura: ribasso profondo | 3 ATR | Usata se la storia non basta |
 | Periodo EMA di trend | 200 | Bordo inferiore della banda |
@@ -73,17 +74,36 @@ Circa un BUY l'anno per titolo.
 
 | Dopo il BUY | Sviluppo: dopo un BUY | Sviluppo: barra qualsiasi | Sviluppo: differenza | Verifica: dopo un BUY | Verifica: barra qualsiasi | Verifica: differenza |
 |---|---:|---:|---:|---:|---:|---:|
-| 5 barre | +1,06% | +0,29% | +0,77% (t 3,6) | +1,01% | +0,35% | +0,66% (t 4,1) |
-| 20 barre | +2,53% | +1,10% | +1,42% (t 3,6) | +2,56% | +1,32% | +1,24% (t 3,8) |
-| 60 barre | +5,72% | +3,31% | +2,40% (t 3,4) | +6,17% | +3,99% | +2,18% (t 2,8) |
+| 5 barre | +1,06% | +0,30% | +0,76% (t 3,7) | +0,99% | +0,35% | +0,63% (t 4,4) |
+| 20 barre | +2,16% | +1,12% | +1,05% (t 2,7) | +2,62% | +1,33% | +1,28% (t 4,0) |
+| 60 barre | +5,13% | +3,33% | +1,80% (t 2,7) | +6,40% | +4,00% | +2,41% (t 3,4) |
 
-- **La taratura sul titolo ha quasi raddoppiato il vantaggio con metà dei segnali.** Con la banda fissa a 2 ATR e nessun filtro i BUY erano circa due l'anno per titolo e la differenza a 20 barre era +0,76% (sviluppo) e +0,69% (verifica); a 60 barre +1,11% e +0,64%.
-- **I segnali scartati non valevano niente.** A 20 barre i segnali deboli danno +0,33% (t 0,8) e +0,12% (t 0,4).
-- **Il risultato non dipende da una soglia precisa.** Spostando una alla volta le cinque soglie della taratura, la differenza a 20 barre resta fra +0,95% e +2,08%, sempre con t di almeno 2,7.
-- **Negli ultimi 25 anni il vantaggio è più piccolo e, preso periodo per periodo, non è statisticamente dimostrato.** A 20 barre: +1,80% nel 1962-1989 (t 3,1), +0,97% nel 1990-1999, +0,60% nel 2000-2009, +0,58% nel 2010-2019, +0,91% nel 2020-2026, con t fra 0,7 e 1,5 dal 1990 in poi. È positivo in tutti i periodi, ma nel 2000-2009 la versione tarata non ha fatto meglio di quella generica.
+- **La taratura sul titolo dà più vantaggio con metà dei segnali.** Con la banda fissa a 2 ATR e nessun filtro i BUY erano circa due l'anno per titolo e la differenza a 20 barre era +0,76% (sviluppo) e +0,69% (verifica); a 60 barre +1,11% e +0,64%.
+- **I segnali scartati non valevano niente.** A 20 barre i segnali deboli danno +0,27% (t 0,7) e +0,07% (t 0,2).
+- **Il risultato non dipende da una soglia precisa.** Spostando una alla volta le soglie della taratura e la lunghezza della finestra, la differenza a 20 barre resta fra +0,90% e +1,65%, sempre con t di almeno 2,5.
+- **Il vantaggio non è uguale in tutti i periodi.** A 20 barre: +1,72% nel 1962-1989 (t 3,0), +0,89% nel 1990-1999 (t 1,3), +0,51% nel 2000-2009 (t 0,7), +0,77% nel 2010-2019 (t 1,5), +1,29% nel 2020-2026 (t 2,1). È positivo in tutti i periodi, ma fra il 1990 e il 2019 non è statisticamente dimostrato, e nel 2000-2009 la versione tarata non ha fatto meglio di quella generica.
 - **Oltre i tre mesi non fidarti del numero.** La differenza resta positiva anche a 250 barre, ma le finestre di segnali vicini si sovrappongono e la significatività è sopravvalutata; sul gruppo di verifica t scende comunque sotto 2.
-- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,9%, e in un caso su dieci supera l'11,7%. È lo stesso di una barra qualsiasi sopra la banda: conviene entrare a rate.
-- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,23% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,7%, e in un caso su dieci supera l'11,4%. È lo stesso di una barra qualsiasi sopra la banda: conviene entrare a rate.
+- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,22% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+
+### Quanta storia usare
+
+I mercati di oggi non si muovono come quelli di trent'anni fa, quindi ho confrontato quattro modi di tarare le soglie: su tutta la storia del titolo, sugli ultimi 10, 5 e 3 anni. Differenza a 20 barre dopo un BUY rispetto a una barra qualsiasi dello stesso titolo, tutti i 51 titoli.
+
+| Taratura | Tutta la storia dei prezzi | 2006-2015 | 2016-2026 | 2021-2026 |
+|---|---:|---:|---:|---:|
+| Generica (nessuna taratura) | +0,71% (t 3,2) | +0,10% (t 0,2) | +0,56% (t 1,6) | +0,70% (t 1,6) |
+| Su tutta la storia del titolo | +1,31% (t 4,5) | +0,47% (t 0,7) | +0,70% (t 1,4) | +1,12% (t 2,0) |
+| Sugli ultimi 10 anni | +1,20% (t 4,4) | +0,41% (t 0,7) | +0,94% (t 2,0) | +1,20% (t 2,2) |
+| **Sugli ultimi 5 anni** | +1,20% (t 4,3) | +0,24% (t 0,4) | +1,21% (t 2,5) | +1,54% (t 2,7) |
+| Sugli ultimi 3 anni | +1,30% (t 4,6) | +0,31% (t 0,6) | +1,07% (t 2,2) | +1,46% (t 2,5) |
+
+- **Negli ultimi dieci anni le soglie tarate sul passato recente hanno funzionato meglio.** Dal 2016 la taratura su tutta la storia dava +0,70% a 20 barre, quella sugli ultimi 5 anni +1,21%. A 60 barre +0,61% contro +1,74%. Per questo il default è 5 anni.
+- **Sull'intera storia dei prezzi le quattro finestre si equivalgono.** Il guadagno è tutto nel periodo recente.
+- **Il miglioramento viene soprattutto dal gruppo di verifica.** Dal 2016, a 20 barre: +0,70% contro +0,70% sui titoli di sviluppo, +1,43% contro +0,70% su quelli di verifica.
+- **Nel 2006-2015 nessuna versione ha dato un vantaggio dimostrabile.** L'indicatore non funziona in ogni fase di mercato.
+- **La finestra è stata scelta fra quattro guardando questi stessi risultati**, quindi il +1,21% è un po' ottimistico. Conta di più che 3, 5 e 10 anni diano tutti più di tutta la storia.
+- **Cambiare le regole per il periodo recente non è servito.** Sul 2016-2026 ho provato altre EMA, altri swing, altri percentili, solo volatilità o solo ribasso: nessuna variante è stata migliore in modo coerente sui due gruppi di titoli e sui due sottoperiodi, quindi le regole sono rimaste quelle.
 
 ### Scegliere i parametri titolo per titolo non funziona
 
@@ -101,13 +121,13 @@ Per lo stesso motivo lo storico nel pannello va letto come descrizione. A 20 bar
 
 ### SELL su 1D
 
-- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,4% contro +14,3% di una barra qualsiasi sui titoli di sviluppo, +15,3% contro +17,3% su quelli di verifica.
-- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -61% (sviluppo) e da -77% a -59% (verifica), ed è minore su più di otto titoli su dieci. Il rendimento annuo mediano scende da 8,9% a 5,0% e da 9,9% a 6,2%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
+- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,5% contro +14,4% di una barra qualsiasi sui titoli di sviluppo, +15,3% contro +17,0% su quelli di verifica.
+- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -62% (sviluppo) e da -77% a -58% (verifica), ed è minore sul 94% e sul 77% dei titoli. Il rendimento annuo mediano scende da 8,9% a 5,4% e da 9,9% a 6,3%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
 - **Non ho trovato un segnale che anticipi i massimi.** Vendere quando viene preso uno swing high, o quando il prezzo è molto sopra l'EMA, non è seguito da rendimenti più bassi: i titoli molto sopra la media hanno continuato a salire più degli altri.
 
 ### 1W
 
-Sul settimanale il vantaggio dei BUY non è dimostrato nemmeno con la taratura. A 13 settimane la differenza è +2,56% sui titoli di sviluppo (t 2,0) e +1,22% su quelli di verifica (t 1,1); a 4 settimane sul gruppo di verifica è nulla. I BUY sono circa uno ogni cinque anni per titolo. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
+Sul settimanale il vantaggio dei BUY non è dimostrato nemmeno con la taratura. A 13 settimane la differenza è +3,16% sui titoli di sviluppo (t 2,6) e +0,58% su quelli di verifica (t 0,5); a 4 settimane sul gruppo di verifica è nulla. I BUY sono circa uno ogni cinque anni per titolo, e con 5 anni di finestra la taratura settimanale è solo parziale. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
 
 ### Altre idee scartate
 
@@ -115,10 +135,10 @@ Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alc
 
 ## Limiti
 
-- **Le regole di taratura sono state scelte guardando tutti i 51 titoli**, quindi il gruppo di verifica non è un controllo indipendente. Il vantaggio reale sarà probabilmente più piccolo di quello misurato.
+- **Le regole di taratura e la finestra di 5 anni sono state scelte guardando tutti i 51 titoli**, quindi il gruppo di verifica non è un controllo indipendente. Il vantaggio reale sarà probabilmente più piccolo di quello misurato.
 - **Survivorship bias.** Tutti i titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
-- **Non compilato su TradingView.** Da qui non posso usare il compilatore di TradingView. Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda, soglie tarate, livelli e storico identici al codice Python su 6 titoli, 2 timeframe e 6 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
-- **Titoli con poca storia.** Sotto le 200 barre l'indicatore usa le soglie fisse; nei primi anni dopo la quotazione le soglie tarate si muovono ancora molto.
+- **Non ancora compilato su TradingView.** Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda, soglie tarate, livelli e storico identici al codice Python su 7 titoli (fra cui Siemens Energy), 2 timeframe e 7 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
+- **Titoli con poca storia.** Sotto le 200 barre utili l'indicatore usa le soglie fisse; nei primi anni dopo la quotazione le soglie tarate si muovono ancora molto. Siemens Energy, quotata dal 2020, ha banda e ribasso tarati solo dall'aprile 2024.
 - **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse.
 - **Niente dividendi, tasse e slippage** nei rendimenti misurati.
 - **Non è una consulenza finanziaria.** Un test descrive il passato.
