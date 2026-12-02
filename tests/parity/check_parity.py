@@ -53,11 +53,11 @@ FIXED = swap("Tara le soglie", "true", "false")
 ZONE_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
     "default (tarato sugli ultimi 5 anni del titolo)": ({}, {}),
     "taratura su tutta la storia": (swap("Anni di storia usati", "5", "0"), dict(window_years=0)),
-    "taratura: ultimi 2,5 anni, banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
-        swap("Anni di storia usati", "5", "2.5") | swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
+    "taratura: ultimi 4 anni, banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
+        swap("Anni di storia usati", "5", "4") | swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
         | swap("Ribasso misurato", "20", "60") | swap("Barre di storia richieste", "200", "100")
         | swap("Periodo EMA di trend", "200", "30") | swap("Barre dopo il BUY", "20", "5"),
-        dict(window_years=2.5, band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
+        dict(window_years=4, band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
     ),
     "storia mai sufficiente: banda 1 ATR, ribasso 1.5 ATR": (
         swap("Barre di storia richieste", "200", "1000000") | swap("Senza taratura: ampiezza", "2.0", "1.0")
