@@ -4,7 +4,8 @@ Gli script vengono eseguiti con PineTS (runtime open source di Pine Script) e il
 risultato confrontato barra per barra con il Python:
 
 * indicatore `liquidity_zones_indicator.pine` contro backtest/zones.py: segnali
-  BUY e SELL, regime, banda, livelli di liquidita';
+  BUY e SELL, regime, banda, taratura sul titolo (ampiezza della banda,
+  percentili di volatilita' e ribasso), livelli di liquidita', storico dei BUY;
 * strategia `liquidity_dip_strategy.pine` contro backtest/engine.py: segnali,
   livelli, EMA e ogni singola operazione (barra e prezzo d'ingresso e d'uscita).
 
@@ -46,17 +47,31 @@ def swap(label: str, old: str, new: str) -> dict[str, str]:
     return {f'({old}, "{label}': f'({new}, "{label}'}
 
 
+FIXED = swap("Tara le soglie", "true", "false")
+
 # nome -> (override sugli input Pine, parametri Python equivalenti)
 ZONE_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
-    "default": ({}, {}),
-    "banda 0 ATR, EMA 50, swing 3, 5 livelli": (
-        swap("Ampiezza della banda", "2.0", "0.0") | swap("Periodo EMA di trend", "200", "50")
-        | swap("Lunghezza swing", "5", "3") | swap("Livelli attivi massimi", "40", "5"),
-        dict(band_atr=0.0, trend_len=50, swing_len=3, max_pools=5),
+    "default (tarato sul titolo)": ({}, {}),
+    "taratura: banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
+        swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
+        | swap("Ribasso misurato", "20", "60") | swap("Barre di storia richieste", "200", "100")
+        | swap("Periodo EMA di trend", "200", "30") | swap("Barre dopo il BUY", "20", "5"),
+        dict(band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
     ),
-    "banda 3.5 ATR, ATR 30": (
-        swap("Ampiezza della banda", "2.0", "3.5") | swap("Periodo ATR", "14", "30"),
-        dict(band_atr=3.5, atr_len=30),
+    "storia mai sufficiente: banda 1 ATR, ribasso 1.5 ATR": (
+        swap("Barre di storia richieste", "200", "1000000") | swap("Senza taratura: ampiezza", "2.0", "1.0")
+        | swap("Senza taratura: ribasso", "3.0", "1.5"),
+        dict(min_samples=1_000_000, band_atr=1.0, dip_atr=1.5),
+    ),
+    "senza taratura": (FIXED, dict(adaptive=False)),
+    "senza taratura, banda 0 ATR, EMA 50, swing 3, 5 livelli": (
+        FIXED | swap("Senza taratura: ampiezza", "2.0", "0.0") | swap("Periodo EMA di trend", "200", "50")
+        | swap("Lunghezza swing", "5", "3") | swap("Livelli attivi massimi", "40", "5"),
+        dict(adaptive=False, band_atr=0.0, trend_len=50, swing_len=3, max_pools=5),
+    ),
+    "senza taratura, banda 3.5 ATR, ATR 30": (
+        FIXED | swap("Senza taratura: ampiezza", "2.0", "3.5") | swap("Periodo ATR", "14", "30"),
+        dict(adaptive=False, band_atr=3.5, atr_len=30),
     ),
 }
 
@@ -116,7 +131,34 @@ def price_diff(pine: list, py: np.ndarray) -> int:
     """Prezzi: stesse barre senza valore e differenza relativa sotto 1e-6."""
     pine_arr = as_array(pine)
     valid = ~np.isnan(py) & ~np.isnan(pine_arr)
-    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] / py[valid] - 1) > 1e-6).sum())
+    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] - py[valid]) > 1e-6 * np.abs(py[valid])).sum())
+
+
+def value_diff(pine: list, py: np.ndarray) -> int:
+    """Medie di rendimenti: stesse barre senza valore e differenza assoluta sotto 1e-9."""
+    pine_arr = as_array(pine)
+    valid = ~np.isnan(py) & ~np.isnan(pine_arr)
+    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] - py[valid]) > 1e-9).sum())
+
+
+def rank_diff(pine: list, py: np.ndarray, values: np.ndarray, counted: np.ndarray) -> int:
+    """Percentili sulla storia del titolo.
+
+    PineTS arrotonda le serie a 10 decimali, quindi due valori quasi uguali
+    possono scambiarsi di posto nella storia ordinata. Il percentile Pine e'
+    accettato se cade fra i percentili che il Python assegna al valore spostato
+    di una parte su un milione in giu' e in su.
+    """
+    pine_arr = as_array(pine)
+    bad = int((np.isnan(pine_arr) != np.isnan(py)).sum())
+    history = zones.History()
+    for i in np.flatnonzero(counted):
+        if not np.isnan(py[i]) and not np.isnan(pine_arr[i]):
+            slack = 1e-6 * (1 + abs(values[i]))
+            lowest, highest = history.rank(values[i] - slack), history.rank(values[i] + slack)
+            bad += not (lowest - 1e-9 <= pine_arr[i] <= highest + 1e-9)
+        history.add(values[i])
+    return bad
 
 
 def candles_csv(ticker: str, timeframe: str, workdir: Path) -> tuple[pd.DataFrame, Path]:
@@ -127,25 +169,38 @@ def candles_csv(ticker: str, timeframe: str, workdir: Path) -> tuple[pd.DataFram
     return df, csv
 
 
-def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], params: zones.ZoneParams, workdir: Path) -> int:
+def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], params: zones.ZoneParams, hold: int, workdir: Path) -> int:
     df, csv = candles_csv(ticker, timeframe, workdir)
     plots = run_pine(INDICATOR, csv, timeframe, overrides)["plots"]
     z = zones.compute_zones(df, params)
+    record = zones.track_record(df, z, hold)
+    close = df["close"].to_numpy(float)
+    ready = ~np.isnan(z["band_lo"].to_numpy()) & ~np.isnan(z["atr"].to_numpy())
+    in_uptrend = ready & (close > z["band_lo"].to_numpy()) & ~np.isnan(z["dip"].to_numpy())
 
     diffs = {
         "BUY": count_diff(plots["Segnale buy (0/1)"], z["buy"].to_numpy()),
+        "segnali deboli": count_diff(plots["Segnale debole (0/1)"], z["weak_buy"].to_numpy()),
         "SELL": count_diff(plots["Segnale sell (0/1)"], z["sell"].to_numpy()),
         "regime": count_diff(plots["Regime (-1/0/1)"], z["regime"].to_numpy()),
         "livelli sell-side": count_diff(plots["Livelli sell-side attivi"], z["n_ssl"].to_numpy()),
         "livelli buy-side": count_diff(plots["Livelli buy-side attivi"], z["n_bsl"].to_numpy()),
         "EMA": price_diff(plots["EMA di trend"], z["band_lo"].to_numpy()),
         "bordo superiore": price_diff(plots["Bordo superiore della banda"], z["band_hi"].to_numpy()),
+        "ampiezza della banda": price_diff(plots["Ampiezza della banda (ATR)"], z["band_k"].to_numpy()),
+        "percentile volatilita'": rank_diff(plots["Percentile volatilità (0-1)"], z["vol_rank"].to_numpy(), z["atr"].to_numpy() / close, ready),
+        "percentile ribasso": rank_diff(plots["Percentile ribasso (0-1)"], z["dip_rank"].to_numpy(), z["dip"].to_numpy(), in_uptrend),
+        "qualita'": count_diff(plots["Qualità (0-2)"], z["quality"].to_numpy()),
+        "storico: BUY conclusi": count_diff(plots["Storico: BUY conclusi"], record["buy_count"].to_numpy()),
+        "storico: media dopo un BUY": value_diff(plots["Storico: rendimento medio dopo un BUY"], record["buy_avg"].to_numpy()),
+        "storico: media di una barra": value_diff(plots["Storico: rendimento medio di una barra qualsiasi"], record["all_avg"].to_numpy()),
         "livello d'acquisto": price_diff(plots["Livello d'acquisto più vicino"], z["buy_level"].to_numpy()),
         "liquidita' sopra": price_diff(plots["Liquidità sopra più vicina"], z["bsl_level"].to_numpy()),
     }
     total = sum(diffs.values())
     status = "OK  " if total == 0 else "DIFF"
-    print(f"   {status} {ticker:8s} {timeframe} barre={len(df):5d} BUY={int(z['buy'].sum()):4d} SELL={int(z['sell'].sum()):4d}"
+    print(f"   {status} {ticker:8s} {timeframe} barre={len(df):5d} BUY={int(z['buy'].sum()):4d} deboli={int(z['weak_buy'].sum()):4d} "
+          f"SELL={int(z['sell'].sum()):4d} tarate={int(z['calibrated'].sum()):5d}"
           + ("" if total == 0 else f"  {diffs}"))
     return total
 
@@ -195,9 +250,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         for name, (overrides, changes) in ZONE_CONFIGS.items():
             print(f"## indicatore: {name}")
+            params = zones.ZoneParams(**{k: v for k, v in changes.items() if k != "hold"})
             for timeframe in ("1D", "1W"):
                 for ticker in tickers:
-                    total += compare_indicator(ticker, timeframe, overrides, zones.ZoneParams(**changes), Path(tmp))
+                    total += compare_indicator(ticker, timeframe, overrides, params, changes.get("hold", 20), Path(tmp))
         for name, (overrides, changes) in STRATEGY_CONFIGS.items():
             print(f"## strategia: {name}")
             for timeframe in ("1D", "1W"):
