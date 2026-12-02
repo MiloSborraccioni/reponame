@@ -158,6 +158,8 @@ def compute_signals(df: pd.DataFrame, p: Params) -> pd.DataFrame:
     short_sig = np.zeros(size, bool)
     n_ssl = np.zeros(size, int)
     n_bsl = np.zeros(size, int)
+    ssl_top = np.full(size, np.nan)     # swing low attivo piu' vicino (sta sempre sotto il minimo della barra)
+    bsl_bottom = np.full(size, np.nan)  # swing high attivo piu' vicino (sta sempre sopra il massimo della barra)
 
     ssl: list[float] = []   # sell-side liquidity: swing low non ancora violati
     bsl: list[float] = []   # buy-side liquidity: swing high non ancora violati
@@ -193,6 +195,10 @@ def compute_signals(df: pd.DataFrame, p: Params) -> pd.DataFrame:
 
         n_ssl[i] = len(ssl)
         n_bsl[i] = len(bsl)
+        if ssl:
+            ssl_top[i] = max(ssl)
+        if bsl:
+            bsl_bottom[i] = min(bsl)
 
     return pd.DataFrame(
         {
@@ -209,6 +215,8 @@ def compute_signals(df: pd.DataFrame, p: Params) -> pd.DataFrame:
             "short_sig": short_sig,
             "n_ssl": n_ssl,
             "n_bsl": n_bsl,
+            "ssl_top": ssl_top,
+            "bsl_bottom": bsl_bottom,
         },
         index=df.index,
     )
