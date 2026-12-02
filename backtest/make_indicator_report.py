@@ -10,12 +10,14 @@ misura cosa fa il prezzo dopo un segnale rispetto a una barra qualsiasi.
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 import engine
+import per_ticker_tuning
 import zones
 from make_report import PERIODS, STUDY_END, pct, prices, table
 from universe import SVILUPPO, TUTTI, VERIFICA
@@ -23,21 +25,40 @@ from zones import ZoneParams
 
 HERE = Path(__file__).resolve().parent
 HORIZONS = {"1D": (5, 20, 60, 120, 250), "1W": (4, 13, 26, 52)}
+MID_HORIZONS = {"1D": (5, 20, 60), "1W": (4, 13, 26)}
 SHORT_HORIZONS = {"1D": (5, 20), "1W": (4, 13)}
 DRAWDOWN_HORIZONS = {"1D": (20, 60), "1W": (4, 13)}
+BARS_PER_YEAR = {"1D": 252, "1W": 52}
 COST = 0.001  # per lato, nella simulazione "investito solo in trend rialzista"
-P = ZoneParams()
+P = ZoneParams()                    # l'indicatore: soglie tarate sulla storia del titolo
+GENERIC = ZoneParams(adaptive=False)  # soglie fisse uguali per tutti i titoli
+GROUPS = (("Sviluppo", SVILUPPO), ("Verifica", VERIFICA))
 
-_cache: dict[tuple[str, str], dict] = {}
+# soglie della taratura spostate una alla volta
+SENSITIVITY = (
+    ("**Default**", P),
+    ("Banda al 20° percentile", replace(P, band_quantile=0.20)),
+    ("Banda al 50° percentile", replace(P, band_quantile=0.50)),
+    ("Ribasso profondo dal 70° percentile", replace(P, dip_rank=0.70)),
+    ("Ribasso profondo dal 90° percentile", replace(P, dip_rank=0.90)),
+    ("Volatilità alta dal 40° percentile", replace(P, vol_rank=0.40)),
+    ("Volatilità alta dal 60° percentile", replace(P, vol_rank=0.60)),
+    ("Ribasso dal massimo di 10 barre", replace(P, dip_len=10)),
+    ("Ribasso dal massimo di 40 barre", replace(P, dip_len=40)),
+    ("Taratura dopo 100 barre", replace(P, min_samples=100)),
+    ("Taratura dopo 500 barre", replace(P, min_samples=500)),
+)
+
+_cache: dict[tuple[str, str, ZoneParams], dict] = {}
 
 
-def series(ticker: str, timeframe: str, end: pd.Timestamp) -> dict:
+def series(ticker: str, timeframe: str, end: pd.Timestamp, params: ZoneParams = P) -> dict:
     """Prezzi, zone e alcune condizioni di confronto per un titolo."""
-    key = (ticker, timeframe)
+    key = (ticker, timeframe, params)
     if key in _cache:
         return _cache[key]
     df = prices(ticker, timeframe, end)
-    z = zones.compute_zones(df, P)
+    z = zones.compute_zones(df, params)
     o, l, c = (df[k].to_numpy(float) for k in ("open", "low", "close"))
     band_lo, band_hi, atr = z["band_lo"].to_numpy(), z["band_hi"].to_numpy(), z["atr"].to_numpy()
     ready = ~np.isnan(band_hi)
@@ -51,6 +72,7 @@ def series(ticker: str, timeframe: str, end: pd.Timestamp) -> dict:
         "months": df.index.to_period("M").astype(str).to_numpy(),
         "above": above, "inside": inside, "below": below, "uptrend": uptrend,
         "buy": z["buy"].to_numpy(),
+        "weak_buy": z["weak_buy"].to_numpy(),
         "sell": z["sell"].to_numpy(),
         # la stessa presa di liquidita' nelle tre posizioni rispetto alla banda
         "take_low_above": take_low & above,
@@ -91,29 +113,39 @@ def in_period(s: dict, period: tuple[str, str] | None) -> np.ndarray:
     return (idx >= period[0]) & (idx <= period[1] + "-12-31")
 
 
+def clustered_t(excess: np.ndarray, months: np.ndarray) -> float:
+    """Significativita' della media: i segnali dello stesso mese non sono indipendenti."""
+    clusters = pd.Series(excess - excess.mean()).groupby(months).sum()
+    se = float(np.sqrt((clusters ** 2).sum())) / len(excess)
+    return excess.mean() / se if se > 0 else float("nan")
+
+
 def compare(tickers: list[str], timeframe: str, end: pd.Timestamp, horizon: int, event: str, baseline: str,
-            period: tuple[str, str] | None = None) -> dict:
-    """Rendimento dopo `event` contro quello dopo una barra qualsiasi di tipo `baseline`."""
-    ev, months, base, everything = [], [], [], []
+            period: tuple[str, str] | None = None, params: ZoneParams = P) -> dict:
+    """Rendimento dopo `event` contro quello di una barra qualsiasi di tipo `baseline` dello stesso titolo."""
+    after, excess, months, base_pos = [], [], [], []
+    bars = 0
     for t in tickers:
-        s = series(t, timeframe, end)
+        s = series(t, timeframe, end, params)
         fwd = forward(s, horizon)
         ok = ~np.isnan(fwd) & s["ready"] & in_period(s, period)
+        bars += int(ok.sum())
         mask = ok & s[event]
-        ev.append(fwd[mask])
+        reference = fwd[ok & s[baseline]]
+        if not mask.any() or len(reference) == 0:
+            continue
+        after.append(fwd[mask])
+        excess.append(fwd[mask] - reference.mean())
         months.append(s["months"][mask])
-        base.append(fwd[ok & s[baseline]])
-        everything.append(fwd[ok])
-    ev, months, base, everything = (np.concatenate(x) for x in (ev, months, base, everything))
-    if len(ev) == 0:
+        base_pos.append(np.full(int(mask.sum()), (reference > 0).mean()))
+    if not after:
         return {"n": 0}
-    excess = ev - base.mean()
-    # errore standard robusto: i segnali dello stesso mese non sono indipendenti
-    clusters = pd.Series(excess - excess.mean()).groupby(months).sum()
-    se = float(np.sqrt((clusters ** 2).sum())) / len(ev)
+    after, excess, months, base_pos = (np.concatenate(x) for x in (after, excess, months, base_pos))
     return {
-        "n": len(ev), "mean": ev.mean(), "base": base.mean(), "all": everything.mean(), "excess": excess.mean(),
-        "t": excess.mean() / se if se > 0 else float("nan"), "pos": (ev > 0).mean(), "base_pos": (base > 0).mean(),
+        "n": len(after), "mean": after.mean(), "base": after.mean() - excess.mean(), "excess": excess.mean(),
+        "t": clustered_t(excess, months), "pos": (after > 0).mean(), "base_pos": base_pos.mean(),
+        # segnali per titolo e per anno
+        "per_year": len(after) / (bars / BARS_PER_YEAR[timeframe]),
     }
 
 
@@ -122,6 +154,31 @@ def compare_row(label: str, r: dict) -> list[str]:
         return [label, "0"] + ["n/d"] * 6
     return [label, str(r["n"]), pct(r["mean"], 2, True), pct(r["base"], 2, True), pct(r["excess"], 2, True),
             f"{r['t']:.1f}", pct(r["pos"]), pct(r["base_pos"])]
+
+
+def rule_row(label: str, r: dict) -> list[str]:
+    if r["n"] == 0:
+        return [label, "0"] + ["n/d"] * 4
+    return [label, str(r["n"]), f"{r['per_year']:.1f}", pct(r["excess"], 2, True), f"{r['t']:.1f}", pct(r["pos"])]
+
+
+def tuning_rows(tickers: list[str], timeframe: str, end: pd.Timestamp, horizon: int) -> list[list[str]]:
+    result = per_ticker_tuning.evaluate({t: prices(t, timeframe, end) for t in tickers}, horizon)
+    return [
+        [rule, str(len(excess)), pct(float(excess.mean()), 2, True), f"{clustered_t(excess, months):.1f}"]
+        for rule, (excess, months) in result.items()
+    ]
+
+
+def sensitivity_rows(timeframe: str, end: pd.Timestamp, horizon: int) -> list[list[str]]:
+    rows = []
+    for label, params in SENSITIVITY:
+        row = [label]
+        for _, tickers in GROUPS:
+            r = compare(tickers, timeframe, end, horizon, "buy", "ready", params=params)
+            row += [str(r["n"]), pct(r["excess"], 2, True), f"{r['t']:.1f}"]
+        rows.append(row)
+    return rows
 
 
 def drawdown_rows(tickers: list[str], timeframe: str, end: pd.Timestamp) -> list[list[str]]:
@@ -183,6 +240,7 @@ def timing_rows(tickers: list[str], timeframe: str, end: pd.Timestamp) -> list[l
 
 
 COMPARE_HEADER = ["", "Casi", "Rendimento medio dopo", "Rendimento medio di confronto", "Differenza", "t", "Positivi dopo", "Positivi di confronto"]
+RULE_HEADER = ["", "Casi", "Per titolo all'anno", "Differenza", "t", "Positivi dopo"]
 
 
 def build(end: pd.Timestamp) -> str:
@@ -193,85 +251,143 @@ def build(end: pd.Timestamp) -> str:
     w(f"Generato da `backtest/make_indicator_report.py`. Dati Yahoo Finance fino al {end.date()}, prezzi rettificati per gli split "
       "ma non per i dividendi (come il grafico TradingView con ADJ disattivato).\n")
     w("L'indicatore non apre operazioni. Qui si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, "
-      "rispetto a una barra qualsiasi. `t` è la significatività della differenza (errori raggruppati per mese): sopra 2 è difficile che sia un caso.\n")
+      "rispetto a una barra qualsiasi **dello stesso titolo**. La colonna Differenza è la media di questi scarti, quindi un titolo che sale molto "
+      "non gonfia il risultato. `t` è la significatività della differenza (errori raggruppati per mese): sopra 2 è difficile che sia un caso.\n")
     w(f"- **Titoli di sviluppo** ({len(SVILUPPO)}): {', '.join(SVILUPPO)}.")
     w(f"- **Titoli di verifica** ({len(VERIFICA)}): {', '.join(VERIFICA)}.\n")
-    w("Le regole di base (swing a 5 barre, EMA 200) sono state scelte sui titoli di sviluppo. L'ampiezza della banda (2 ATR) è stata scelta "
-      "guardando entrambi i gruppi, quindi per quel parametro i titoli di verifica non sono un controllo indipendente: conta di più la tenuta nei diversi periodi.\n")
-    w("Tutti i titoli esistono ancora oggi e molti sono stati scelti perché famosi (survivorship bias). Questo gonfia soprattutto i rendimenti a 6-12 mesi "
-      "e il confronto con il buy & hold.\n")
+    w("## Come l'indicatore si adatta al titolo\n")
+    w("Le soglie sono calcolate barra per barra sulla storia del titolo, usando solo le barre precedenti:\n")
+    w(f"- **Ampiezza della banda**: il {P.band_quantile * 100:.0f}° percentile della distanza dall'EMA {P.trend_len} (in ATR) nelle barre passate chiuse sopra l'EMA.")
+    w(f"- **Volatilità alta**: ATR in percentuale del prezzo sopra il {P.vol_rank * 100:.0f}° percentile della storia del titolo.")
+    w(f"- **Ribasso profondo**: discesa dal massimo delle ultime {P.dip_len} barre (in ATR) oltre l'{P.dip_rank * 100:.0f}° percentile "
+      "delle discese che il titolo ha fatto sopra l'EMA.")
+    w(f"- Un candidato (presa di uno swing low con chiusura sopra la banda) diventa **BUY** se la volatilità è alta o il ribasso è profondo. "
+      "Altrimenti è un segnale debole e viene scartato.")
+    w(f"- Finché il titolo non ha {P.min_samples} barre di storia valgono soglie fisse: banda {GENERIC.band_atr:g} ATR, ribasso profondo da {P.dip_atr:g} ATR.\n")
+    w("La versione generica usata come confronto ha la banda fissa a 2 ATR per tutti i titoli e nessun filtro: ogni candidato è un BUY.\n")
+    w("## Avvertenze\n")
+    w("- Swing a 5 barre ed EMA 200 sono stati scelti sui titoli di sviluppo. Le regole di taratura sono state scelte guardando entrambi i gruppi, "
+      "quindi i titoli di verifica non sono un controllo indipendente: contano di più la tenuta nei diversi periodi (sezione 4) e la stabilità "
+      "al variare delle soglie (sezione 8).")
+    w("- Tutti i titoli esistono ancora oggi e molti sono stati scelti perché famosi (survivorship bias). Questo gonfia soprattutto i rendimenti "
+      "a 6-12 mesi e il confronto con il buy & hold.\n")
 
     for timeframe in ("1D", "1W"):
+        short, mid = SHORT_HORIZONS[timeframe], MID_HORIZONS[timeframe]
         w(f"\n## Timeframe {timeframe}\n")
-        w(f"Parametri di default: swing {P.swing_len} barre, EMA {P.trend_len}, banda da EMA a EMA + {P.band_atr:g} ATR.\n")
 
         w("### 1. Dopo un BUY il prezzo sale più del solito?\n")
-        w("Confronto con una barra qualsiasi in cui il prezzo chiude sopra la banda: così la differenza misura il ribasso sulla liquidità, "
-          "non il semplice fatto di essere in un trend forte.\n")
-        for name, tickers in (("Sviluppo", SVILUPPO), ("Verifica", VERIFICA)):
+        w("Confronto con una barra qualsiasi dello stesso titolo.\n")
+        for name, tickers in GROUPS:
+            w(f"**{name}**\n")
+            rows = [compare_row(f"{h} barre", compare(tickers, timeframe, end, h, "buy", "ready")) for h in HORIZONS[timeframe]]
+            w(table(["Dopo"] + COMPARE_HEADER[1:], rows) + "\n")
+        w("Stesso calcolo, ma il confronto è con le barre dello stesso titolo chiuse sopra la banda: così la differenza misura il ribasso sulla liquidità, "
+          "non il semplice fatto di essere in un trend forte. Sugli orizzonti lunghi le finestre di segnali vicini si sovrappongono per molti mesi, "
+          "quindi lì `t` sopravvaluta la significatività.\n")
+        for name, tickers in GROUPS:
             w(f"**{name}**\n")
             rows = [compare_row(f"{h} barre", compare(tickers, timeframe, end, h, "buy", "above")) for h in HORIZONS[timeframe]]
             w(table(["Dopo"] + COMPARE_HEADER[1:], rows) + "\n")
 
-        w("### 2. Perché i BUY nascono solo sopra la banda\n")
-        w("La stessa presa di liquidità sotto uno swing low, divisa per posizione della chiusura rispetto alla banda. Confronto con una barra qualsiasi "
-          "nella stessa posizione. Tutti i titoli.\n")
+        w("### 2. Tarare le soglie sul titolo serve?\n")
+        w("Tre regole a confronto, ciascuna contro una barra qualsiasi dello stesso titolo. I segnali deboli sono i candidati che la versione tarata scarta.\n")
+        for name, tickers in GROUPS:
+            w(f"**{name}**\n")
+            rows = []
+            for h in mid:
+                rows.append(rule_row(f"{h} barre, generico (banda 2 ATR, nessun filtro)", compare(tickers, timeframe, end, h, "buy", "ready", params=GENERIC)))
+                rows.append(rule_row(f"{h} barre, **tarato sul titolo: BUY**", compare(tickers, timeframe, end, h, "buy", "ready")))
+                rows.append(rule_row(f"{h} barre, tarato sul titolo: segnali deboli scartati", compare(tickers, timeframe, end, h, "weak_buy", "ready")))
+            w(table(RULE_HEADER, rows) + "\n")
+
+        w("### 3. Perché i BUY nascono solo sopra la banda\n")
+        w("La stessa presa di liquidità sotto uno swing low, divisa per posizione della chiusura rispetto alla banda tarata. Confronto con una barra qualsiasi "
+          "dello stesso titolo nella stessa posizione. Tutti i titoli.\n")
         rows = []
-        for h in SHORT_HORIZONS[timeframe]:
-            for label, key in (("sopra la banda (BUY)", "above"), ("dentro la banda", "inside"), ("sotto l'EMA", "below")):
+        for h in short:
+            for label, key in (("sopra la banda (candidati BUY)", "above"), ("dentro la banda", "inside"), ("sotto l'EMA", "below")):
                 rows.append(compare_row(f"{h} barre, chiusura {label}", compare(TUTTI, timeframe, end, h, f"take_low_{key}", key)))
         w(table(COMPARE_HEADER, rows) + "\n")
 
-        w("### 3. Tenuta nel tempo dei BUY (tutti i titoli)\n")
+        w("### 4. Tenuta nel tempo (tutti i titoli)\n")
+        w("Contro una barra qualsiasi dello stesso titolo nello stesso periodo.\n")
         rows = []
-        for h in SHORT_HORIZONS[timeframe]:
+        for h in short:
             for period in PERIODS:
-                rows.append(compare_row(f"{h} barre, {period[0]}-{period[1]}", compare(TUTTI, timeframe, end, h, "buy", "above", period)))
-        w(table(COMPARE_HEADER, rows) + "\n")
+                label = f"{h} barre, {period[0]}-{period[1]}"
+                rows.append(rule_row(f"{label}, generico", compare(TUTTI, timeframe, end, h, "buy", "ready", period, GENERIC)))
+                rows.append(rule_row(f"{label}, **tarato sul titolo**", compare(TUTTI, timeframe, end, h, "buy", "ready", period)))
+        w(table(RULE_HEADER, rows) + "\n")
 
-        w("### 4. Quanto può scendere ancora dopo un BUY\n")
+        w("### 5. Quanto può scendere ancora dopo un BUY\n")
         w("Punto più basso toccato nelle barre successive, rispetto al prezzo d'acquisto. Tutti i titoli.\n")
         w(table(["Barre", "", "Calo tipico (mediana)", "Un caso su dieci scende oltre", "Casi oltre -5%", "Casi oltre -10%"],
                 drawdown_rows(TUTTI, timeframe, end)) + "\n")
 
-        w("### 5. Il SELL (trend rotto)\n")
-        w("Rendimento dopo un SELL rispetto a una barra qualsiasi. Il SELL arriva alla prima chiusura sotto l'EMA dopo un regime rialzista.\n")
-        for name, tickers in (("Sviluppo", SVILUPPO), ("Verifica", VERIFICA)):
+        w("### 6. Il SELL (trend rotto)\n")
+        w("Rendimento dopo un SELL rispetto a una barra qualsiasi dello stesso titolo. Il SELL arriva alla prima chiusura sotto l'EMA dopo un regime rialzista.\n")
+        for name, tickers in GROUPS:
             w(f"**{name}**\n")
             rows = [compare_row(f"{h} barre", compare(tickers, timeframe, end, h, "sell", "ready")) for h in HORIZONS[timeframe]]
             w(table(["Dopo"] + COMPARE_HEADER[1:], rows) + "\n")
         w(f"Cosa sarebbe successo restando investiti solo mentre il regime è rialzista (dalla barra dopo il triangolo verde alla barra dopo il SELL), "
           f"con commissioni dello {COST * 100:.1f}% per lato. Valori mediani fra i titoli.\n")
-        for name, tickers in (("Sviluppo", SVILUPPO), ("Verifica", VERIFICA)):
+        for name, tickers in GROUPS:
             w(f"**{name}**\n")
             w(table(["", "CAGR", "Max drawdown", "Cambi all'anno", "Tempo investito", "Titoli con drawdown minore", "Titoli con CAGR maggiore"],
                     timing_rows(tickers, timeframe, end)) + "\n")
 
-        w("### 6. Idee provate e scartate\n")
-        w("Tutti i titoli. Confronto con una barra qualsiasi sopra l'EMA.\n")
+        if timeframe == "1D":
+            w("### 7. Scegliere i parametri titolo per titolo (prova scartata)\n")
+            w(f"L'alternativa più ovvia per adattarsi al titolo: provare {len(per_ticker_tuning.GRID)} combinazioni di swing "
+              f"({', '.join(map(str, per_ticker_tuning.SWINGS))}), EMA ({', '.join(map(str, per_ticker_tuning.TRENDS))}) e banda fissa "
+              f"({', '.join(f'{b:g}' for b in per_ticker_tuning.BANDS)} ATR) e usare, barra per barra, quella che sul titolo ha reso di più fino a quel momento. "
+              f"Contano solo i segnali con esito già noto; servono almeno {per_ticker_tuning.MIN_SIGNALS} segnali; le prime {per_ticker_tuning.WARMUP} barre non entrano nel conto. "
+              "Codice in `backtest/per_ticker_tuning.py`.\n")
+            for h in short:
+                for name, tickers in GROUPS:
+                    w(f"**{name}, {h} barre**\n")
+                    w(table(["", "Casi", "Differenza", "t"], tuning_rows(tickers, timeframe, end, h)) + "\n")
+            w("L'ultima riga sceglie la combinazione conoscendo già tutta la storia: è il numero che si vede ottimizzando gli input a mano sul grafico, "
+              "e non è ottenibile in anticipo.\n")
+        else:
+            w("### 7. Scegliere i parametri titolo per titolo\n")
+            w("Prova fatta solo su 1D: su 1W i segnali per titolo sono troppo pochi per scegliere fra combinazioni.\n")
+
+        w("### 8. Stabilità al variare delle soglie di taratura\n")
+        h = short[1]
+        w(f"BUY contro una barra qualsiasi dello stesso titolo, {h} barre dopo. Una soglia spostata alla volta.\n")
+        w(table(["", "Sviluppo: casi", "Differenza", "t", "Verifica: casi", "Differenza", "t"], sensitivity_rows(timeframe, end, h)) + "\n")
+
+        w("### 9. Altre idee provate e scartate\n")
+        w("Tutti i titoli. Confronto con una barra qualsiasi dello stesso titolo sopra l'EMA.\n")
         rows = []
-        short, long_ = SHORT_HORIZONS[timeframe][1], HORIZONS[timeframe][-1]
+        long_ = HORIZONS[timeframe][-1]
         for label, key in (
             ("Comprare il ritorno sulla banda EMA 12/21 in uptrend", "pullback_12_21"),
             ("Vendere quando viene preso uno swing high", "take_high_up"),
             ("Vendere quando il prezzo è molto sopra l'EMA (8 ATR o più)", "extended"),
         ):
-            for h in (short, long_):
-                rows.append(compare_row(f"{label}, {h} barre", compare(TUTTI, timeframe, end, h, key, "uptrend")))
+            for horizon in (short[1], long_):
+                rows.append(compare_row(f"{label}, {horizon} barre", compare(TUTTI, timeframe, end, horizon, key, "uptrend")))
         w(table(COMPARE_HEADER, rows) + "\n")
-        w("Per le due regole di vendita un segnale utile dovrebbe avere una differenza negativa: non ce l'ha.\n")
+        w("Una regola di vendita utile dovrebbe avere una differenza chiaramente negativa.\n")
 
-        w("### 7. Dettaglio per titolo\n")
-        h = SHORT_HORIZONS[timeframe][1]
+        w("### 10. Dettaglio per titolo\n")
         rows = []
         for t in TUTTI:
             s = series(t, timeframe, end)
             years = (s["df"].index[-1] - s["df"].index[0]).days / 365.25
-            r = compare([t], timeframe, end, h, "buy", "above")
-            rows.append([t, str(int(s["buy"].sum())), f"{s['buy'].sum() / years:.1f}", str(int(s["sell"].sum())),
+            r = compare([t], timeframe, end, h, "buy", "ready")
+            band_k = s["z"]["band_k"].iloc[-1]
+            rows.append([t, f"{band_k:.1f}" if s["z"]["calibrated"].iloc[-1] else f"{band_k:.1f} (fissa)", str(int(s["buy"].sum())),
+                         f"{s['buy'].sum() / years:.1f}", str(int(s["weak_buy"].sum())), str(int(s["sell"].sum())),
                          pct(r["mean"], 2, True) if r["n"] else "n/d", pct(r["base"], 2, True) if r["n"] else "n/d"])
+        w("La colonna della banda mostra l'ampiezza che l'indicatore usa oggi su ogni titolo.\n")
         w("<details><summary>Apri la tabella</summary>\n")
-        w(table(["Titolo", "BUY", "BUY all'anno", "SELL", f"Rendimento medio {h} barre dopo un BUY", f"Rendimento medio {h} barre sopra la banda"], rows))
+        w(table(["Titolo", "Banda oggi (ATR)", "BUY", "BUY all'anno", "Deboli scartati", "SELL", f"Rendimento medio {h} barre dopo un BUY",
+                 f"Rendimento medio {h} barre di una barra qualsiasi"], rows))
         w("\n</details>\n")
 
     return "\n".join(out)
