@@ -2,7 +2,7 @@
 
 Indicatore Pine Script v6 che legge la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
 
-Le soglie non sono uguali per tutti: l'indicatore le tara sugli ultimi 5 anni del titolo che hai sul grafico. Le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
+Le soglie non sono uguali per tutti: l'indicatore le tara sugli ultimi 5 anni del titolo che hai sul grafico. Lo script è stato compilato e provato su TradingView (Siemens Energy, GE, Eni) e le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
 
 ## Come si adatta al titolo
 
@@ -28,7 +28,7 @@ Finché nella finestra non ci sono 200 barre utili valgono soglie fisse (banda 2
 - **Zona d'acquisto.** Il riquadro verde a destra dell'ultima barra va dal bordo superiore della banda allo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, può nascere un BUY. Gli swing low da cui può nascere un BUY sono tratteggiati in verde, gli altri in grigio.
 - **SELL.** Prima chiusura sotto l'EMA 200 dopo un trend rialzista. Dice che il trend si è rotto, non che il prezzo è a un massimo.
 - **Triangolo verde.** Prima chiusura sopra la banda dopo un trend ribassista o neutro: il trend è tornato rialzista.
-- **Pannello in alto a destra.** Trend, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori e ampiezza della banda, stato della taratura, volatilità e ribasso di adesso con il loro percentile sulla storia del titolo, barre trascorse dall'ultimo BUY, storico dei BUY sul titolo.
+- **Pannello.** In alto a destra, o in un altro angolo scelto negli input. Trend, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori e ampiezza della banda, stato della taratura, volatilità e ribasso di adesso con il loro percentile sulla storia del titolo, barre trascorse dall'ultimo BUY, storico dei BUY sul titolo.
 - **Storico su questo titolo.** Numero di BUY passati, rendimento medio 20 barre dopo (comprando all'apertura successiva) accanto a quello di una barra qualsiasi del titolo, e quota di BUY chiusi in positivo. È una descrizione del passato, non una previsione: nei test i titoli su cui i segnali avevano reso bene fino a quel momento non sono andati meglio degli altri in seguito.
 
 I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 barre di ritardo, quindi non si ridisegnano (nessun repaint).
@@ -60,6 +60,7 @@ Swing, livelli di liquidità e storico dei BUY usano tutte le barre che TradingV
 | Lunghezza swing | 5 | Barre per lato richieste per confermare uno swing |
 | Livelli attivi massimi per lato | 40 | Quanti swing low e swing high tenere in memoria |
 | Barre dopo il BUY su cui misurare il rendimento | 20 | Orizzonte dello storico nel pannello |
+| Posizione del pannello | In alto a destra | Sposta il pannello in un altro angolo se copre le candele |
 | Grafica | | Mostra o nasconde BUY, segnali deboli, SELL, triangoli, livelli, zona d'acquisto e pannello; colori |
 
 I default sono quelli misurati nei test. Ottimizzarli a mano su un singolo grafico fa sembrare l'indicatore molto migliore di quanto sarà in futuro: vedi [Scegliere i parametri titolo per titolo](#scegliere-i-parametri-titolo-per-titolo-non-funziona).
@@ -105,6 +106,23 @@ I mercati di oggi non si muovono come quelli di trent'anni fa, quindi ho confron
 - **La finestra è stata scelta fra quattro guardando questi stessi risultati**, quindi il +1,21% è un po' ottimistico. Conta di più che 3, 5 e 10 anni diano tutti più di tutta la storia.
 - **Cambiare le regole per il periodo recente non è servito.** Sul 2016-2026 ho provato altre EMA, altri swing, altri percentili, solo volatilità o solo ribasso: nessuna variante è stata migliore in modo coerente sui due gruppi di titoli e sui due sottoperiodi, quindi le regole sono rimaste quelle.
 
+### Con ADJ attiva o disattivata
+
+Il pulsante **ADJ** in basso a destra del grafico rettifica i prezzi per i dividendi. Sui titoli che ne pagano molti cambia la storia dei prezzi, quindi anche banda, livelli e segnali: su Eni, a inizio dicembre 2026, con ADJ attiva c'è un BUY del 20 novembre che con ADJ disattivata non esiste. Su un titolo senza dividendi rilevanti come Siemens Energy non cambia nulla.
+
+I numeri di questa pagina sono calcolati con ADJ disattivata. Con ADJ attiva ([`backtest/REPORT_INDICATORE_ADJ.md`](backtest/REPORT_INDICATORE_ADJ.md)) il quadro è lo stesso, un po' più debole nell'ultimo decennio:
+
+| Differenza dopo un BUY, 1D | ADJ disattivata | ADJ attiva |
+|---|---:|---:|
+| Sviluppo, 20 barre | +1,05% (t 2,7) | +1,02% (t 2,8) |
+| Verifica, 20 barre | +1,28% (t 4,0) | +1,28% (t 4,0) |
+| Sviluppo, 60 barre | +1,80% (t 2,7) | +1,88% (t 2,8) |
+| Verifica, 60 barre | +2,41% (t 3,4) | +2,46% (t 3,5) |
+| Tutti, 2016-2026, 20 barre, taratura su 5 anni | +1,21% (t 2,5) | +0,95% (t 1,9) |
+| Tutti, 2016-2026, 20 barre, taratura su tutta la storia | +0,70% (t 1,4) | +0,69% (t 1,5) |
+
+Con ADJ attiva, dal 2016 le finestre di 3, 5 e 10 anni danno tutte circa +0,9% contro +0,7% di tutta la storia: la taratura recente resta migliore, ma di meno, e i 5 anni non spiccano sulle altre due.
+
 ### Scegliere i parametri titolo per titolo non funziona
 
 Il modo più ovvio per adattarsi al titolo è ottimizzare swing, EMA e banda su ciascun grafico. L'ho provato con 48 combinazioni, scegliendo barra per barra quella che sul titolo aveva reso di più fino a quel momento.
@@ -137,10 +155,10 @@ Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alc
 
 - **Le regole di taratura e la finestra di 5 anni sono state scelte guardando tutti i 51 titoli**, quindi il gruppo di verifica non è un controllo indipendente. Il vantaggio reale sarà probabilmente più piccolo di quello misurato.
 - **Survivorship bias.** Tutti i titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
-- **Non ancora compilato su TradingView.** Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda, soglie tarate, livelli e storico identici al codice Python su 7 titoli (fra cui Siemens Energy), 2 timeframe e 7 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
+- **Verifica su TradingView limitata a tre titoli.** Il 2 dicembre 2026 lo script è stato compilato dal Pine Editor senza errori né avvisi e provato su Siemens Energy (XETR:ENR, 1D e 1W), GE (NYSE:GE, 1D, storia dal 1962) ed Eni (MIL:ENI, 1D), senza errori di esecuzione e con ricalcolo in uno o due secondi. Su Siemens Energy i 6 BUY e i 2 SELL giornalieri e il BUY settimanale cadono sulle stesse date del codice Python; su Eni banda e ultimo BUY coincidono con il calcolo sui prezzi rettificati per i dividendi. Sugli altri titoli il controllo è fatto con PineTS, un runtime Pine Script open source: segnali, banda, soglie tarate, livelli e storico identici al codice Python su 7 titoli, 2 timeframe e 7 combinazioni di impostazioni.
 - **Titoli con poca storia.** Sotto le 200 barre utili l'indicatore usa le soglie fisse; nei primi anni dopo la quotazione le soglie tarate si muovono ancora molto. Siemens Energy, quotata dal 2020, ha banda e ribasso tarati solo dall'aprile 2024.
-- **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse.
-- **Niente dividendi, tasse e slippage** nei rendimenti misurati.
+- **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse. Su GE, per esempio, TradingView conta 65 BUY conclusi e il calcolo su Yahoo 59.
+- **Niente tasse e slippage** nei rendimenti misurati; i dividendi entrano solo nel rapporto con ADJ attiva.
 - **Non è una consulenza finanziaria.** Un test descrive il passato.
 
 ## Rifare le verifiche sul Mac
@@ -154,6 +172,9 @@ pip install -r requirements.txt
 
 # rigenera backtest/REPORT_INDICATORE.md su tutti i 51 titoli
 python backtest/make_indicator_report.py
+
+# lo stesso studio con prezzi rettificati per i dividendi (ADJ attiva)
+python backtest/make_indicator_report.py --adjusted
 
 # test del codice Python
 python -m pytest -q tests
@@ -172,7 +193,7 @@ I dati vengono scaricati da Yahoo Finance e salvati in `backtest/.cache`. Cancel
 | `pine/liquidity_zones_indicator.pine` | L'indicatore da incollare su TradingView |
 | `backtest/zones.py` | Banda, taratura sul titolo, regime, BUY e SELL con le stesse regole dell'indicatore |
 | `backtest/per_ticker_tuning.py` | La prova scartata: parametri scelti titolo per titolo sul passato |
-| `backtest/make_indicator_report.py` | Studio dei segnali su 51 titoli, scrive `backtest/REPORT_INDICATORE.md` |
+| `backtest/make_indicator_report.py` | Studio dei segnali su 51 titoli, scrive `backtest/REPORT_INDICATORE.md` (con `--adjusted`: `backtest/REPORT_INDICATORE_ADJ.md`) |
 | `backtest/engine.py` | Indicatori di base, swing e livelli di liquidità; simulazione degli ordini per la versione strategia |
 | `tests/` | Test del codice Python e controllo di parità Pine/Python |
 
