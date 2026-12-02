@@ -1,20 +1,18 @@
-"""Controllo di parita' fra gli script Pine e il codice Python.
+"""Controllo di parita' fra lo script Pine e il Python.
 
-Gli script vengono eseguiti con PineTS (runtime open source di Pine Script) e il
-risultato confrontato barra per barra con il Python:
-
-* indicatore `liquidity_zones_indicator.pine` contro backtest/zones.py: segnali
-  BUY e SELL, regime, banda, taratura sul titolo (ampiezza della banda,
-  percentili di volatilita' e ribasso), livelli di liquidita', storico dei BUY;
-* strategia `liquidity_dip_strategy.pine` contro backtest/engine.py: segnali,
-  livelli, EMA e ogni singola operazione (barra e prezzo d'ingresso e d'uscita).
+`pine/ingressi_ritracciamento.pine` viene eseguito con PineTS (runtime open
+source di Pine Script) sulle candele del titolo e del suo indice, e ogni serie
+disegnata con plot() e' confrontata barra per barra con `research/reference.py`,
+sul grafico giornaliero e su quello settimanale.
 
     cd tests/parity && npm install
-    python tests/parity/check_parity.py            # titoli e configurazioni di default
+    python tests/parity/check_parity.py                 # titoli di default
     python tests/parity/check_parity.py AAPL ENI.MI
 
-Nota: PineTS non e' TradingView. E' una verifica indipendente della logica, non
-una garanzia che il compilatore di TradingView accetti gli script.
+Servono i prezzi in cache (python research/data.py); `pytest` esegue lo stesso
+confronto su candele inventate, senza bisogno della cache. PineTS non e'
+TradingView: e' una verifica indipendente della logica. Il confronto con i
+valori calcolati da TradingView si fa con tests/tradingview/check_export.py.
 """
 
 from __future__ import annotations
@@ -23,248 +21,142 @@ import json
 import subprocess
 import sys
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "backtest"))
+sys.path.insert(0, str(HERE.parents[1] / "research"))
 
 import data  # noqa: E402
-import engine  # noqa: E402
-import zones  # noqa: E402
+import reference  # noqa: E402
+import rule  # noqa: E402
+import universe  # noqa: E402
 
-INDICATOR = "liquidity_zones_indicator.pine"
-STRATEGY = "liquidity_dip_strategy.pine"
+SCRIPT = "ingressi_ritracciamento.pine"
+COLUMNS = ["open", "high", "low", "close", "volume"]
+DEFAULT_TICKERS = ["AAPL", "GE", "NVDA", "JPM", "ENR.DE", "ENI.MI", "ISP.MI", "MC.PA", "NESN.SW", "SHEL.L"]
 
-DEFAULT_TICKERS = ["SPY", "AAPL", "GE", "NVDA", "ENI.MI", "ISP.MI", "ENR.DE"]
-
-
-def swap(label: str, old: str, new: str) -> dict[str, str]:
-    """Sostituisce il valore di default di un input, individuato dalla sua etichetta."""
-    return {f'({old}, "{label}': f'({new}, "{label}'}
-
-
-FIXED = swap("Tara le soglie", "true", "false")
-
-# nome -> (override sugli input Pine, parametri Python equivalenti)
-ZONE_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
-    "default (tarato sugli ultimi 5 anni del titolo)": ({}, {}),
-    "taratura su tutta la storia": (swap("Anni di storia usati", "5", "0"), dict(window_years=0)),
-    "taratura: ultimi 4 anni, banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
-        swap("Anni di storia usati", "5", "4") | swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
-        | swap("Ribasso misurato", "20", "60") | swap("Barre di storia richieste", "200", "100")
-        | swap("Periodo EMA di trend", "200", "30") | swap("Barre dopo il BUY", "20", "5"),
-        dict(window_years=4, band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
-    ),
-    "storia mai sufficiente: banda 1 ATR, ribasso 1.5 ATR": (
-        swap("Barre di storia richieste", "200", "1000000") | swap("Senza taratura: ampiezza", "2.0", "1.0")
-        | swap("Senza taratura: ribasso", "3.0", "1.5"),
-        dict(min_samples=1_000_000, band_atr=1.0, dip_atr=1.5),
-    ),
-    "senza taratura": (FIXED, dict(adaptive=False)),
-    "senza taratura, banda 0 ATR, EMA 50, swing 3, 5 livelli": (
-        FIXED | swap("Senza taratura: ampiezza", "2.0", "0.0") | swap("Periodo EMA di trend", "200", "50")
-        | swap("Lunghezza swing", "5", "3") | swap("Livelli attivi massimi", "40", "5"),
-        dict(adaptive=False, band_atr=0.0, trend_len=50, swing_len=3, max_pools=5),
-    ),
-    "senza taratura, banda 3.5 ATR, ATR 30": (
-        FIXED | swap("Senza taratura: ampiezza", "2.0", "3.5") | swap("Periodo ATR", "14", "30"),
-        dict(adaptive=False, band_atr=3.5, atr_len=30),
-    ),
+# titolo del plot -> colonna del Python. Resta fuori "Indice: giorni di ritardo": con PineTS la data della
+# barra dell'indice (time_tradingday) segue l'adattamento fatto in run_pine.mjs; si controlla su TradingView.
+FLAGS = {
+    "Grado (0 nessuno, 1 B, 2 A)": "grade",
+    "Etichetta (0 nessuna, 1 B, 2 A)": "label",
+    "Trend (0/1)": "trend",
+    "In zona (0/1)": "zone",
+    "Indice in calo (0/1)": "market_dip",
+    "Indice sopra la media 200 (0/1)": "market_up",
+    "Ribasso ordinato (0/1)": "orderly",
+    "Trend forte (0/1)": "strong",
+    "Prezzo tirato (0/1)": "extended",
+    "Storico: segnali A conclusi": "a_count",
+    "Storico: episodi con segnali A": "a_episodes",
+    "Storico: segnali A in guadagno": "a_wins",
+    "Storico: segnali A con stop toccato": "a_stops",
+    "Storico: segnali B conclusi": "b_count",
+    "Storico: episodi con segnali B": "b_episodes",
+    "Storico: segnali B in guadagno": "b_wins",
+    "Storico: segnali B con stop toccato": "b_stops",
+    "Storico: barre in trend concluse": "t_count",
+    "Storico: barre in trend in guadagno": "t_wins",
+    "Storico: barre in trend con stop toccato": "t_stops",
 }
-
-STRATEGY_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
-    "default": ({}, {}),
-    "stop stretto + trailing + target": (
-        swap("Stop loss su 1D", "6.0", "2.0") | swap("Stop loss su 1W", "4.0", "2.0")
-        | swap("Trailing stop", "0.0", "3.0") | swap("Take profit", "0.0", "2.0"),
-        dict(stop_atr=2.0, trail_atr=3.0, rr=2.0),
-    ),
-    "long e short": (swap("Direzione", '"Solo long"', '"Long e short"'), dict(allow_short=True)),
-    "solo short, senza stop, trailing": (
-        swap("Direzione", '"Solo long"', '"Solo short"') | swap("Stop loss su 1D", "6.0", "0.0")
-        | swap("Stop loss su 1W", "4.0", "0.0") | swap("Trailing stop", "0.0", "4.0"),
-        dict(allow_long=False, allow_short=True, stop_atr=0.0, trail_atr=4.0),
-    ),
-    "sweep classico + volume": (
-        swap("Richiedi chiusura", "false", "true") | swap("Filtro volume", "false", "true") | swap("Volume minimo", "1.0", "1.3"),
-        dict(require_reclaim=True, use_volume=True, vol_mult=1.3),
-    ),
-    "uscita su trend e a tempo, EMA 50": (
-        swap("Esci quando viene presa", "true", "false") | swap("Esci se la chiusura", "false", "true")
-        | swap("Uscita a tempo", "0", "15") | swap("Periodo EMA di trend", "200", "50"),
-        dict(exit_on_liquidity=False, exit_on_trend=True, max_bars=15, trend_len=50),
-    ),
-    "swing 3, 5 livelli, senza trend, long e short": (
-        swap("Lunghezza swing", "5", "3") | swap("Livelli attivi massimi", "40", "5")
-        | swap("Filtro di trend", "true", "false") | swap("Direzione", '"Solo long"', '"Long e short"'),
-        dict(swing_len=3, max_pools=5, use_trend=False, allow_short=True),
-    ),
-    "opera solo dal 2000": (swap("Opera solo a partire da", "false", "true"), dict(start="2000-01-01")),
+VALUES = {
+    "Media 200": "slow",
+    "Media 50": "mid",
+    "EMA 20": "fast",
+    "Distanza dalla EMA 20 (ATR)": "distance",
+    "Media 50 meno media 200 (ATR)": "strength",
+    "Indice: distanza dal massimo di 20 sedute": "index_dip",
+    "Indice: distanza dalla media 200": "index_trend",
+    "Ribasso rispetto all'indice": "relative",
+    "Stop comprando ora": "stop",
+    "Storico: somma degli esiti A": "a_sum",
+    "Storico: somma degli esiti B": "b_sum",
+    "Storico: somma degli esiti in trend": "t_sum",
 }
 
 
-def run_pine(script: str, csv: Path, timeframe: str, overrides: dict[str, str]) -> dict:
-    with tempfile.NamedTemporaryFile(suffix=".json") as out:
-        tf = "W" if timeframe == "1W" else "D"
-        proc = subprocess.run(
-            ["node", str(HERE / "run_pine.mjs"), script, str(csv), tf, out.name, json.dumps(overrides)],
-            capture_output=True, text=True, cwd=HERE,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"PineTS ha fallito:\n{proc.stdout[-2000:]}\n{proc.stderr[-4000:]}")
-        return json.loads(Path(out.name).read_text())
+def run_pine(folder: Path, timeframe: str) -> dict:
+    out = folder / f"pine_{timeframe}.json"
+    proc = subprocess.run(["node", str(HERE / "run_pine.mjs"), SCRIPT, str(folder), timeframe, str(out)], capture_output=True, text=True, cwd=HERE)
+    if proc.returncode != 0:
+        raise RuntimeError(f"PineTS ha fallito:\n{proc.stdout[-2000:]}\n{proc.stderr[-4000:]}")
+    return json.loads(out.read_text())["plots"]
 
 
 def as_array(values: list) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
-def count_diff(pine: list, py: np.ndarray) -> int:
-    """Valori interi (segnali, conteggi): devono coincidere esattamente."""
-    return int((np.nan_to_num(as_array(pine)) != py.astype(float)).sum())
+def flag_diff(pine: list, expected: pd.Series) -> int:
+    """Segnali e conteggi: devono coincidere esattamente."""
+    return int((np.nan_to_num(as_array(pine)) != expected.to_numpy(float)).sum())
 
 
-def price_diff(pine: list, py: np.ndarray) -> int:
-    """Prezzi: stesse barre senza valore e differenza relativa sotto 1e-6."""
-    pine_arr = as_array(pine)
-    valid = ~np.isnan(py) & ~np.isnan(pine_arr)
-    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] - py[valid]) > 1e-6 * np.abs(py[valid])).sum())
+def value_diff(pine: list, expected: pd.Series) -> int:
+    """Prezzi e misure: stesse barre senza valore e differenza sotto una parte su un milione."""
+    got, want = as_array(pine), expected.to_numpy(float)
+    both = ~np.isnan(got) & ~np.isnan(want)
+    return int((np.isnan(got) != np.isnan(want)).sum() + (np.abs(got[both] - want[both]) > 1e-6 * (1.0 + np.abs(want[both]))).sum())
 
 
-def value_diff(pine: list, py: np.ndarray) -> int:
-    """Medie di rendimenti: stesse barre senza valore e differenza assoluta sotto 1e-9."""
-    pine_arr = as_array(pine)
-    valid = ~np.isnan(py) & ~np.isnan(pine_arr)
-    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] - py[valid]) > 1e-9).sum())
+def near_threshold(expected: pd.DataFrame) -> np.ndarray:
+    """Barre in cui una misura dista meno di una parte su un miliardo dalla sua soglia: li' l'arrotondamento puo' decidere."""
+    pairs = (("distance", -rule.ZONE_ATR), ("distance", rule.EXTENDED_ATR), ("index_dip", -rule.MARKET_DIP), ("relative", rule.ORDERLY),
+             ("strength", rule.STRONG_ATR), ("index_trend", 0.0))
+    close = np.zeros(len(expected), bool)
+    for name, threshold in pairs:
+        close |= (expected[name] - threshold).abs().to_numpy() < 1e-9
+    return close
 
 
-def rank_diff(pine: list, py: np.ndarray, values: np.ndarray, counted: np.ndarray, when: np.ndarray, max_age: float) -> int:
-    """Percentili sulla storia del titolo.
-
-    PineTS arrotonda le serie a 10 decimali, quindi due valori quasi uguali
-    possono scambiarsi di posto nella storia ordinata. Il percentile Pine e'
-    accettato se cade fra i percentili che il Python assegna al valore spostato
-    di una parte su un milione in giu' e in su.
-    """
-    pine_arr = as_array(pine)
-    bad = int((np.isnan(pine_arr) != np.isnan(py)).sum())
-    history = zones.History(max_age)
-    for i in np.flatnonzero(counted):
-        history.forget_old(when[i])
-        if not np.isnan(py[i]) and not np.isnan(pine_arr[i]):
-            slack = 1e-6 * (1 + abs(values[i]))
-            lowest, highest = history.rank(values[i] - slack), history.rank(values[i] + slack)
-            bad += not (lowest - 1e-9 <= pine_arr[i] <= highest + 1e-9)
-        history.add(values[i], when[i])
-    return bad
+def differences(stock: pd.DataFrame, index: pd.DataFrame, timeframe: str, folder: Path) -> tuple[dict[str, int], pd.DataFrame]:
+    """Numero di barre diverse per ogni serie dell'indicatore, e i valori attesi. `folder` deve gia' contenere i CSV."""
+    expected = reference.compute(stock, index, timeframe)
+    plots = run_pine(folder, "W" if timeframe == "1W" else "D")
+    diffs = {title: flag_diff(plots[title], expected[column]) for title, column in FLAGS.items()}
+    diffs |= {title: value_diff(plots[title], expected[column]) for title, column in VALUES.items()}
+    trend = expected["trend"]
+    shown = expected["grade"] > 0
+    diffs["Zona di acquisto: bordo alto"] = value_diff(plots["Zona di acquisto: bordo alto"], expected["zone_top"].where(trend))
+    diffs["Zona di acquisto: bordo basso"] = value_diff(plots["Zona di acquisto: bordo basso"], expected["zone_bottom"].where(trend))
+    diffs["Stop suggerito sul segnale"] = value_diff(plots["Stop suggerito sul segnale"], expected["stop"].where(shown))
+    return diffs, expected
 
 
-def candles_csv(ticker: str, timeframe: str, workdir: Path) -> tuple[pd.DataFrame, Path]:
-    df = data.load(ticker, timeframe)
-    csv = workdir / f"{ticker}_{timeframe}.csv"
-    if not csv.exists():
-        df.to_csv(csv)
-    return df, csv
+def write_candles(stock: pd.DataFrame, index: pd.DataFrame, folder: Path) -> None:
+    stock[COLUMNS].to_csv(folder / "stock_D.csv")
+    reference.to_weekly(stock)[COLUMNS].to_csv(folder / "stock_W.csv")
+    index[COLUMNS].to_csv(folder / "index_D.csv")
 
 
-def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], params: zones.ZoneParams, hold: int, workdir: Path) -> int:
-    df, csv = candles_csv(ticker, timeframe, workdir)
-    plots = run_pine(INDICATOR, csv, timeframe, overrides)["plots"]
-    z = zones.compute_zones(df, params)
-    record = zones.track_record(df, z, hold)
-    close = df["close"].to_numpy(float)
-    ready = ~np.isnan(z["band_lo"].to_numpy()) & ~np.isnan(z["atr"].to_numpy())
-    in_uptrend = ready & (close > z["band_lo"].to_numpy()) & ~np.isnan(z["dip"].to_numpy())
-    when = df.index.astype("datetime64[ms]").astype("int64").to_numpy()
-    max_age = params.window_years * zones.YEAR_MS
-
-    diffs = {
-        "BUY": count_diff(plots["Segnale buy (0/1)"], z["buy"].to_numpy()),
-        "segnali deboli": count_diff(plots["Segnale debole (0/1)"], z["weak_buy"].to_numpy()),
-        "SELL": count_diff(plots["Segnale sell (0/1)"], z["sell"].to_numpy()),
-        "regime": count_diff(plots["Regime (-1/0/1)"], z["regime"].to_numpy()),
-        "livelli sell-side": count_diff(plots["Livelli sell-side attivi"], z["n_ssl"].to_numpy()),
-        "livelli buy-side": count_diff(plots["Livelli buy-side attivi"], z["n_bsl"].to_numpy()),
-        "EMA": price_diff(plots["EMA di trend"], z["band_lo"].to_numpy()),
-        "bordo superiore": price_diff(plots["Bordo superiore della banda"], z["band_hi"].to_numpy()),
-        "ampiezza della banda": price_diff(plots["Ampiezza della banda (ATR)"], z["band_k"].to_numpy()),
-        "percentile volatilita'": rank_diff(plots["Percentile volatilità (0-1)"], z["vol_rank"].to_numpy(), z["atr"].to_numpy() / close, ready, when, max_age),
-        "percentile ribasso": rank_diff(plots["Percentile ribasso (0-1)"], z["dip_rank"].to_numpy(), z["dip"].to_numpy(), in_uptrend, when, max_age),
-        "qualita'": count_diff(plots["Qualità (0-2)"], z["quality"].to_numpy()),
-        "storico: BUY conclusi": count_diff(plots["Storico: BUY conclusi"], record["buy_count"].to_numpy()),
-        "storico: media dopo un BUY": value_diff(plots["Storico: rendimento medio dopo un BUY"], record["buy_avg"].to_numpy()),
-        "storico: media di una barra": value_diff(plots["Storico: rendimento medio di una barra qualsiasi"], record["all_avg"].to_numpy()),
-        "livello d'acquisto": price_diff(plots["Livello d'acquisto più vicino"], z["buy_level"].to_numpy()),
-        "liquidita' sopra": price_diff(plots["Liquidità sopra più vicina"], z["bsl_level"].to_numpy()),
-    }
-    total = sum(diffs.values())
-    status = "OK  " if total == 0 else "DIFF"
-    print(f"   {status} {ticker:8s} {timeframe} barre={len(df):5d} BUY={int(z['buy'].sum()):4d} deboli={int(z['weak_buy'].sum()):4d} "
-          f"SELL={int(z['sell'].sum()):4d} tarate={int(z['calibrated'].sum()):5d}"
-          + ("" if total == 0 else f"  {diffs}"))
-    return total
-
-
-def compare_strategy(ticker: str, timeframe: str, overrides: dict[str, str], params: engine.Params, start: str | None, workdir: Path) -> int:
-    df, csv = candles_csv(ticker, timeframe, workdir)
-    pine = run_pine(STRATEGY, csv, timeframe, overrides)
-    plots = pine["plots"]
-    res = engine.backtest(df, params, start=pd.Timestamp(start) if start else None)
-    sig = res.signals
-
-    diffs = {
-        "segnali long": count_diff(plots["Segnale long (0/1)"], sig["long_sig"].to_numpy()),
-        "segnali short": count_diff(plots["Segnale short (0/1)"], sig["short_sig"].to_numpy()),
-        "livelli sell-side": count_diff(plots["Livelli sell-side attivi"], sig["n_ssl"].to_numpy()),
-        "livelli buy-side": count_diff(plots["Livelli buy-side attivi"], sig["n_bsl"].to_numpy()),
-        "EMA": price_diff(plots["EMA di trend"], sig["trend"].to_numpy()),
-    }
-
-    py_trades, pine_trades = res.trades, pine["trades"]
-    bad = abs(len(py_trades) - len(pine_trades))
-    for a, b in zip(py_trades, pine_trades):
-        same = (
-            a.side == b["side"] and a.entry_i == b["entry_i"] and a.exit_i == b["exit_i"]
-            and abs(a.entry / b["entry"] - 1) < 1e-6 and abs(a.exit / b["exit"] - 1) < 1e-6
-        )
-        if not same:
-            bad += 1
-            if bad <= 3:
-                print(f"      diverso: python {a.side:+d} {a.entry_i}@{a.entry:.4f} -> {a.exit_i}@{a.exit:.4f} ({a.reason}) | pine {b}")
-    diffs["operazioni"] = bad
-
-    total = sum(diffs.values())
-    py_net = (np.prod([1 + t.ret for t in py_trades]) - 1) * 100
-    status = "OK  " if total == 0 else "DIFF"
-    print(f"   {status} {ticker:8s} {timeframe} barre={len(df):5d} operazioni={len(py_trades):4d}/{len(pine_trades):4d} "
-          f"netto py={py_net:9.1f}% pine={pine['net_profit_pct']:9.1f}%" + ("" if total == 0 else f"  {diffs}"))
-    return total
+def installed() -> bool:
+    return (HERE / "node_modules" / "pinets").exists()
 
 
 def main() -> int:
     tickers = sys.argv[1:] or DEFAULT_TICKERS
-    if not (HERE / "node_modules" / "pinets").exists():
+    if not installed():
         print("PineTS non installato: esegui `npm install` in tests/parity")
         return 2
     total = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, (overrides, changes) in ZONE_CONFIGS.items():
-            print(f"## indicatore: {name}")
-            params = zones.ZoneParams(**{k: v for k, v in changes.items() if k != "hold"})
+    for symbol in tickers:
+        stock = data.load(symbol)[COLUMNS]
+        index = data.load(universe.BENCHMARKS[universe.country(symbol)])[COLUMNS]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            write_candles(stock, index, folder)
             for timeframe in ("1D", "1W"):
-                for ticker in tickers:
-                    total += compare_indicator(ticker, timeframe, overrides, params, changes.get("hold", 20), Path(tmp))
-        for name, (overrides, changes) in STRATEGY_CONFIGS.items():
-            print(f"## strategia: {name}")
-            for timeframe in ("1D", "1W"):
-                start = changes.get("start")
-                params = replace(engine.default_params(timeframe), **{k: v for k, v in changes.items() if k != "start"})
-                for ticker in tickers:
-                    total += compare_strategy(ticker, timeframe, overrides, params, start, Path(tmp))
+                diffs, expected = differences(stock, index, timeframe, folder)
+                if near_threshold(expected).any():
+                    print(f"   nota: {symbol} {timeframe} ha {int(near_threshold(expected).sum())} barre sul filo di una soglia")
+                wrong = sum(diffs.values())
+                grade = expected["grade"]
+                print(f"   {'OK  ' if wrong == 0 else 'DIFF'} {symbol:9s} {timeframe} barre={len(expected):5d} A={int((grade == 2).sum()):4d} B={int((grade == 1).sum()):4d} "
+                      f"in trend={int(expected['trend'].sum()):5d}" + ("" if wrong == 0 else f"  {dict((k, v) for k, v in diffs.items() if v)}"))
+                total += wrong
     print("\nNessuna differenza." if total == 0 else f"\nDIFFERENZE TOTALI: {total}")
     return 0 if total == 0 else 1
 
