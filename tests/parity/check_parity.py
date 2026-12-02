@@ -39,7 +39,7 @@ import zones  # noqa: E402
 INDICATOR = "liquidity_zones_indicator.pine"
 STRATEGY = "liquidity_dip_strategy.pine"
 
-DEFAULT_TICKERS = ["SPY", "AAPL", "GE", "NVDA", "ENI.MI", "ISP.MI"]
+DEFAULT_TICKERS = ["SPY", "AAPL", "GE", "NVDA", "ENI.MI", "ISP.MI", "ENR.DE"]
 
 
 def swap(label: str, old: str, new: str) -> dict[str, str]:
@@ -51,12 +51,13 @@ FIXED = swap("Tara le soglie", "true", "false")
 
 # nome -> (override sugli input Pine, parametri Python equivalenti)
 ZONE_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
-    "default (tarato sul titolo)": ({}, {}),
-    "taratura: banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
-        swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
+    "default (tarato sugli ultimi 5 anni del titolo)": ({}, {}),
+    "taratura su tutta la storia": (swap("Anni di storia usati", "5", "0"), dict(window_years=0)),
+    "taratura: ultimi 2,5 anni, banda 20, volatilita' 60, ribasso 70 su 60 barre, 100 barre di storia, EMA 30, storico a 5 barre": (
+        swap("Anni di storia usati", "5", "2.5") | swap("Banda: percentile", "33", "20") | swap("Volatilità alta", "50", "60") | swap("Ribasso profondo", "85", "70")
         | swap("Ribasso misurato", "20", "60") | swap("Barre di storia richieste", "200", "100")
         | swap("Periodo EMA di trend", "200", "30") | swap("Barre dopo il BUY", "20", "5"),
-        dict(band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
+        dict(window_years=2.5, band_quantile=0.2, vol_rank=0.6, dip_rank=0.7, dip_len=60, min_samples=100, trend_len=30, hold=5),
     ),
     "storia mai sufficiente: banda 1 ATR, ribasso 1.5 ATR": (
         swap("Barre di storia richieste", "200", "1000000") | swap("Senza taratura: ampiezza", "2.0", "1.0")
@@ -141,7 +142,7 @@ def value_diff(pine: list, py: np.ndarray) -> int:
     return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] - py[valid]) > 1e-9).sum())
 
 
-def rank_diff(pine: list, py: np.ndarray, values: np.ndarray, counted: np.ndarray) -> int:
+def rank_diff(pine: list, py: np.ndarray, values: np.ndarray, counted: np.ndarray, when: np.ndarray, max_age: float) -> int:
     """Percentili sulla storia del titolo.
 
     PineTS arrotonda le serie a 10 decimali, quindi due valori quasi uguali
@@ -151,13 +152,14 @@ def rank_diff(pine: list, py: np.ndarray, values: np.ndarray, counted: np.ndarra
     """
     pine_arr = as_array(pine)
     bad = int((np.isnan(pine_arr) != np.isnan(py)).sum())
-    history = zones.History()
+    history = zones.History(max_age)
     for i in np.flatnonzero(counted):
+        history.forget_old(when[i])
         if not np.isnan(py[i]) and not np.isnan(pine_arr[i]):
             slack = 1e-6 * (1 + abs(values[i]))
             lowest, highest = history.rank(values[i] - slack), history.rank(values[i] + slack)
             bad += not (lowest - 1e-9 <= pine_arr[i] <= highest + 1e-9)
-        history.add(values[i])
+        history.add(values[i], when[i])
     return bad
 
 
@@ -177,6 +179,8 @@ def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], pa
     close = df["close"].to_numpy(float)
     ready = ~np.isnan(z["band_lo"].to_numpy()) & ~np.isnan(z["atr"].to_numpy())
     in_uptrend = ready & (close > z["band_lo"].to_numpy()) & ~np.isnan(z["dip"].to_numpy())
+    when = df.index.astype("datetime64[ms]").astype("int64").to_numpy()
+    max_age = params.window_years * zones.YEAR_MS
 
     diffs = {
         "BUY": count_diff(plots["Segnale buy (0/1)"], z["buy"].to_numpy()),
@@ -188,8 +192,8 @@ def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], pa
         "EMA": price_diff(plots["EMA di trend"], z["band_lo"].to_numpy()),
         "bordo superiore": price_diff(plots["Bordo superiore della banda"], z["band_hi"].to_numpy()),
         "ampiezza della banda": price_diff(plots["Ampiezza della banda (ATR)"], z["band_k"].to_numpy()),
-        "percentile volatilita'": rank_diff(plots["Percentile volatilità (0-1)"], z["vol_rank"].to_numpy(), z["atr"].to_numpy() / close, ready),
-        "percentile ribasso": rank_diff(plots["Percentile ribasso (0-1)"], z["dip_rank"].to_numpy(), z["dip"].to_numpy(), in_uptrend),
+        "percentile volatilita'": rank_diff(plots["Percentile volatilità (0-1)"], z["vol_rank"].to_numpy(), z["atr"].to_numpy() / close, ready, when, max_age),
+        "percentile ribasso": rank_diff(plots["Percentile ribasso (0-1)"], z["dip_rank"].to_numpy(), z["dip"].to_numpy(), in_uptrend, when, max_age),
         "qualita'": count_diff(plots["Qualità (0-2)"], z["quality"].to_numpy()),
         "storico: BUY conclusi": count_diff(plots["Storico: BUY conclusi"], record["buy_count"].to_numpy()),
         "storico: media dopo un BUY": value_diff(plots["Storico: rendimento medio dopo un BUY"], record["buy_avg"].to_numpy()),
