@@ -28,7 +28,8 @@ def relative_drop(source) -> np.ndarray:
     """Variazione del titolo in 5 barre meno quella dell'indice, in passi da 5 barre (ATR% x radice di 5)."""
     stock = np.log1p(column(source, "ret5"))
     market = np.log1p(column(source, "m_ret5"))
-    return (stock - market) / (column(source, "atrp") * np.sqrt(5.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return (stock - market) / (column(source, "atrp") * np.sqrt(5.0))
 
 
 def conditions(source) -> dict[str, np.ndarray]:
