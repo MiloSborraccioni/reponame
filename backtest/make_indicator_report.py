@@ -30,8 +30,12 @@ SHORT_HORIZONS = {"1D": (5, 20), "1W": (4, 13)}
 DRAWDOWN_HORIZONS = {"1D": (20, 60), "1W": (4, 13)}
 BARS_PER_YEAR = {"1D": 252, "1W": 52}
 COST = 0.001  # per lato, nella simulazione "investito solo in trend rialzista"
-P = ZoneParams()                    # l'indicatore: soglie tarate sulla storia del titolo
+P = ZoneParams()                      # l'indicatore: soglie tarate sugli ultimi anni del titolo
+WHOLE = replace(P, window_years=0)    # soglie tarate su tutta la storia del titolo
 GENERIC = ZoneParams(adaptive=False)  # soglie fisse uguali per tutti i titoli
+WINDOWS = (("tutta la storia", WHOLE), ("ultimi 10 anni", replace(P, window_years=10)), ("**ultimi 5 anni**", P), ("ultimi 3 anni", replace(P, window_years=3)))
+RECENT_PERIODS = (None, ("2006", "2015"), ("2016", "2026"), ("2021", "2026"))
+EXTRA = ("ENR.DE",)   # titoli fuori dallo studio, solo nel dettaglio per titolo
 GROUPS = (("Sviluppo", SVILUPPO), ("Verifica", VERIFICA))
 
 # soglie della taratura spostate una alla volta
@@ -47,6 +51,8 @@ SENSITIVITY = (
     ("Ribasso dal massimo di 40 barre", replace(P, dip_len=40)),
     ("Taratura dopo 100 barre", replace(P, min_samples=100)),
     ("Taratura dopo 500 barre", replace(P, min_samples=500)),
+    ("Finestra di 3 anni", replace(P, window_years=3)),
+    ("Finestra di 10 anni", replace(P, window_years=10)),
 )
 
 _cache: dict[tuple[str, str, ZoneParams], dict] = {}
@@ -256,19 +262,22 @@ def build(end: pd.Timestamp) -> str:
     w(f"- **Titoli di sviluppo** ({len(SVILUPPO)}): {', '.join(SVILUPPO)}.")
     w(f"- **Titoli di verifica** ({len(VERIFICA)}): {', '.join(VERIFICA)}.\n")
     w("## Come l'indicatore si adatta al titolo\n")
-    w("Le soglie sono calcolate barra per barra sulla storia del titolo, usando solo le barre precedenti:\n")
+    w(f"Le soglie sono calcolate barra per barra sugli ultimi {P.window_years:g} anni del titolo, usando solo le barre precedenti:\n")
     w(f"- **Ampiezza della banda**: il {P.band_quantile * 100:.0f}° percentile della distanza dall'EMA {P.trend_len} (in ATR) nelle barre passate chiuse sopra l'EMA.")
     w(f"- **Volatilità alta**: ATR in percentuale del prezzo sopra il {P.vol_rank * 100:.0f}° percentile della storia del titolo.")
     w(f"- **Ribasso profondo**: discesa dal massimo delle ultime {P.dip_len} barre (in ATR) oltre l'{P.dip_rank * 100:.0f}° percentile "
       "delle discese che il titolo ha fatto sopra l'EMA.")
     w(f"- Un candidato (presa di uno swing low con chiusura sopra la banda) diventa **BUY** se la volatilità è alta o il ribasso è profondo. "
       "Altrimenti è un segnale debole e viene scartato.")
-    w(f"- Finché il titolo non ha {P.min_samples} barre di storia valgono soglie fisse: banda {GENERIC.band_atr:g} ATR, ribasso profondo da {P.dip_atr:g} ATR.\n")
+    w(f"- Finché nella finestra non ci sono {P.min_samples} barre utili valgono soglie fisse: banda {GENERIC.band_atr:g} ATR, ribasso profondo da {P.dip_atr:g} ATR. "
+      f"Su 1W cinque anni sono circa 260 barre, di cui solo una parte sopra l'EMA: lì banda e ribasso restano spesso sulle soglie fisse.\n")
     w("La versione generica usata come confronto ha la banda fissa a 2 ATR per tutti i titoli e nessun filtro: ogni candidato è un BUY.\n")
     w("## Avvertenze\n")
     w("- Swing a 5 barre ed EMA 200 sono stati scelti sui titoli di sviluppo. Le regole di taratura sono state scelte guardando entrambi i gruppi, "
-      "quindi i titoli di verifica non sono un controllo indipendente: contano di più la tenuta nei diversi periodi (sezione 4) e la stabilità "
-      "al variare delle soglie (sezione 8).")
+      "quindi i titoli di verifica non sono un controllo indipendente: contano di più la tenuta nei diversi periodi (sezione 5) e la stabilità "
+      "al variare delle soglie (sezione 9).")
+    w("- La finestra di 5 anni è stata scelta fra quattro (tutta la storia, 10, 5, 3 anni) guardando i risultati dal 2016 in poi (sezione 3). "
+      "Scegliere il migliore fra quattro gonfia un po' il risultato di quel periodo.")
     w("- Tutti i titoli esistono ancora oggi e molti sono stati scelti perché famosi (survivorship bias). Questo gonfia soprattutto i rendimenti "
       "a 6-12 mesi e il confronto con il buy & hold.\n")
 
@@ -291,17 +300,38 @@ def build(end: pd.Timestamp) -> str:
             w(table(["Dopo"] + COMPARE_HEADER[1:], rows) + "\n")
 
         w("### 2. Tarare le soglie sul titolo serve?\n")
-        w("Tre regole a confronto, ciascuna contro una barra qualsiasi dello stesso titolo. I segnali deboli sono i candidati che la versione tarata scarta.\n")
+        w("Regole a confronto, ciascuna contro una barra qualsiasi dello stesso titolo. I segnali deboli sono i candidati che la versione tarata scarta.\n")
         for name, tickers in GROUPS:
             w(f"**{name}**\n")
             rows = []
             for h in mid:
                 rows.append(rule_row(f"{h} barre, generico (banda 2 ATR, nessun filtro)", compare(tickers, timeframe, end, h, "buy", "ready", params=GENERIC)))
-                rows.append(rule_row(f"{h} barre, **tarato sul titolo: BUY**", compare(tickers, timeframe, end, h, "buy", "ready")))
-                rows.append(rule_row(f"{h} barre, tarato sul titolo: segnali deboli scartati", compare(tickers, timeframe, end, h, "weak_buy", "ready")))
+                rows.append(rule_row(f"{h} barre, tarato su tutta la storia del titolo", compare(tickers, timeframe, end, h, "buy", "ready", params=WHOLE)))
+                rows.append(rule_row(f"{h} barre, **tarato sugli ultimi 5 anni: BUY**", compare(tickers, timeframe, end, h, "buy", "ready")))
+                rows.append(rule_row(f"{h} barre, tarato sugli ultimi 5 anni: segnali deboli scartati", compare(tickers, timeframe, end, h, "weak_buy", "ready")))
             w(table(RULE_HEADER, rows) + "\n")
 
-        w("### 3. Perché i BUY nascono solo sopra la banda\n")
+        w("### 3. Quanta storia usare per la taratura\n")
+        w("I mercati cambiano: le soglie possono guardare tutta la storia del titolo o solo gli ultimi anni. BUY contro una barra qualsiasi dello stesso titolo "
+          "nello stesso periodo. Tutti i titoli.\n")
+        rows = []
+        for h in (short[1], mid[2]):
+            for period in RECENT_PERIODS:
+                label = "tutto il periodo" if period is None else f"{period[0]}-{period[1]}"
+                rows.append(rule_row(f"{h} barre, {label}, generico", compare(TUTTI, timeframe, end, h, "buy", "ready", period, GENERIC)))
+                for name, params in WINDOWS:
+                    rows.append(rule_row(f"{h} barre, {label}, {name}", compare(TUTTI, timeframe, end, h, "buy", "ready", period, params)))
+        w(table(RULE_HEADER, rows) + "\n")
+        w("Dal 2016 in poi, divisi per gruppo:\n")
+        for name, tickers in GROUPS:
+            w(f"**{name}**\n")
+            rows = []
+            for h in mid:
+                for label, params in (("tutta la storia", WHOLE), ("**ultimi 5 anni**", P)):
+                    rows.append(rule_row(f"{h} barre, {label}", compare(tickers, timeframe, end, h, "buy", "ready", ("2016", "2026"), params)))
+            w(table(RULE_HEADER, rows) + "\n")
+
+        w("### 4. Perché i BUY nascono solo sopra la banda\n")
         w("La stessa presa di liquidità sotto uno swing low, divisa per posizione della chiusura rispetto alla banda tarata. Confronto con una barra qualsiasi "
           "dello stesso titolo nella stessa posizione. Tutti i titoli.\n")
         rows = []
@@ -310,22 +340,22 @@ def build(end: pd.Timestamp) -> str:
                 rows.append(compare_row(f"{h} barre, chiusura {label}", compare(TUTTI, timeframe, end, h, f"take_low_{key}", key)))
         w(table(COMPARE_HEADER, rows) + "\n")
 
-        w("### 4. Tenuta nel tempo (tutti i titoli)\n")
+        w("### 5. Tenuta nel tempo (tutti i titoli)\n")
         w("Contro una barra qualsiasi dello stesso titolo nello stesso periodo.\n")
         rows = []
         for h in short:
             for period in PERIODS:
                 label = f"{h} barre, {period[0]}-{period[1]}"
                 rows.append(rule_row(f"{label}, generico", compare(TUTTI, timeframe, end, h, "buy", "ready", period, GENERIC)))
-                rows.append(rule_row(f"{label}, **tarato sul titolo**", compare(TUTTI, timeframe, end, h, "buy", "ready", period)))
+                rows.append(rule_row(f"{label}, **tarato sugli ultimi 5 anni**", compare(TUTTI, timeframe, end, h, "buy", "ready", period)))
         w(table(RULE_HEADER, rows) + "\n")
 
-        w("### 5. Quanto può scendere ancora dopo un BUY\n")
+        w("### 6. Quanto può scendere ancora dopo un BUY\n")
         w("Punto più basso toccato nelle barre successive, rispetto al prezzo d'acquisto. Tutti i titoli.\n")
         w(table(["Barre", "", "Calo tipico (mediana)", "Un caso su dieci scende oltre", "Casi oltre -5%", "Casi oltre -10%"],
                 drawdown_rows(TUTTI, timeframe, end)) + "\n")
 
-        w("### 6. Il SELL (trend rotto)\n")
+        w("### 7. Il SELL (trend rotto)\n")
         w("Rendimento dopo un SELL rispetto a una barra qualsiasi dello stesso titolo. Il SELL arriva alla prima chiusura sotto l'EMA dopo un regime rialzista.\n")
         for name, tickers in GROUPS:
             w(f"**{name}**\n")
@@ -339,7 +369,7 @@ def build(end: pd.Timestamp) -> str:
                     timing_rows(tickers, timeframe, end)) + "\n")
 
         if timeframe == "1D":
-            w("### 7. Scegliere i parametri titolo per titolo (prova scartata)\n")
+            w("### 8. Scegliere i parametri titolo per titolo (prova scartata)\n")
             w(f"L'alternativa più ovvia per adattarsi al titolo: provare {len(per_ticker_tuning.GRID)} combinazioni di swing "
               f"({', '.join(map(str, per_ticker_tuning.SWINGS))}), EMA ({', '.join(map(str, per_ticker_tuning.TRENDS))}) e banda fissa "
               f"({', '.join(f'{b:g}' for b in per_ticker_tuning.BANDS)} ATR) e usare, barra per barra, quella che sul titolo ha reso di più fino a quel momento. "
@@ -352,15 +382,15 @@ def build(end: pd.Timestamp) -> str:
             w("L'ultima riga sceglie la combinazione conoscendo già tutta la storia: è il numero che si vede ottimizzando gli input a mano sul grafico, "
               "e non è ottenibile in anticipo.\n")
         else:
-            w("### 7. Scegliere i parametri titolo per titolo\n")
+            w("### 8. Scegliere i parametri titolo per titolo\n")
             w("Prova fatta solo su 1D: su 1W i segnali per titolo sono troppo pochi per scegliere fra combinazioni.\n")
 
-        w("### 8. Stabilità al variare delle soglie di taratura\n")
+        w("### 9. Stabilità al variare delle soglie di taratura\n")
         h = short[1]
         w(f"BUY contro una barra qualsiasi dello stesso titolo, {h} barre dopo. Una soglia spostata alla volta.\n")
         w(table(["", "Sviluppo: casi", "Differenza", "t", "Verifica: casi", "Differenza", "t"], sensitivity_rows(timeframe, end, h)) + "\n")
 
-        w("### 9. Altre idee provate e scartate\n")
+        w("### 10. Altre idee provate e scartate\n")
         w("Tutti i titoli. Confronto con una barra qualsiasi dello stesso titolo sopra l'EMA.\n")
         rows = []
         long_ = HORIZONS[timeframe][-1]
@@ -374,17 +404,17 @@ def build(end: pd.Timestamp) -> str:
         w(table(COMPARE_HEADER, rows) + "\n")
         w("Una regola di vendita utile dovrebbe avere una differenza chiaramente negativa.\n")
 
-        w("### 10. Dettaglio per titolo\n")
+        w("### 11. Dettaglio per titolo\n")
         rows = []
-        for t in TUTTI:
+        for t in TUTTI + list(EXTRA):
             s = series(t, timeframe, end)
             years = (s["df"].index[-1] - s["df"].index[0]).days / 365.25
             r = compare([t], timeframe, end, h, "buy", "ready")
             band_k = s["z"]["band_k"].iloc[-1]
-            rows.append([t, f"{band_k:.1f}" if s["z"]["calibrated"].iloc[-1] else f"{band_k:.1f} (fissa)", str(int(s["buy"].sum())),
+            rows.append([f"{t} (fuori dallo studio)" if t in EXTRA else t, f"{band_k:.1f}" if s["z"]["calibrated"].iloc[-1] else f"{band_k:.1f} (fissa)", str(int(s["buy"].sum())),
                          f"{s['buy'].sum() / years:.1f}", str(int(s["weak_buy"].sum())), str(int(s["sell"].sum())),
                          pct(r["mean"], 2, True) if r["n"] else "n/d", pct(r["base"], 2, True) if r["n"] else "n/d"])
-        w("La colonna della banda mostra l'ampiezza che l'indicatore usa oggi su ogni titolo.\n")
+        w("La colonna della banda mostra l'ampiezza che l'indicatore usa oggi su ogni titolo. I titoli fuori dallo studio non entrano in nessuna delle tabelle precedenti.\n")
         w("<details><summary>Apri la tabella</summary>\n")
         w(table(["Titolo", "Banda oggi (ATR)", "BUY", "BUY all'anno", "Deboli scartati", "SELL", f"Rendimento medio {h} barre dopo un BUY",
                  f"Rendimento medio {h} barre di una barra qualsiasi"], rows))
