@@ -9,7 +9,9 @@ Una banda fra l'EMA di trend e l'EMA + k ATR divide il grafico in tre zone:
   banda dopo un regime rialzista e' il segnale SELL.
 
 Con `adaptive=True` le soglie non sono fisse: vengono tarate sulla storia del
-singolo titolo, usando solo le barre precedenti a quella corrente.
+singolo titolo, usando solo le barre precedenti a quella corrente. Con
+`window_years` maggiore di zero contano solo le barre degli ultimi anni, cosi'
+le soglie seguono il modo in cui il titolo si muove adesso.
 
 * Ampiezza della banda (k): un quantile della distanza dall'EMA, in ATR, che il
   titolo ha tenuto nelle barre chiuse sopra l'EMA.
@@ -26,12 +28,15 @@ mostrato alcun vantaggio.
 from __future__ import annotations
 
 from bisect import bisect_left
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 import engine
+
+YEAR_MS = 365.25 * 86_400_000
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,7 @@ class ZoneParams:
     trend_len: int = 200         # EMA di trend (bordo inferiore della banda)
     atr_len: int = 14
     adaptive: bool = True        # tara banda e filtri sulla storia del titolo
+    window_years: float = 5.0    # anni di storia usati per la taratura; 0 = tutta la storia
     band_atr: float = 2.0        # ampiezza della banda (in ATR) quando non e' tarata
     band_quantile: float = 0.33  # ampiezza tarata: questo quantile della distanza storica dall'EMA
     dip_len: int = 20            # il ribasso si misura dal massimo delle ultime dip_len barre
@@ -51,16 +57,29 @@ class ZoneParams:
 
 
 class History:
-    """Valori gia' osservati, tenuti ordinati per leggere percentili e quantili."""
+    """Valori gia' osservati, tenuti ordinati per leggere percentili e quantili.
 
-    def __init__(self) -> None:
+    Con `max_age` maggiore di zero le osservazioni piu' vecchie di `max_age`
+    (nella stessa unita' di `when`) vengono dimenticate.
+    """
+
+    def __init__(self, max_age: float = 0.0) -> None:
         self.values: list[float] = []
+        self.max_age = max_age
+        self.arrivals: deque[tuple[float, float]] = deque()   # (quando, valore), dalla piu' vecchia
 
     def __len__(self) -> int:
         return len(self.values)
 
-    def add(self, x: float) -> None:
+    def add(self, x: float, when: float = 0.0) -> None:
         self.values.insert(bisect_left(self.values, x), x)
+        if self.max_age > 0:
+            self.arrivals.append((when, x))
+
+    def forget_old(self, now: float) -> None:
+        while self.arrivals and self.arrivals[0][0] <= now - self.max_age:
+            _, x = self.arrivals.popleft()
+            del self.values[bisect_left(self.values, x)]
 
     def rank(self, x: float) -> float:
         """Quota dei valori osservati che sono piu' piccoli di x."""
@@ -95,22 +114,26 @@ def compute_zones(df: pd.DataFrame, p: ZoneParams = ZoneParams()) -> pd.DataFram
     calibrated = np.zeros(size, bool)
     vol_rank = np.full(size, np.nan)
     dip_rank = np.full(size, np.nan)
-    ext_hist, vol_hist, dip_hist = History(), History(), History()
+    when = df.index.astype("datetime64[ms]").astype("int64").to_numpy()   # millisecondi, come `time` in Pine
+    max_age = p.window_years * YEAR_MS
+    ext_hist, vol_hist, dip_hist = History(max_age), History(max_age), History(max_age)
     for i in range(size):
         if not ready[i]:
             continue
+        for history in (ext_hist, vol_hist, dip_hist):
+            history.forget_old(when[i])
         # prima si leggono le soglie dalla storia, poi si aggiunge la barra corrente
         calibrated[i] = p.adaptive and len(ext_hist) >= p.min_samples
         band_k[i] = ext_hist.quantile(p.band_quantile) if calibrated[i] else p.band_atr
         if p.adaptive and len(vol_hist) >= p.min_samples:
             vol_rank[i] = vol_hist.rank(vol[i])
-        vol_hist.add(vol[i])
+        vol_hist.add(vol[i], when[i])
         if uptrend[i]:
-            ext_hist.add(ext[i])
+            ext_hist.add(ext[i], when[i])
             if not np.isnan(dip[i]):
                 if p.adaptive and len(dip_hist) >= p.min_samples:
                     dip_rank[i] = dip_hist.rank(dip[i])
-                dip_hist.add(dip[i])
+                dip_hist.add(dip[i], when[i])
 
     band_hi = band_lo + band_k * atr
 

@@ -38,8 +38,10 @@ def random_walk(size: int, seed: int = 1) -> pd.DataFrame:
 # Soglie fisse, uguali per ogni titolo
 FAST = ZoneParams(adaptive=False, swing_len=2, trend_len=3, atr_len=3, band_atr=0.5)
 SLOW = ZoneParams(adaptive=False, swing_len=2, trend_len=20, atr_len=3, band_atr=0.5)
-# Soglie tarate sulla storia del titolo
-TUNED = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=50)
+# Soglie tarate su tutta la storia del titolo
+TUNED = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=50, window_years=0)
+# Soglie tarate solo sugli ultimi due anni
+RECENT = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=50, window_years=2)
 WALK = random_walk(1500)
 
 # 20 barre piatte, poi un gradino in alto con uno swing low a 108 (barra 22), confermato alla barra 24.
@@ -201,10 +203,66 @@ def test_volatility_and_dip_are_ranked_against_the_past_of_the_same_ticker(dip_l
     assert z["dip_rank"][~uptrend].isna().all()
 
 
-def test_calibration_never_looks_at_later_bars():
+@pytest.mark.parametrize("params", [TUNED, RECENT])
+def test_calibration_never_looks_at_later_bars(params):
+    whole = zones.compute_zones(WALK, params)
+    part = zones.compute_zones(WALK.iloc[:900], params)
+    pd.testing.assert_frame_equal(whole.iloc[:900], part)
+
+
+def test_history_forgets_values_older_than_its_window():
+    history = zones.History(max_age=10)
+    for when, x in [(0, 5.0), (3, 1.0), (6, 5.0), (9, 2.0)]:
+        history.add(x, when)
+    history.forget_old(9)
+    assert history.values == [1.0, 2.0, 5.0, 5.0]
+    history.forget_old(10)                  # un valore vecchio esattamente quanto la finestra esce
+    assert history.values == [1.0, 2.0, 5.0]   # dei due valori uguali ne esce uno solo
+    history.forget_old(15.9)
+    assert history.values == [2.0, 5.0]
+    history.forget_old(100)
+    assert len(history) == 0
+
+
+def test_history_without_a_window_keeps_everything():
+    history = zones.History()
+    for when, x in [(0, 5.0), (1_000_000, 1.0)]:
+        history.add(x, when)
+    history.forget_old(10 ** 12)
+    assert history.values == [1.0, 5.0]
+
+
+def test_with_a_window_only_recent_bars_set_the_thresholds():
+    z = zones.compute_zones(WALK, RECENT)
     whole = zones.compute_zones(WALK, TUNED)
-    part = zones.compute_zones(WALK.iloc[:600], TUNED)
-    pd.testing.assert_frame_equal(whole.iloc[:600], part)
+    ready, uptrend, ext, vol = measures(WALK, z, RECENT)
+    dip = z["dip"].to_numpy()
+    age_days = lambda i: (WALK.index[i] - WALK.index[:i]).days.to_numpy()
+    for i in (700, 1100, 1499):
+        recent = age_days(i) < 2 * 365.25
+        assert 400 < recent.sum() < i           # la finestra esclude davvero le barre piu' vecchie
+        assert z["band_k"].iloc[i] == pytest.approx(np.quantile(ext[:i][uptrend[:i] & recent], RECENT.band_quantile))
+        past_vol = vol[:i][ready[:i] & recent]
+        assert z["vol_rank"].iloc[i] == pytest.approx((past_vol < vol[i]).mean())
+        assert z["band_k"].iloc[i] != pytest.approx(whole["band_k"].iloc[i])
+    last = int(np.flatnonzero(uptrend & ~np.isnan(dip))[-1])
+    recent = age_days(last) < 2 * 365.25
+    past_dip = dip[:last][uptrend[:last] & ~np.isnan(dip[:last]) & recent]
+    assert z["dip_rank"].iloc[last] == pytest.approx((past_dip < dip[last]).mean())
+    # nei primi due anni la finestra contiene tutta la storia: nessuna differenza
+    first_two_years = (WALK.index - WALK.index[0]).days < 2 * 365.25
+    pd.testing.assert_frame_equal(z[first_two_years], whole[first_two_years])
+
+
+def test_a_window_too_short_to_calibrate_leaves_the_fixed_thresholds():
+    # in sei mesi ci sono circa 130 barre: mai le 200 richieste
+    short = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=200, window_years=0.5, band_atr=0.25)
+    z = zones.compute_zones(WALK, short)
+    assert not z["calibrated"].any()
+    assert (z["band_k"].dropna() == 0.25).all()
+    assert z["vol_rank"].isna().all() and z["dip_rank"].isna().all()
+    whole = zones.compute_zones(WALK, ZoneParams(**{**short.__dict__, "window_years": 0}))
+    assert whole["calibrated"].any() and whole["vol_rank"].notna().any()
 
 
 def test_buy_needs_high_volatility_or_a_deep_dip():
@@ -235,7 +293,7 @@ def test_thresholds_at_the_boundary_count_as_high():
 
 
 def test_fixed_thresholds_apply_while_history_is_too_short():
-    short = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=10_000, band_atr=0.25, dip_atr=1.0)
+    short = ZoneParams(swing_len=2, trend_len=20, atr_len=5, min_samples=10_000, band_atr=0.25, dip_atr=1.0, window_years=0)
     z = zones.compute_zones(WALK, short)
     ready = z["band_lo"].notna().to_numpy()
     assert not z["calibrated"].any()
