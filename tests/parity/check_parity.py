@@ -23,6 +23,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "backtest"))
@@ -66,6 +67,7 @@ CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
         | swap("Filtro di trend", "true", "false") | swap("Direzione", '"Solo long"', '"Long e short"'),
         dict(swing_len=3, max_pools=5, use_trend=False, allow_short=True),
     ),
+    "opera solo dal 2000": (swap("Opera solo a partire da", "false", "true"), dict(start="2000-01-01")),
 }
 
 
@@ -85,12 +87,12 @@ def as_array(values: list) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
-def compare(ticker: str, timeframe: str, overrides: dict[str, str], params: engine.Params, workdir: Path) -> int:
+def compare(ticker: str, timeframe: str, overrides: dict[str, str], params: engine.Params, start: str | None, workdir: Path) -> int:
     df = data.load(ticker, timeframe)
     csv = workdir / f"{ticker}_{timeframe}.csv"
     df.to_csv(csv)
     pine = run_pine(csv, timeframe, overrides)
-    res = engine.backtest(df, params)
+    res = engine.backtest(df, params, start=pd.Timestamp(start) if start else None)
     sig = res.signals
 
     diffs = {
@@ -135,11 +137,10 @@ def main() -> int:
         for name, (overrides, changes) in CONFIGS.items():
             print(f"## {name}")
             for timeframe in ("1D", "1W"):
-                base = engine.default_params(timeframe)
-                # un override dello stop vale per entrambi i timeframe; altrimenti resta quello di default
-                params = replace(base, **changes)
+                start = changes.get("start")
+                params = replace(engine.default_params(timeframe), **{k: v for k, v in changes.items() if k != "start"})
                 for ticker in tickers:
-                    total += compare(ticker, timeframe, overrides, params, Path(tmp))
+                    total += compare(ticker, timeframe, overrides, params, start, Path(tmp))
     print("\nNessuna differenza." if total == 0 else f"\nDIFFERENZE TOTALI: {total}")
     return 0 if total == 0 else 1
 
