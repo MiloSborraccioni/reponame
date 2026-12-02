@@ -121,7 +121,7 @@ f_forget(array<float> sorted, array<float> arrivals, array<int> times, float max
     sorted.size()
 
 f_signedPct(float x) =>
-    (x >= 0 ? "+" : "") + str.tostring(x * 100, "#.0") + "%"
+    (x >= 0 ? "+" : "") + str.tostring(x * 100, "0.0") + "%"
 
 // Quantile con interpolazione lineare fra i due valori più vicini.
 f_quantile(array<float> sorted, float q) =>
@@ -336,18 +336,18 @@ string panelPos   = tablePos == "In basso a destra" ? position.bottom_right : ta
 var table info = table.new(panelPos, 2, 10, bgcolor = PANEL_BG, frame_color = #434651, frame_width = 1, border_color = #2a2e39, border_width = 1)
 if showTable and barstate.islast
     string trendText = not ready ? "storico insufficiente" : regime == 1 ? (zone == 1 ? "Rialzista" : "Rialzista, prezzo nella banda") : regime == -1 ? (zone == -1 ? "Ribassista" : "Ribassista, prezzo nella banda") : "Neutro"
-    string buyText   = not ready ? "-" : na(buyLevel) ? "nessun livello sopra la banda" : str.tostring(buyLevel, format.mintick) + " (" + str.tostring((buyLevel / close - 1) * 100, "#.0") + "%)"
-    string bslText   = na(nearBsl) ? "-" : str.tostring(nearBsl, format.mintick) + " (+" + str.tostring((nearBsl / close - 1) * 100, "#.0") + "%)"
-    string bandText  = not ready ? "-" : str.tostring(bandLo, format.mintick) + " - " + str.tostring(bandHi, format.mintick) + " (" + str.tostring(bandK, "#.0") + " ATR)"
+    string buyText   = not ready ? "-" : na(buyLevel) ? "nessun livello sopra la banda" : str.tostring(buyLevel, format.mintick) + " (" + str.tostring((buyLevel / close - 1) * 100, "0.0") + "%)"
+    string bslText   = na(nearBsl) ? "-" : str.tostring(nearBsl, format.mintick) + " (+" + str.tostring((nearBsl / close - 1) * 100, "0.0") + "%)"
+    string bandText  = not ready ? "-" : str.tostring(bandLo, format.mintick) + " - " + str.tostring(bandHi, format.mintick) + " (" + str.tostring(bandK, "0.0") + " ATR)"
     bool   volCal     = adaptive and volHist.size() >= minSamples
     bool   dipCal     = adaptive and dipHist.size() >= minSamples
     string windowText = windowed ? "ultimi " + str.tostring(windowYears) + " anni" : "tutta la storia"
     string missing    = (calibrated ? "" : "banda ") + (volCal ? "" : "volatilità ") + (dipCal ? "" : "ribasso")
     string calibText  = not adaptive ? "disattivata, soglie fisse" : calibrated and volCal and dipCal ? windowText + " di questo titolo, " + str.tostring(volHist.size()) + " barre" : calibrated or volCal or dipCal ? "parziale (" + windowText + "), soglie fisse per: " + missing : "storico insufficiente, soglie fisse"
-    string volText   = na(volRank) ? "-" : (highVol ? "alta" : "bassa") + " (percentile " + str.tostring(volRank * 100, "#") + ")"
-    string dipText   = na(dip) or not ready ? "-" : str.tostring(dip, "#.0") + " ATR" + (na(dipRank) ? "" : " (percentile " + str.tostring(dipRank * 100, "#") + ")") + (deepDip ? ", profondo" : "")
+    string volText   = na(volRank) ? "-" : (highVol ? "alta" : "bassa") + " (percentile " + str.tostring(volRank * 100, "0") + ")"
+    string dipText   = na(dip) or not ready ? "-" : str.tostring(dip, "0.0") + " ATR" + (na(dipRank) ? "" : " (percentile " + str.tostring(dipRank * 100, "0") + ")") + (deepDip ? ", profondo" : "")
     string lastText  = na(lastBuyBar) ? "-" : bar_index == lastBuyBar ? "su questa barra" : str.tostring(bar_index - lastBuyBar) + " barre fa"
-    string statsText = buyCount == 0 ? "nessun BUY concluso" : str.tostring(buyCount) + " BUY, " + str.tostring(100.0 * buyWins / buyCount, "#") + "% positivi\n" + f_signedPct(buyAvg) + " dopo " + str.tostring(statsBars) + " barre (barra qualsiasi " + f_signedPct(allAvg) + ")"
+    string statsText = buyCount == 0 ? "nessun BUY concluso" : str.tostring(buyCount) + " BUY, " + str.tostring(100.0 * buyWins / buyCount, "0") + "% positivi\n" + f_signedPct(buyAvg) + " dopo " + str.tostring(statsBars) + " barre (barra qualsiasi " + f_signedPct(allAvg) + ")"
     string noteText  = timeframe.isdaily ? "Segnali verificati su 1D" : timeframe.isweekly ? "Su 1W il vantaggio dei BUY non è dimostrato" : "Pensato per 1D e 1W"
     table.cell(info, 0, 0, "Trend", text_color = PANEL_TEXT, text_halign = text.align_left)
     table.cell(info, 1, 0, trendText, text_color = regimeColor)
