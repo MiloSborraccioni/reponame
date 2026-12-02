@@ -2,17 +2,34 @@
 
 Indicatore Pine Script v6 che legge tutta la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
 
-Le regole sono state scelte e misurate con Python su 51 titoli. I numeri dicono che il BUY dà un piccolo vantaggio sul prezzo d'ingresso e che il SELL serve a limitare i ribassi, non a guadagnare di più: leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
+Le soglie non sono uguali per tutti: l'indicatore le tara sulla storia del titolo che hai sul grafico. Le regole sono state misurate con Python su 51 titoli; leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
+
+## Come si adatta al titolo
+
+A ogni barra l'indicatore guarda solo le barre precedenti dello stesso titolo e ne ricava tre soglie.
+
+| Soglia | Come viene tarata | Effetto |
+|---|---|---|
+| Ampiezza della banda | 33° percentile della distanza dall'EMA 200, in ATR, nelle barre passate chiuse sopra l'EMA | Un titolo che in uptrend corre lontano dalla media ha una banda larga, uno che le resta vicino una banda stretta |
+| Volatilità alta | ATR in percentuale del prezzo sopra la mediana storica del titolo | "Alta" significa alta per quel titolo, non in assoluto |
+| Ribasso profondo | Discesa dal massimo delle ultime 20 barre, in ATR, oltre l'85° percentile delle discese fatte dal titolo sopra l'EMA | Conta quanto è insolito il ribasso per quel titolo |
+
+Oggi, sul grafico giornaliero, la banda è larga 3,8 ATR su SPY, 3,5 su NVDA, 3,3 su AAPL, 2,8 su KO e 2,1 su ENI. La versione precedente usava 2 ATR per tutti.
+
+Un ribasso sulla liquidità diventa BUY solo se la volatilità è alta o il ribasso è profondo. Gli altri sono segnali deboli: nei test non hanno dato alcun vantaggio, quindi di default non compaiono.
+
+Finché il titolo non ha 200 barre di storia valgono soglie fisse (banda 2 ATR, ribasso profondo da 3 ATR) e il pannello lo segnala.
 
 ## Come si legge
 
-- **Banda di trend.** Va dall'EMA 200 (bordo inferiore) all'EMA 200 + 2 ATR (bordo superiore). Chiusura sopra la banda: trend rialzista, banda verde. Chiusura sotto l'EMA: trend ribassista, banda rossa. Chiusura dentro la banda: zona neutra, banda grigia, resta valido l'ultimo trend.
+- **Banda di trend.** Va dall'EMA 200 (bordo inferiore) al bordo superiore tarato sul titolo. Chiusura sopra la banda: trend rialzista, banda verde. Chiusura sotto l'EMA: trend ribassista, banda rossa. Chiusura dentro la banda: zona neutra, banda grigia, resta valido l'ultimo trend.
 - **Livelli di liquidità.** Ogni swing low confermato (5 barre più alte a sinistra e a destra) è un livello sotto cui si accumulano gli stop di chi è long. Ogni swing high è un livello sopra cui si accumulano gli stop di chi è short. Un livello resta attivo finché il prezzo non lo supera.
-- **BUY.** Una barra scende sotto almeno uno swing low ancora attivo e chiude comunque sopra la banda. È un ribasso che va a prendere gli stop dentro un trend forte.
-- **Zona d'acquisto.** Il riquadro verde a destra dell'ultima barra va dal bordo superiore della banda allo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, nasce un BUY. Gli swing low da cui può nascere un BUY sono tratteggiati in verde, gli altri in grigio.
+- **BUY.** Una barra scende sotto almeno uno swing low ancora attivo, chiude comunque sopra la banda, e la volatilità è alta o il ribasso è profondo per quel titolo.
+- **Zona d'acquisto.** Il riquadro verde a destra dell'ultima barra va dal bordo superiore della banda allo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, può nascere un BUY. Gli swing low da cui può nascere un BUY sono tratteggiati in verde, gli altri in grigio.
 - **SELL.** Prima chiusura sotto l'EMA 200 dopo un trend rialzista. Dice che il trend si è rotto, non che il prezzo è a un massimo.
 - **Triangolo verde.** Prima chiusura sopra la banda dopo un trend ribassista o neutro: il trend è tornato rialzista.
-- **Pannello in alto a destra.** Trend attuale, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori della banda, barre trascorse dall'ultimo BUY.
+- **Pannello in alto a destra.** Trend, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori e ampiezza della banda, stato della taratura, volatilità e ribasso di adesso con il loro percentile sulla storia del titolo, barre trascorse dall'ultimo BUY, storico dei BUY sul titolo.
+- **Storico su questo titolo.** Numero di BUY passati, rendimento medio 20 barre dopo (comprando all'apertura successiva) accanto a quello di una barra qualsiasi del titolo, e quota di BUY chiusi in positivo. È una descrizione del passato, non una previsione: nei test i titoli su cui i segnali avevano reso bene fino a quel momento non sono andati meglio degli altri in seguito.
 
 I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 barre di ritardo, quindi non si ridisegnano (nessun repaint).
 
@@ -23,58 +40,85 @@ I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 ba
 3. Premi **Aggiungi al grafico**.
 4. Per ricevere gli avvisi: **Crea avviso**, condizione `LiqZones`, poi scegli fra `BUY: ribasso in trend rialzista`, `SELL: trend rotto` e `Trend tornato rialzista`.
 
-L'indicatore lavora su tutte le barre che TradingView carica. Quante sono dipende dal tuo piano: con i piani base il grafico giornaliero di un titolo quotato da decenni non parte dall'inizio, quello settimanale quasi sempre sì.
+La taratura usa tutte le barre che TradingView carica: più storia c'è, più le soglie sono stabili. Con il piano Ultimate il grafico giornaliero arriva a circa 40.000 barre, cioè all'inizio della quotazione per quasi tutti i titoli.
 
 ### Input
 
 | Input | Default | A cosa serve |
 |---|---|---|
+| Tara le soglie sulla storia del titolo | attivo | Se lo disattivi torna la versione generica: banda fissa e nessun filtro sui BUY |
+| Banda: percentile della distanza storica dall'EMA | 33 | Più alto: banda più larga e meno BUY |
+| Volatilità alta: percentile minimo | 50 | Soglia sulla storia dell'ATR in percentuale del prezzo |
+| Ribasso profondo: percentile minimo | 85 | Soglia sulla storia dei ribassi del titolo in uptrend |
+| Ribasso misurato dal massimo delle ultime N barre | 20 | Finestra del massimo recente |
+| Barre di storia richieste per la taratura | 200 | Prima valgono le soglie fisse |
+| Senza taratura: ampiezza della banda | 2 ATR | Usata se la taratura è disattivata o la storia non basta |
+| Senza taratura: ribasso profondo | 3 ATR | Usata se la storia non basta |
 | Periodo EMA di trend | 200 | Bordo inferiore della banda |
-| Ampiezza della banda | 2 ATR | Distanza del bordo superiore dall'EMA; i BUY nascono solo sopra |
-| Periodo ATR | 14 | Volatilità usata per la banda |
+| Periodo ATR | 14 | Unità di misura di banda e ribassi |
 | Lunghezza swing | 5 | Barre per lato richieste per confermare uno swing |
 | Livelli attivi massimi per lato | 40 | Quanti swing low e swing high tenere in memoria |
-| Grafica | | Mostra o nasconde BUY, SELL, triangoli, livelli, zona d'acquisto e pannello; colori |
+| Barre dopo il BUY su cui misurare il rendimento | 20 | Orizzonte dello storico nel pannello |
+| Grafica | | Mostra o nasconde BUY, segnali deboli, SELL, triangoli, livelli, zona d'acquisto e pannello; colori |
+
+I default sono quelli misurati nei test. Ottimizzarli a mano su un singolo grafico fa sembrare l'indicatore molto migliore di quanto sarà in futuro: vedi [Scegliere i parametri titolo per titolo](#scegliere-i-parametri-titolo-per-titolo-non-funziona).
 
 ## Cosa dicono i test
 
-Il rapporto completo è in [`backtest/REPORT_INDICATORE.md`](backtest/REPORT_INDICATORE.md). Dati Yahoo Finance fino al 30 novembre 2026. Si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, rispetto a una barra qualsiasi. I titoli sono divisi in 16 di sviluppo e 35 di verifica.
+Il rapporto completo è in [`backtest/REPORT_INDICATORE.md`](backtest/REPORT_INDICATORE.md). Dati Yahoo Finance fino al 30 novembre 2026. Si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, rispetto a una barra qualsiasi dello stesso titolo. I titoli sono divisi in 16 di sviluppo e 35 di verifica. `t` è la significatività statistica: sopra 2 è difficile che sia un caso.
 
 ### BUY su 1D
 
-Circa 2 segnali l'anno per titolo.
+Circa un BUY l'anno per titolo.
 
-| Dopo il BUY | Sviluppo: dopo un BUY | Sviluppo: barra qualsiasi sopra la banda | Verifica: dopo un BUY | Verifica: barra qualsiasi sopra la banda |
-|---|---:|---:|---:|---:|
-| 5 barre | +0,78% | +0,31% | +0,76% | +0,35% |
-| 20 barre | +1,91% | +1,22% | +2,09% | +1,37% |
-| 60 barre | +4,55% | +3,88% | +4,86% | +4,27% |
-| 250 barre | +17,39% | +17,01% | +19,78% | +19,26% |
+| Dopo il BUY | Sviluppo: dopo un BUY | Sviluppo: barra qualsiasi | Sviluppo: differenza | Verifica: dopo un BUY | Verifica: barra qualsiasi | Verifica: differenza |
+|---|---:|---:|---:|---:|---:|---:|
+| 5 barre | +1,06% | +0,29% | +0,77% (t 3,6) | +1,01% | +0,35% | +0,66% (t 4,1) |
+| 20 barre | +2,53% | +1,10% | +1,42% (t 3,6) | +2,56% | +1,32% | +1,24% (t 3,8) |
+| 60 barre | +5,72% | +3,31% | +2,40% (t 3,4) | +6,17% | +3,99% | +2,18% (t 2,8) |
 
-- **Il vantaggio c'è nel primo mese ed è piccolo.** Circa mezzo punto in più a 5 barre e 0,7 punti a 20 barre, con significatività statistica fra 2,3 e 3,7. La differenza è positiva in tutti e cinque i periodi dal 1962 a oggi.
-- **Oltre i tre mesi non si distingue dal caso.** Chi compra per tenere un anno ottiene in media lo stesso risultato di chi compra in un giorno qualsiasi di trend forte. Il BUY migliora il prezzo d'ingresso, non sceglie i titoli migliori.
-- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,9%, e in un caso su dieci supera l'11,8%. È lo stesso di una barra qualsiasi: conviene entrare a rate.
-- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,20% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+- **La taratura sul titolo ha quasi raddoppiato il vantaggio con metà dei segnali.** Con la banda fissa a 2 ATR e nessun filtro i BUY erano circa due l'anno per titolo e la differenza a 20 barre era +0,76% (sviluppo) e +0,69% (verifica); a 60 barre +1,11% e +0,64%.
+- **I segnali scartati non valevano niente.** A 20 barre i segnali deboli danno +0,33% (t 0,8) e +0,12% (t 0,4).
+- **Il risultato non dipende da una soglia precisa.** Spostando una alla volta le cinque soglie della taratura, la differenza a 20 barre resta fra +0,95% e +2,08%, sempre con t di almeno 2,7.
+- **Negli ultimi 25 anni il vantaggio è più piccolo e, preso periodo per periodo, non è statisticamente dimostrato.** A 20 barre: +1,80% nel 1962-1989 (t 3,1), +0,97% nel 1990-1999, +0,60% nel 2000-2009, +0,58% nel 2010-2019, +0,91% nel 2020-2026, con t fra 0,7 e 1,5 dal 1990 in poi. È positivo in tutti i periodi, ma nel 2000-2009 la versione tarata non ha fatto meglio di quella generica.
+- **Oltre i tre mesi non fidarti del numero.** La differenza resta positiva anche a 250 barre, ma le finestre di segnali vicini si sovrappongono e la significatività è sopravvalutata; sul gruppo di verifica t scende comunque sotto 2.
+- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,9%, e in un caso su dieci supera l'11,7%. È lo stesso di una barra qualsiasi sopra la banda: conviene entrare a rate.
+- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,23% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+
+### Scegliere i parametri titolo per titolo non funziona
+
+Il modo più ovvio per adattarsi al titolo è ottimizzare swing, EMA e banda su ciascun grafico. L'ho provato con 48 combinazioni, scegliendo barra per barra quella che sul titolo aveva reso di più fino a quel momento.
+
+| 20 barre dopo il segnale | Sviluppo | Verifica |
+|---|---:|---:|
+| Parametri uguali per tutti | +0,65% | +0,60% |
+| Parametri scelti titolo per titolo sul passato | +0,72% | +0,57% |
+| Parametri migliori col senno di poi (non ottenibile) | +3,15% | +2,76% |
+
+Scegliere sul passato non batte i parametri uguali per tutti, mentre la combinazione migliore vista col senno di poi sembra quattro o cinque volte più forte. Quel numero è ciò che si vede ottimizzando gli input a mano su un grafico, e non si ripete. Per questo l'indicatore non ottimizza i parametri: misura volatilità e ribassi sulla scala del titolo, che è la forma di adattamento che ha retto ai test.
+
+Per lo stesso motivo lo storico nel pannello va letto come descrizione. A 20 barre i segnali sui titoli dove fino a quel momento avevano reso bene hanno dato +0,62% e +0,53%; dove avevano reso male, +0,73% e +0,70%.
 
 ### SELL su 1D
 
-- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,7% contro +15,1% di una barra qualsiasi sui titoli di sviluppo, +14,8% contro +18,0% su quelli di verifica.
-- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -64% (sviluppo) e da -77% a -61% (verifica), ed è minore su circa otto titoli su dieci. Il rendimento annuo mediano scende da 8,9% a 5,4% e da 9,9% a 6,1%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
+- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,4% contro +14,3% di una barra qualsiasi sui titoli di sviluppo, +15,3% contro +17,3% su quelli di verifica.
+- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -61% (sviluppo) e da -77% a -59% (verifica), ed è minore su più di otto titoli su dieci. Il rendimento annuo mediano scende da 8,9% a 5,0% e da 9,9% a 6,2%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
 - **Non ho trovato un segnale che anticipi i massimi.** Vendere quando viene preso uno swing high, o quando il prezzo è molto sopra l'EMA, non è seguito da rendimenti più bassi: i titoli molto sopra la media hanno continuato a salire più degli altri.
 
 ### 1W
 
-Sul settimanale il vantaggio dei BUY non è dimostrato. A 13 settimane la differenza è +1,4 punti in entrambi i gruppi ma con significatività 1,6, e a 52 settimane diventa negativa. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
+Sul settimanale il vantaggio dei BUY non è dimostrato nemmeno con la taratura. A 13 settimane la differenza è +2,56% sui titoli di sviluppo (t 2,0) e +1,22% su quelli di verifica (t 1,1); a 4 settimane sul gruppo di verifica è nulla. I BUY sono circa uno ogni cinque anni per titolo. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
 
-### Idee scartate
+### Altre idee scartate
 
-Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alcun vantaggio (+0,09% a 20 barre). Nemmeno il filtro sui volumi e lo "sweep" con richiusura sopra il livello, provati sulla versione strategia, hanno migliorato i risultati.
+Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alcun vantaggio (+0,10% a 20 barre). Nemmeno il filtro sui volumi e lo "sweep" con richiusura sopra il livello, provati sulla versione strategia, hanno migliorato i risultati.
 
 ## Limiti
 
-- **Survivorship bias.** Tutti i 51 titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
-- **Non compilato su TradingView.** Da qui non posso usare il compilatore di TradingView. Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda e livelli identici al codice Python su 6 titoli, 2 timeframe e 3 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
-- **L'ampiezza della banda è stata scelta guardando tutti i titoli**, quindi per quel parametro il gruppo di verifica non è un controllo indipendente.
+- **Le regole di taratura sono state scelte guardando tutti i 51 titoli**, quindi il gruppo di verifica non è un controllo indipendente. Il vantaggio reale sarà probabilmente più piccolo di quello misurato.
+- **Survivorship bias.** Tutti i titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
+- **Non compilato su TradingView.** Da qui non posso usare il compilatore di TradingView. Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda, soglie tarate, livelli e storico identici al codice Python su 6 titoli, 2 timeframe e 6 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
+- **Titoli con poca storia.** Sotto le 200 barre l'indicatore usa le soglie fisse; nei primi anni dopo la quotazione le soglie tarate si muovono ancora molto.
 - **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse.
 - **Niente dividendi, tasse e slippage** nei rendimenti misurati.
 - **Non è una consulenza finanziaria.** Un test descrive il passato.
@@ -106,7 +150,8 @@ I dati vengono scaricati da Yahoo Finance e salvati in `backtest/.cache`. Cancel
 | Percorso | Contenuto |
 |---|---|
 | `pine/liquidity_zones_indicator.pine` | L'indicatore da incollare su TradingView |
-| `backtest/zones.py` | Banda, regime, BUY e SELL con le stesse regole dell'indicatore |
+| `backtest/zones.py` | Banda, taratura sul titolo, regime, BUY e SELL con le stesse regole dell'indicatore |
+| `backtest/per_ticker_tuning.py` | La prova scartata: parametri scelti titolo per titolo sul passato |
 | `backtest/make_indicator_report.py` | Studio dei segnali su 51 titoli, scrive `backtest/REPORT_INDICATORE.md` |
 | `backtest/engine.py` | Indicatori di base, swing e livelli di liquidità; simulazione degli ordini per la versione strategia |
 | `tests/` | Test del codice Python e controllo di parità Pine/Python |
