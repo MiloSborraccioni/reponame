@@ -193,3 +193,14 @@ Qui il riferimento e' una barra qualsiasi del titolo (non solo in trend).
 | Anni mai visti, tutti i titoli (2020-2026) | 11.951 | 2,1 | +1,27% | +0,52% | +0,74% (0,6) | 59% (contro 53%) | 29% (contro 33%) | +1,30% (contro +0,44%) | +0,15 (contro +0,05) |
 | Anni e titoli mai visti (2020-2026) | 3.029 | 2,2 | +1,46% | +0,54% | +0,92% (0,9) | 59% (contro 53%) | 29% (contro 33%) | +1,26% (contro +0,41%) | +0,14 (contro +0,04) |
 
+## 11. Lo storico dei segnali su un titolo non dice come andranno i successivi
+
+Segnali con almeno 10 segnali precedenti gia' conclusi sullo stesso titolo, divisi in tre gruppi uguali secondo l'esito medio di quei segnali precedenti. In ogni cella: rendimento medio dopo 20 barre e quota in guadagno.
+
+| Segnali | Periodo | Con almeno 10 segnali precedenti | Terzo con lo storico peggiore | Terzo di mezzo | Terzo con lo storico migliore | Migliore meno peggiore (t) |
+|---|---|---:|---:|---:|---:|---:|
+| Grado A | 2000-2019 | 19.069 | +2,85% (68% in guadagno) | +2,91% (70% in guadagno) | +2,71% (67% in guadagno) | -0,14% (-0,6) |
+| Grado A | 2020-2026 | 10.173 | +2,29% (65% in guadagno) | +1,51% (62% in guadagno) | +1,96% (63% in guadagno) | -0,34% (-0,8) |
+| Grado A o B | 2000-2019 | 45.417 | +2,60% (66% in guadagno) | +2,57% (68% in guadagno) | +2,49% (64% in guadagno) | -0,10% (-0,4) |
+| Grado A o B | 2020-2026 | 22.577 | +2,17% (63% in guadagno) | +1,25% (61% in guadagno) | +1,35% (60% in guadagno) | -0,82% (-1,3) |
+

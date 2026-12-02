@@ -20,6 +20,8 @@ from stats import DESIGN, EU, TEST, US, VALIDATION, Panel, excess, pct
 
 OUTPUT = Path(__file__).resolve().parent / "RISULTATI.md"
 EPISODE_PAUSE = 10  # un nuovo episodio comincia dopo almeno 10 barre senza segnali
+MIN_PAST_SIGNALS = 10  # segnali precedenti sullo stesso titolo richiesti per parlare di "storico"
+KNOWN_AFTER_DAYS = 30  # giorni di calendario dopo i quali l'esito a 20 barre di un segnale e' noto
 
 
 def it(text: str) -> str:
@@ -224,6 +226,42 @@ class Study:
         labels = ["2000-2019: " + r[0] for r in rows[:3]] + ["2020-2026: " + r[0] for r in rows[3:]]
         return lines + self.table([(label, signal, cell) for label, (_, signal, cell) in zip(labels, rows)], "Barre")
 
+    def own_history(self) -> list[str]:
+        """I segnali passati di un titolo dicono qualcosa sui segnali successivi dello stesso titolo?
+
+        Per ogni segnale si calcola l'esito medio dei segnali precedenti sullo stesso
+        titolo (solo quelli gia' conclusi), poi i segnali si dividono in tre gruppi
+        uguali: storico peggiore, di mezzo, migliore.
+        """
+        p = self.p
+        fwd = np.asarray(p["fwd20"], dtype=np.float64)
+        day = p.day.astype(np.int64)
+        lines = [f"| Segnali | Periodo | Con almeno {MIN_PAST_SIGNALS} segnali precedenti | Terzo con lo storico peggiore | Terzo di mezzo | Terzo con lo storico migliore | Migliore meno peggiore (t) |",
+                 "|---|---|---:|---:|---:|---:|---:|"]
+        for label, signal in (("Grado A", self.a), ("Grado A o B", self.a | self.b)):
+            rows = np.flatnonzero(signal & np.isfinite(fwd))
+            past = np.full(len(rows), np.nan)
+            for chunk in np.split(np.arange(len(rows)), np.flatnonzero(np.diff(p.ticker[rows])) + 1):
+                d, f = day[rows[chunk]], fwd[rows[chunk]]
+                known = np.searchsorted(d, d - KNOWN_AFTER_DAYS, side="right")
+                total = np.concatenate(([0.0], np.cumsum(f)))
+                enough = known >= MIN_PAST_SIGNALS
+                past[chunk[enough]] = total[known[enough]] / known[enough]
+            for period, cell in (("2000-2019", p.period(2000, 2019)), ("2020-2026", p.period(2020, 2026))):
+                use = np.isfinite(past) & cell[rows]
+                history, outcome, month = past[use], fwd[rows[use]], p.month[rows[use]]
+                low, high = np.quantile(history, [1 / 3, 2 / 3])
+                groups = (history <= low, (history > low) & (history <= high), history > high)
+                cells = [f"{per(outcome[g].mean())} ({share((outcome[g] > 0).mean())} in guadagno)" for g in groups]
+                ends = groups[0] | groups[2]
+                x = groups[2][ends] - groups[2][ends].mean()
+                y = outcome[ends] - outcome[ends].mean()
+                slope = (x * y).sum() / (x * x).sum()
+                by_month = np.bincount(np.unique(month[ends], return_inverse=True)[1], x * (y - slope * x))
+                t = slope / (np.sqrt((by_month ** 2).sum()) / (x * x).sum())
+                lines.append(f"| {label} | {period} | {count(use.sum())} | " + " | ".join(cells) + f" | {per(slope)} ({it(format(t, '.1f'))}) |")
+        return lines
+
     def regions(self) -> list[str]:
         p = self.p
         rows = []
@@ -269,6 +307,9 @@ def sections(study: Study, unadjusted: Study | None) -> list[str]:
     out += ["## 9. Sensibilita' alle soglie (grado A, campione di progetto)", ""] + study.sensitivity() + [""]
     if unadjusted is not None:
         out += ["## 10. Prezzi non rettificati per i dividendi", ""] + unadjusted.samples() + [""]
+    out += ["## 11. Lo storico dei segnali su un titolo non dice come andranno i successivi", "",
+            f"Segnali con almeno {MIN_PAST_SIGNALS} segnali precedenti gia' conclusi sullo stesso titolo, divisi in tre gruppi uguali secondo l'esito medio "
+            "di quei segnali precedenti. In ogni cella: rendimento medio dopo 20 barre e quota in guadagno.", ""] + study.own_history() + [""]
     return out
 
 
