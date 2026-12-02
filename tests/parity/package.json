@@ -1,0 +1,9 @@
+{
+  "name": "ingressi-parity",
+  "private": true,
+  "type": "module",
+  "description": "Esegue lo script Pine con PineTS per confrontarlo con il Python di riferimento",
+  "dependencies": {
+    "pinets": "0.13.1"
+  }
+}

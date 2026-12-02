@@ -1,0 +1,368 @@
+//@version=6
+// Ingressi su ritracciamento [A/B]
+//
+// Segnala i punti in cui, nello studio in research/ (circa 980 azioni USA ed europee, 2000-2026),
+// comprare ha reso in media piu' di una barra qualsiasi dello stesso titolo, con meno stop toccati:
+// un titolo in trend rialzista che ritraccia insieme al suo indice. Negli anni 2020-2026, non usati
+// per scegliere la regola, il vantaggio c'e' ancora ma e' circa la meta' e non e' statisticamente
+// certo: i numeri sono nel README. Nessun ingresso e' sicuro: usare sempre uno stop.
+//
+//   Trend      chiusura sopra la media a 200 giorni, e la media sale
+//   Zona       chiusura almeno 1 ATR sotto la EMA a 20 giorni
+//   Indice     l'indice di riferimento ha chiuso almeno il 3% sotto il suo massimo di 20 giorni
+//   Conferme   1) l'indice e' sopra la sua media a 200 giorni
+//              2) il titolo non ha perso molto piu' dell'indice negli ultimi 5 giorni
+//              3) trend forte: media 50 sopra la media 200 di almeno 3,5 ATR
+//   Grado A = trend + zona + indice + tre conferme.  Grado B = due conferme su tre.
+//
+// La regola e' calcolata sui dati giornalieri. Sul grafico settimanale ogni barra legge i valori
+// dell'ultima seduta della settimana. I segnali valgono a barra chiusa e non vengono ridisegnati.
+indicator("Ingressi su ritracciamento [A/B]", shorttitle = "Ingressi A/B", overlay = true, behind_chart = false)
+
+// ───────────────────────── Impostazioni ─────────────────────────
+G_INDEX = "Indice di riferimento"
+indexInput = input.symbol("", "Indice (vuoto = automatico dal Paese del titolo)", group = G_INDEX,
+     tooltip = "Automatico: S&P 500 per gli USA; DAX, CAC 40, FTSE MIB, IBEX 35, AEX, SMI, FTSE 100 e OMXS30 per i rispettivi Paesi; per Austria, Belgio, Portogallo, Irlanda, Danimarca, Finlandia e Norvegia l'indice del Paese vicino usato nello studio; S&P 500 per tutti gli altri.")
+
+G_SHOW = "Cosa mostrare"
+showB       = input.bool(true, "Segnali di grado B", group = G_SHOW)
+showZone    = input.bool(true, "Zona di acquisto", group = G_SHOW)
+showAverages = input.bool(true, "Medie (EMA 20, media 50, media 200)", group = G_SHOW)
+showStop    = input.bool(true, "Stop suggerito sui segnali", group = G_SHOW)
+showExtended = input.bool(false, "Barre con prezzo tirato", group = G_SHOW)
+
+G_PANEL = "Pannello"
+panelMode = input.string("Compatto", "Pannello", options = ["Compatto", "Completo", "Nascosto"], group = G_PANEL, display = display.none,
+     tooltip = "Compatto: stato, condizioni, zona, stop e storico in breve. Completo: anche il dettaglio delle tre conferme, l'indice usato e lo storico con gli stop toccati.")
+panelWhere = input.string("In alto a destra", "Posizione", options = ["In alto a destra", "In alto a sinistra", "In basso a destra", "In basso a sinistra"], group = G_PANEL, display = display.none)
+capital = input.float(0.0, "Capitale (0 = non calcolare la quantità)", minval = 0.0, group = G_PANEL, display = display.none)
+riskPct = input.float(1.0, "Rischio per operazione (% del capitale)", minval = 0.05, step = 0.25, group = G_PANEL, display = display.none)
+
+// ───────────────────────── Regola (soglie dello studio) ─────────────────────────
+ATR_LEN = 14
+FAST_LEN = 20
+MID_LEN = 50
+SLOW_LEN = 200
+SLOPE_BARS = 20
+DROP_BARS = 5
+INDEX_HIGH_BARS = 20
+ZONE_ATR = 1.0
+ZONE_DEPTH_ATR = 3.0
+MARKET_DIP = 0.03
+ORDERLY = -0.75
+STRONG_ATR = 3.5
+STOP_ATR = 3.0
+EXTENDED_ATR = 2.0
+
+autoIndex() =>
+    switch syminfo.country
+        "US" => "SP:SPX"
+        "DE" => "XETR:DAX"
+        "AT" => "XETR:DAX"
+        "FR" => "EURONEXT:PX1"
+        "BE" => "EURONEXT:PX1"
+        "IT" => "TVC:FTMIB"
+        "ES" => "BME:IBC"
+        "PT" => "BME:IBC"
+        "NL" => "EURONEXT:AEX"
+        "CH" => "SIX:SMI"
+        "GB" => "TVC:UKX"
+        "IE" => "TVC:UKX"
+        "SE" => "OMXSTO:OMXS30"
+        "DK" => "OMXSTO:OMXS30"
+        "FI" => "OMXSTO:OMXS30"
+        "NO" => "OMXSTO:OMXS30"
+        => "SP:SPX"
+
+indexSymbol = indexInput == "" ? autoIndex() : indexInput
+// Lo studio riguarda le azioni di questi Paesi
+studied = syminfo.type == "stock" and not na(syminfo.country) and str.contains("US DE AT FR BE IT ES PT NL CH GB IE SE DK FI NO", syminfo.country)
+
+indexValues() =>
+    [time_tradingday, close, ta.highest(close, INDEX_HIGH_BARS), ta.sma(close, SLOW_LEN), close[DROP_BARS]]
+
+// Tutti i valori giornalieri della regola, calcolati sulle barre giornaliere del titolo.
+//
+// L'indice va letto alla stessa data del titolo. TradingView abbina le barre di due simboli in base
+// all'ora di chiusura: se la seduta dell'indice finisce anche solo qualche minuto dopo quella del titolo
+// (S&P 500, IBEX 35, OMXS30) la richiesta normale restituisce sulle barre storiche l'indice del giorno
+// prima. Con lookahead la barra dell'indice e' quella aperta insieme alla barra del titolo, cioe' quella
+// dello stesso giorno; se manca (indice chiuso, o che apre piu' tardi) vale l'ultima barra gia' chiusa.
+dailyValues() =>
+    [onDay, onClose, onHigh, onSlow, onBefore] = request.security(indexSymbol, "D", indexValues(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+    [offDay, offClose, offHigh, offSlow, offBefore] = request.security(indexSymbol, "D", indexValues(), ignore_invalid_symbol = true)
+    sameBar = na(offDay) or onDay >= offDay
+    slow = ta.sma(close, SLOW_LEN)
+    [close, ta.atr(ATR_LEN), ta.ema(close, FAST_LEN), ta.sma(close, MID_LEN), slow, slow[SLOPE_BARS], close[DROP_BARS], time_tradingday,
+         sameBar ? onDay : offDay, sameBar ? onClose : offClose, sameBar ? onHigh : offHigh, sameBar ? onSlow : offSlow, sameBar ? onBefore : offBefore]
+
+// Sul giornaliero sono i valori della barra; sul settimanale quelli dell'ultima seduta della settimana.
+[dClose, dAtr, dFast, dMid, dSlow, dSlowBefore, dCloseBefore, dDay, iDay, iClose, iHigh, iSlow, iCloseBefore] = request.security(syminfo.tickerid, "D", dailyValues())
+
+distance   = (dClose - dFast) / dAtr
+strength   = (dMid - dSlow) / dAtr
+indexDip   = iClose / iHigh - 1.0
+indexTrend = iClose / iSlow - 1.0
+relative   = (math.log(dClose / dCloseBefore) - math.log(iClose / iCloseBefore)) / (dAtr / dClose * math.sqrt(DROP_BARS))
+
+trend     = dClose > dSlow and dSlow > dSlowBefore
+zone      = distance < -ZONE_ATR
+marketDip = indexDip < -MARKET_DIP
+orderly   = relative > ORDERLY
+strong    = strength > STRONG_ATR
+marketUp  = indexTrend > 0.0
+extended  = distance > EXTENDED_ATR
+
+// La regola e' stata studiata sulle barre giornaliere: l'indicatore lavora su 1D e su 1W, con candele normali.
+supported = (timeframe.isdaily or timeframe.isweekly) and timeframe.multiplier == 1 and chart.is_standard
+
+checks = (orderly ? 1 : 0) + (strong ? 1 : 0) + (marketUp ? 1 : 0)
+setup  = supported and trend and zone and marketDip
+grade  = setup and checks == 3 ? 2 : setup and checks == 2 ? 1 : 0
+
+zoneTop    = dFast - ZONE_ATR * dAtr
+zoneBottom = dFast - ZONE_DEPTH_ATR * dAtr
+stopLevel  = dClose - STOP_ATR * dAtr
+
+// ───────────────────────── Episodi ─────────────────────────
+// Un episodio e' una serie di barre con segnale (A o B); ne comincia uno nuovo dopo almeno `pause` barre senza segnali.
+// Le barre di uno stesso episodio raccontano la stessa occasione.
+pause = timeframe.isweekly ? 2 : 10
+sinceSignal = ta.barssince(grade > 0)
+newEpisode = grade > 0 and (na(sinceSignal[1]) or sinceSignal[1] >= pause)
+var bool episodeHadA = false
+var bool episodeHadB = false
+if newEpisode
+    episodeHadA := false
+    episodeHadB := false
+firstA = grade == 2 and not episodeHadA   // prima barra di grado A dell'episodio
+firstB = grade == 1 and not episodeHadB   // prima barra di grado B dell'episodio
+if grade == 2
+    episodeHadA := true
+if grade == 1
+    episodeHadB := true
+
+// ───────────────────────── Storico sul titolo ─────────────────────────
+// Esito di un segnale: comprare all'apertura della barra dopo e tenere fino alla chiusura di `hold` barre dopo il segnale.
+// Nello stesso periodo lo stop (3 ATR sotto la chiusura del segnale) e' "toccato" se un minimo scende fino li'.
+hold = timeframe.isweekly ? 4 : 20
+result = close / open[hold - 1] - 1.0
+stopHit = ta.lowest(low, hold) <= stopLevel[hold]
+var int aCount = 0
+var int aEpisodes = 0
+var float aSum = 0.0
+var int aWins = 0
+var int aStops = 0
+var int bCount = 0
+var int bEpisodes = 0
+var float bSum = 0.0
+var int bWins = 0
+var int bStops = 0
+var int tCount = 0
+var float tSum = 0.0
+var int tWins = 0
+var int tStops = 0
+if not na(result)
+    if grade[hold] == 2
+        aCount += 1
+        aSum += result
+        aWins += result > 0.0 ? 1 : 0
+        aStops += stopHit ? 1 : 0
+    if firstA[hold]
+        aEpisodes += 1
+    if grade[hold] == 1
+        bCount += 1
+        bSum += result
+        bWins += result > 0.0 ? 1 : 0
+        bStops += stopHit ? 1 : 0
+    if firstB[hold]
+        bEpisodes += 1
+    if supported and trend[hold]
+        tCount += 1
+        tSum += result
+        tWins += result > 0.0 ? 1 : 0
+        tStops += stopHit ? 1 : 0
+
+// ───────────────────────── Disegno ─────────────────────────
+C_UP    = #16a34a
+C_A     = #16a34a
+C_B     = #d39b00
+C_OFF   = #8a8f9c
+C_ZONE  = #2f6fed
+C_STOP  = #e5484d
+ON_CHART = display.pane + display.data_window   // niente etichetta sulla scala dei prezzi né valore nella riga di stato
+
+plot(showAverages ? dSlow : na, "Media 200", color = trend ? C_UP : C_OFF, linewidth = 2)
+plot(showAverages ? dMid : na, "Media 50", color = color.new(C_OFF, 25))
+plot(showAverages ? dFast : na, "EMA 20", color = color.new(C_ZONE, 15))
+
+zoneVisible = showZone and trend
+topPlot    = plot(zoneVisible ? zoneTop : na, "Zona di acquisto: bordo alto", color = color.new(C_ZONE, 55), style = plot.style_linebr, display = ON_CHART)
+bottomPlot = plot(zoneVisible ? zoneBottom : na, "Zona di acquisto: bordo basso", color = color.new(C_ZONE, 80), style = plot.style_linebr, display = ON_CHART)
+fill(topPlot, bottomPlot, color = marketDip ? color.new(C_ZONE, 70) : color.new(C_ZONE, 88), title = "Zona di acquisto")
+
+// Etichetta "A" sulla prima barra di grado A dell'episodio, "B" sulla prima barra se l'episodio comincia con un B;
+// le altre barre con segnale hanno solo un triangolo del colore del grado.
+isA = grade == 2
+isB = grade == 1
+labelA = firstA
+labelB = isB and newEpisode
+shown = isA or (isB and showB)
+sinceShown = ta.barssince(shown)
+
+plotshape(labelA, "Ingresso A", shape.labelup, location.belowbar, C_A, text = "A", textcolor = color.white, size = size.small, display = display.pane)
+plotshape(isA and not labelA, "Ingresso A (barre successive)", shape.triangleup, location.belowbar, C_A, size = size.tiny, display = display.pane)
+plotshape(showB and labelB, "Ingresso B", shape.labelup, location.belowbar, C_B, text = "B", textcolor = color.white, size = size.small, display = display.pane)
+plotshape(showB and isB and not labelB, "Ingresso B (barre successive)", shape.triangleup, location.belowbar, C_B, size = size.tiny, display = display.pane)
+plotshape(showExtended and trend and extended, "Prezzo tirato", shape.circle, location.abovebar, color.new(C_OFF, 30), size = size.tiny, display = display.pane)
+
+plot(showStop and shown ? stopLevel : na, "Stop suggerito sul segnale", color = C_STOP, style = plot.style_circles, linewidth = 2, display = ON_CHART)
+
+// Stop dell'ultimo segnale ancora recente, prolungato a destra
+lastStop = ta.valuewhen(shown, stopLevel, 0)
+var line stopLine = na
+var label stopLabel = na
+if barstate.islast
+    line.delete(stopLine)
+    label.delete(stopLabel)
+    if showStop and not na(sinceShown) and sinceShown <= hold
+        stopLine := line.new(bar_index - sinceShown, lastStop, bar_index + 4, lastStop, color = C_STOP, width = 2, style = line.style_dashed)
+        stopLabel := label.new(bar_index + 4, lastStop, "Stop " + str.tostring(lastStop, format.mintick), style = label.style_label_left,
+             color = C_STOP, textcolor = color.white, size = size.small)
+
+// ───────────────────────── Pannello ─────────────────────────
+pct(x) => na(x) ? "n/d" : (x > 0 ? "+" : "") + str.tostring(x * 100.0, "0.0") + "%"
+num(x) => na(x) ? "n/d" : str.tostring(x, "0.0")
+price(x) => na(x) ? "n/d" : str.tostring(x, format.mintick)
+holdText = timeframe.isweekly ? "4 settimane" : "20 sedute"
+share(part, n) => str.tostring(100.0 * part / n, "0") + "%"
+// Storico: quante barre con segnale e in quanti episodi, e com'e' andata
+past(n, episodes, between) => n == 0 ? "nessuno" : str.tostring(n) + (n == 1 ? " barra" : " barre") + between + str.tostring(episodes) + (episodes == 1 ? " episodio" : " episodi")
+record(n, total, wins, stops) => n == 0 ? "—" : pct(total / n) + " dopo " + holdText + ", " + share(wins, n) + " in guadagno, stop toccato nel " + share(stops, n)
+brief(n, total, wins) => n == 0 ? "—" : pct(total / n) + ", " + share(wins, n) + " in guadagno"
+
+C_PANEL = #131722
+C_TEXT  = #e6e8ee
+C_DIM   = #9aa0ad
+C_YES   = #1f8f4d
+C_PART  = #a87400
+C_NO    = #5b6070
+mark(ok) => ok ? C_YES : C_NO
+
+var table panel = na
+
+row(r, name, value, background) =>
+    table.cell(panel, 0, r, name, text_color = C_DIM, text_halign = text.align_left, text_size = size.small, bgcolor = C_PANEL)
+    table.cell(panel, 1, r, value, text_color = C_TEXT, text_halign = text.align_left, text_size = size.small, bgcolor = background)
+
+wide(r, value, textColor, textSize, background) =>
+    table.cell(panel, 0, r, value, text_color = textColor, text_halign = text.align_left, text_size = textSize, bgcolor = background)
+    table.merge_cells(panel, 0, r, 1, r)
+
+if panelMode != "Nascosto" and barstate.islast
+    where = switch panelWhere
+        "In alto a sinistra" => position.top_left
+        "In basso a destra" => position.bottom_right
+        "In basso a sinistra" => position.bottom_left
+        => position.top_right
+    if na(panel)
+        panel := table.new(where, 2, 15, bgcolor = C_PANEL, border_color = #2a2e39, border_width = 1, frame_color = #2a2e39, frame_width = 1)
+
+    noHistory = na(dSlowBefore) or na(dAtr)
+    noIndex = na(iClose) or na(iSlow)
+    string status = "Fuori trend: non comprare"
+    color statusColor = C_NO
+    if not supported
+        status := "Usare il grafico 1D o 1W con candele normali"
+    else if noHistory
+        status := "Storia insufficiente (servono circa 220 sedute)"
+    else if noIndex
+        status := "Indice non disponibile: sceglilo nelle impostazioni"
+    else if grade == 2
+        status := "INGRESSO A"
+        statusColor := C_A
+    else if grade == 1
+        status := "INGRESSO B"
+        statusColor := C_PART
+    else if setup
+        status := "In zona, ma conferme insufficienti"
+    else if trend and zone
+        status := "In zona, ma l'indice non è in calo"
+    else if trend and extended
+        status := "Prezzo tirato: non inseguire"
+    else if trend
+        status := "In trend: aspettare il ritracciamento"
+
+    stopText = price(stopLevel) + " (" + pct(stopLevel / dClose - 1.0) + ")"
+    quantity = capital > 0.0 and dAtr > 0.0 ? math.floor(capital * riskPct / 100.0 / (STOP_ATR * dAtr)) : na
+    quantityText = na(quantity) ? "n/d" : str.tostring(quantity, "0") + " azioni"
+    outside = "Strumento fuori dallo studio (azioni di USA ed Europa occidentale): qui la regola non è stata verificata."
+
+    if panelMode == "Compatto"
+        wide(0, status, color.white, size.normal, statusColor)
+        row(1, "Trend", trend ? "sì" : "no", mark(trend))
+        row(2, "Ritracciamento", num(distance) + " ATR (serve sotto -1)", mark(zone))
+        row(3, "Indice in calo", noIndex ? "n/d" : pct(indexDip) + " (serve oltre -3%)", mark(marketDip))
+        row(4, "Conferme", noIndex ? "n/d" : str.tostring(checks) + " su 3 (ne servono 2)", checks == 3 ? C_YES : checks == 2 ? C_PART : C_NO)
+        row(5, "Zona di acquisto", trend ? price(zoneTop) + " – " + price(zoneBottom) : "solo in trend", C_PANEL)
+        row(6, "Stop comprando ora", stopText + (capital > 0.0 ? " · " + quantityText : ""), C_PANEL)
+        row(7, "Storico A: " + past(aCount, aEpisodes, ", "), brief(aCount, aSum, aWins), C_PANEL)
+        row(8, "Storico B: " + past(bCount, bEpisodes, ", "), brief(bCount, bSum, bWins), C_PANEL)
+        row(9, "In trend: " + str.tostring(tCount) + " barre", brief(tCount, tSum, tWins), C_PANEL)
+        wide(10, studied ? "Storico: esito medio dopo " + holdText + " e quota in guadagno. Non è una garanzia." : outside, studied ? C_DIM : C_B, size.tiny, C_PANEL)
+    else
+        table.cell(panel, 0, 0, "Ingressi su ritracciamento" + (timeframe.isweekly ? " · valori di fine settimana" : ""),
+             text_color = C_TEXT, text_halign = text.align_left, text_size = size.small, bgcolor = C_PANEL)
+        table.cell(panel, 1, 0, status, text_color = color.white, text_halign = text.align_left, text_size = size.normal, bgcolor = statusColor)
+        row(1, "Trend del titolo", trend ? "sì: sopra la media 200, che sale" : "no", mark(trend))
+        row(2, "Ritracciamento", num(distance) + " ATR dalla EMA 20 (serve sotto -1)", mark(zone))
+        row(3, "Indice in calo", noIndex ? "n/d" : pct(indexDip) + " dal massimo di 20 sedute (serve oltre -3%)", mark(marketDip))
+        row(4, "Conferma 1: indice sopra la sua media 200", noIndex ? "n/d" : (marketUp ? "sì (" : "no (") + pct(indexTrend) + ")", mark(marketUp))
+        row(5, "Conferma 2: ribasso ordinato rispetto all'indice", noIndex ? "n/d" : (orderly ? "sì (" : "no (") + num(relative) + ", serve sopra -0.75)", mark(orderly))
+        row(6, "Conferma 3: trend forte", (strong ? "sì (" : "no (") + num(strength) + " ATR fra media 50 e media 200, servono 3.5)", mark(strong))
+        row(7, "Indice usato", indexSymbol + (noIndex or iDay == dDay ? "" : " · fermo al " + str.format_time(iDay, "dd/MM/yyyy", "UTC")), C_PANEL)
+        row(8, "Zona di acquisto", trend ? "da " + price(zoneTop) + " a " + price(zoneBottom) : "solo con il titolo in trend", C_PANEL)
+        row(9, "Stop comprando ora (3 ATR)", stopText, C_PANEL)
+        row(10, "Quantità per rischiare " + str.tostring(riskPct, "0.##") + "%", capital > 0.0 ? quantityText : "imposta il capitale", C_PANEL)
+        row(11, "Segnali A passati: " + past(aCount, aEpisodes, " in "), record(aCount, aSum, aWins, aStops), C_PANEL)
+        row(12, "Segnali B passati: " + past(bCount, bEpisodes, " in "), record(bCount, bSum, bWins, bStops), C_PANEL)
+        row(13, "Barre qualsiasi in trend: " + str.tostring(tCount), record(tCount, tSum, tWins, tStops), C_PANEL)
+        wide(14, studied ? "Storico di questo titolo: pochi casi, non una garanzia. I segnali valgono a barra chiusa. Usare sempre uno stop." : outside, studied ? C_DIM : C_B, size.tiny, C_PANEL)
+
+// ───────────────────────── Avvisi ─────────────────────────
+alertcondition(labelA, "Nuovo ingresso A", "{{ticker}}: ingresso di grado A (trend, ritracciamento, indice in calo, tre conferme)")
+alertcondition(labelB, "Nuovo ingresso B", "{{ticker}}: ingresso di grado B (due conferme su tre)")
+alertcondition(grade > 0, "Ingresso A o B (ogni barra)", "{{ticker}}: segnale di ingresso attivo")
+alertcondition(trend[1] and not trend, "Trend perso", "{{ticker}}: il titolo non è più in trend (sotto la media 200, o la media non sale più)")
+
+// ───────────────────────── Valori per la finestra dati e per i controlli ─────────────────────────
+plot(grade, "Grado (0 nessuno, 1 B, 2 A)", display = display.data_window)
+plot(labelA ? 2 : labelB ? 1 : 0, "Etichetta (0 nessuna, 1 B, 2 A)", display = display.data_window)
+plot(trend ? 1 : 0, "Trend (0/1)", display = display.data_window)
+plot(zone ? 1 : 0, "In zona (0/1)", display = display.data_window)
+plot(marketDip ? 1 : 0, "Indice in calo (0/1)", display = display.data_window)
+plot(marketUp ? 1 : 0, "Indice sopra la media 200 (0/1)", display = display.data_window)
+plot(orderly ? 1 : 0, "Ribasso ordinato (0/1)", display = display.data_window)
+plot(strong ? 1 : 0, "Trend forte (0/1)", display = display.data_window)
+plot(extended ? 1 : 0, "Prezzo tirato (0/1)", display = display.data_window)
+plot(distance, "Distanza dalla EMA 20 (ATR)", display = display.data_window)
+plot(strength, "Media 50 meno media 200 (ATR)", display = display.data_window)
+plot(indexDip, "Indice: distanza dal massimo di 20 sedute", display = display.data_window)
+plot(indexTrend, "Indice: distanza dalla media 200", display = display.data_window)
+plot(relative, "Ribasso rispetto all'indice", display = display.data_window)
+plot(stopLevel, "Stop comprando ora", display = display.data_window)
+plot((dDay - iDay) / 86400000, "Indice: giorni di ritardo", display = display.data_window)
+plot(aCount, "Storico: segnali A conclusi", display = display.data_window)
+plot(aEpisodes, "Storico: episodi con segnali A", display = display.data_window)
+plot(aSum, "Storico: somma degli esiti A", display = display.data_window)
+plot(aWins, "Storico: segnali A in guadagno", display = display.data_window)
+plot(aStops, "Storico: segnali A con stop toccato", display = display.data_window)
+plot(bCount, "Storico: segnali B conclusi", display = display.data_window)
+plot(bEpisodes, "Storico: episodi con segnali B", display = display.data_window)
+plot(bSum, "Storico: somma degli esiti B", display = display.data_window)
+plot(bWins, "Storico: segnali B in guadagno", display = display.data_window)
+plot(bStops, "Storico: segnali B con stop toccato", display = display.data_window)
+plot(tCount, "Storico: barre in trend concluse", display = display.data_window)
+plot(tSum, "Storico: somma degli esiti in trend", display = display.data_window)
+plot(tWins, "Storico: barre in trend in guadagno", display = display.data_window)
+plot(tStops, "Storico: barre in trend con stop toccato", display = display.data_window)
