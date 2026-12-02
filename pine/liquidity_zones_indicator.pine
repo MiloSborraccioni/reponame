@@ -1,0 +1,186 @@
+//@version=6
+// Liquidity Buy Zones - indicatore per timeframe 1D e 1W
+//
+// Serve a capire dove ha senso comprare per costruire una posizione e quando
+// il trend si è rotto. Non apre operazioni e non è una strategia.
+//
+// 1. Banda di trend. Va dall'EMA di trend (bordo inferiore) all'EMA + N ATR
+//    (bordo superiore). Chiusura sopra la banda = trend rialzista (verde),
+//    sotto = ribassista (rosso), dentro = zona neutra (grigio): lì resta
+//    valido l'ultimo regime.
+// 2. Livelli di liquidità. Gli swing low non ancora violati sono punti dove si
+//    accumulano gli stop di chi è long; gli swing high quelli di chi è short.
+// 3. BUY: la barra scende sotto almeno uno swing low ancora attivo e chiude
+//    comunque sopra la banda. È un ribasso dentro un trend forte.
+// 4. SELL: prima chiusura sotto la banda dopo un regime rialzista. Segnala che
+//    il trend si è rotto, non che il prezzo è arrivato a un massimo.
+//
+// Tutti i calcoli usano solo barre chiuse: nessun repaint. Gli swing sono
+// confermati con `swingLen` barre di ritardo.
+//
+// La stessa logica è replicata in Python in backtest/zones.py.
+indicator("Liquidity Buy Zones [1D/1W]", shorttitle = "LiqZones", overlay = true, max_lines_count = 500, max_boxes_count = 50)
+
+// ───────────────────────── Input ─────────────────────────
+string G_TREND = "Banda di trend"
+int   trendLen = input.int(200, "Periodo EMA di trend", minval = 2, group = G_TREND,
+     tooltip = "Bordo inferiore della banda. Una chiusura sotto l'EMA dopo un regime rialzista dà il segnale SELL.")
+float bandAtr  = input.float(2.0, "Ampiezza della banda (multipli di ATR)", minval = 0.0, step = 0.5, group = G_TREND,
+     tooltip = "Bordo superiore = EMA + questo numero di ATR. I BUY nascono solo con chiusura sopra la banda: nei test, vicino all'EMA il segnale non ha mostrato un vantaggio.")
+int   atrLen   = input.int(14, "Periodo ATR", minval = 1, group = G_TREND)
+
+string G_STRUCT = "Livelli di liquidità"
+int swingLen = input.int(5, "Lunghezza swing (barre per lato)", minval = 1, maxval = 50, group = G_STRUCT,
+     tooltip = "Uno swing low/high è confermato quando ha questo numero di barre più alte/più basse sia a sinistra sia a destra.")
+int maxPools = input.int(40, "Livelli attivi massimi per lato", minval = 1, maxval = 200, group = G_STRUCT)
+
+string G_STYLE = "Grafica"
+bool showBuy     = input.bool(true, "Mostra BUY", group = G_STYLE)
+bool showSell    = input.bool(true, "Mostra SELL (trend rotto)", group = G_STYLE)
+bool showTrendUp = input.bool(true, "Mostra il ritorno del trend rialzista", group = G_STYLE)
+bool showLevels  = input.bool(true, "Mostra livelli di liquidità", group = G_STYLE)
+bool showZone    = input.bool(true, "Evidenzia la zona d'acquisto", group = G_STYLE,
+     tooltip = "Riquadro fra il bordo superiore della banda e lo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, nasce un BUY.")
+bool showTakes   = input.bool(false, "Mostra tutte le prese di liquidità", group = G_STYLE)
+bool showTable   = input.bool(true, "Mostra pannello informativo", group = G_STYLE)
+color bullColor    = input.color(color.teal, "Colore rialzista", group = G_STYLE)
+color bearColor    = input.color(color.red, "Colore ribassista", group = G_STYLE)
+color neutralColor = input.color(color.gray, "Colore zona neutra", group = G_STYLE)
+
+// ───────────────────────── Banda di trend ─────────────────────────
+float trendEma = ta.ema(close, trendLen)
+float atrVal   = ta.atr(atrLen)
+float bandLo   = trendEma
+float bandHi   = trendEma + bandAtr * atrVal
+bool  ready    = not na(bandHi)
+
+// Posizione della chiusura rispetto alla banda: 1 sopra, 0 dentro, -1 sotto
+int zone = ready and close > bandHi ? 1 : ready and close < bandLo ? -1 : 0
+// Il regime cambia solo quando la chiusura esce dalla banda
+var int regime = 0
+regime := zone != 0 ? zone : regime
+
+// ───────────────────────── Livelli di liquidità ─────────────────────────
+// Swing confermati: il candidato è la barra `swingLen` barre fa.
+float loRight = ta.lowest(low, swingLen)
+float hiRight = ta.highest(high, swingLen)
+float pivLow  = low[swingLen]
+float pivHigh = high[swingLen]
+bool isPivotLow  = pivLow  < loRight and pivLow  <= loRight[swingLen + 1]
+bool isPivotHigh = pivHigh > hiRight and pivHigh >= hiRight[swingLen + 1]
+
+// ssl = swing low non ancora violati (sell-side), bsl = swing high non ancora violati (buy-side)
+var array<float> sslLevels = array.new<float>()
+var array<line>  sslLines  = array.new<line>()
+var array<float> bslLevels = array.new<float>()
+var array<line>  bslLines  = array.new<line>()
+
+if isPivotLow
+    sslLevels.push(pivLow)
+    sslLines.push(showLevels ? line.new(bar_index - swingLen, pivLow, bar_index, pivLow, extend = extend.right, color = color.new(neutralColor, 40), style = line.style_dotted) : na)
+    if sslLevels.size() > maxPools
+        sslLevels.shift()
+        line.delete(sslLines.shift())
+
+if isPivotHigh
+    bslLevels.push(pivHigh)
+    bslLines.push(showLevels ? line.new(bar_index - swingLen, pivHigh, bar_index, pivHigh, extend = extend.right, color = color.new(bearColor, 55), style = line.style_dotted) : na)
+    if bslLevels.size() > maxPools
+        bslLevels.shift()
+        line.delete(bslLines.shift())
+
+// Presa di liquidità: la barra corrente oltrepassa uno o più livelli attivi.
+bool takeLow  = false
+bool takeHigh = false
+
+if sslLevels.size() > 0
+    for i = sslLevels.size() - 1 to 0
+        if low < sslLevels.get(i)
+            takeLow := true
+            sslLevels.remove(i)
+            line.delete(sslLines.remove(i))
+
+if bslLevels.size() > 0
+    for i = bslLevels.size() - 1 to 0
+        if high > bslLevels.get(i)
+            takeHigh := true
+            bslLevels.remove(i)
+            line.delete(bslLines.remove(i))
+
+// I livelli ancora attivi stanno sempre sotto il minimo (sell-side) o sopra il massimo (buy-side) della barra.
+float nearSsl = sslLevels.size() > 0 ? sslLevels.max() : na
+float nearBsl = bslLevels.size() > 0 ? bslLevels.min() : na
+// Il prossimo BUY può nascere solo da un livello che sta sopra la banda.
+float buyLevel = ready and nearSsl > bandHi ? nearSsl : na
+
+// ───────────────────────── Segnali ─────────────────────────
+bool buySig  = takeLow and zone == 1
+bool sellSig = regime == -1 and regime[1] == 1
+bool trendUp = regime == 1 and regime[1] != 1
+
+var int lastBuyBar = na
+if buySig
+    lastBuyBar := bar_index
+
+alertcondition(buySig, "BUY: ribasso in trend rialzista", "BUY {{ticker}} @ {{close}}: presa la liquidità sotto uno swing low con chiusura sopra la banda di trend")
+alertcondition(sellSig, "SELL: trend rotto", "SELL {{ticker}} @ {{close}}: chiusura sotto la banda di trend")
+alertcondition(trendUp, "Trend tornato rialzista", "{{ticker}} @ {{close}}: chiusura sopra la banda di trend")
+
+// ───────────────────────── Grafica ─────────────────────────
+color zoneColor   = zone == 1 ? bullColor : zone == -1 ? bearColor : neutralColor
+color regimeColor = regime == 1 ? bullColor : regime == -1 ? bearColor : neutralColor
+
+pLo = plot(bandLo, "EMA di trend", color = color.new(regimeColor, 10), linewidth = 2)
+pHi = plot(bandHi, "Bordo superiore della banda", color = color.new(regimeColor, 55))
+fill(pLo, pHi, color = color.new(zoneColor, 80), title = "Banda di trend")
+
+plotshape(showBuy and buySig, "BUY", style = shape.labelup, location = location.belowbar, color = bullColor, text = "BUY", textcolor = color.white, size = size.small)
+plotshape(showSell and sellSig, "SELL", style = shape.labeldown, location = location.abovebar, color = bearColor, text = "SELL", textcolor = color.white, size = size.small)
+plotshape(showTrendUp and trendUp, "Trend tornato rialzista", style = shape.triangleup, location = location.belowbar, color = color.new(bullColor, 30), size = size.tiny)
+
+plotchar(showTakes and takeLow and not buySig, "Presa liquidità sell-side", char = "•", location = location.belowbar, color = color.new(neutralColor, 20), size = size.tiny)
+plotchar(showTakes and takeHigh, "Presa liquidità buy-side", char = "•", location = location.abovebar, color = color.new(bearColor, 30), size = size.tiny)
+
+// Valori nella Data Window (utili per i controlli)
+plot(buySig ? 1 : 0, "Segnale buy (0/1)", display = display.data_window)
+plot(sellSig ? 1 : 0, "Segnale sell (0/1)", display = display.data_window)
+plot(regime, "Regime (-1/0/1)", display = display.data_window)
+plot(sslLevels.size(), "Livelli sell-side attivi", display = display.data_window)
+plot(bslLevels.size(), "Livelli buy-side attivi", display = display.data_window)
+plot(buyLevel, "Livello d'acquisto più vicino", display = display.data_window)
+plot(nearBsl, "Liquidità sopra più vicina", display = display.data_window)
+
+// Sull'ultima barra: i livelli da cui può nascere un BUY in verde, e la zona d'acquisto
+var box zoneBox = na
+if barstate.islast
+    if showLevels and sslLines.size() > 0
+        for i = 0 to sslLines.size() - 1
+            bool buyable = ready and sslLevels.get(i) > bandHi
+            line.set_color(sslLines.get(i), buyable ? color.new(bullColor, 0) : color.new(neutralColor, 40))
+            line.set_style(sslLines.get(i), buyable ? line.style_dashed : line.style_dotted)
+    box.delete(zoneBox)
+    zoneBox := na
+    if showZone and not na(buyLevel)
+        zoneBox := box.new(bar_index, buyLevel, bar_index + 12, bandHi, border_color = color.new(bullColor, 40), bgcolor = color.new(bullColor, 82), text = "Zona d'acquisto", text_color = color.new(bullColor, 0), text_size = size.small)
+
+// Pannello informativo
+var table info = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 75), border_width = 1)
+if showTable and barstate.islast
+    string trendText = not ready ? "storico insufficiente" : regime == 1 ? (zone == 1 ? "Rialzista" : "Rialzista, prezzo nella banda") : regime == -1 ? (zone == -1 ? "Ribassista" : "Ribassista, prezzo nella banda") : "Neutro"
+    string buyText   = not ready ? "-" : na(buyLevel) ? "nessun livello sopra la banda" : str.tostring(buyLevel, format.mintick) + " (" + str.tostring((buyLevel / close - 1) * 100, "#.0") + "%)"
+    string bslText   = na(nearBsl) ? "-" : str.tostring(nearBsl, format.mintick) + " (+" + str.tostring((nearBsl / close - 1) * 100, "#.0") + "%)"
+    string bandText  = not ready ? "-" : str.tostring(bandLo, format.mintick) + " - " + str.tostring(bandHi, format.mintick)
+    string lastText  = na(lastBuyBar) ? "-" : bar_index == lastBuyBar ? "su questa barra" : str.tostring(bar_index - lastBuyBar) + " barre fa"
+    string noteText  = timeframe.isdaily ? "Segnali verificati su 1D" : timeframe.isweekly ? "Su 1W il vantaggio dei BUY non è dimostrato" : "Pensato per 1D e 1W"
+    table.cell(info, 0, 0, "Trend", text_color = color.white, text_halign = text.align_left)
+    table.cell(info, 1, 0, trendText, text_color = regimeColor)
+    table.cell(info, 0, 1, "Livello d'acquisto", text_color = color.white, text_halign = text.align_left)
+    table.cell(info, 1, 1, buyText, text_color = na(buyLevel) ? color.gray : bullColor)
+    table.cell(info, 0, 2, "Liquidità sopra", text_color = color.white, text_halign = text.align_left)
+    table.cell(info, 1, 2, bslText, text_color = bearColor)
+    table.cell(info, 0, 3, "Banda di trend", text_color = color.white, text_halign = text.align_left)
+    table.cell(info, 1, 3, bandText, text_color = color.white)
+    table.cell(info, 0, 4, "Ultimo BUY", text_color = color.white, text_halign = text.align_left)
+    table.cell(info, 1, 4, lastText, text_color = color.white)
+    table.cell(info, 0, 5, "Nota", text_color = color.gray, text_halign = text.align_left)
+    table.cell(info, 1, 5, noteText, text_color = color.gray)
