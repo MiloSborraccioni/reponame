@@ -1,74 +1,85 @@
-# Liquidity Dip Buyer per TradingView (1D / 1W)
+# Liquidity Buy Zones per TradingView (1D / 1W)
 
-Strategia Pine Script v6 che legge tutta la storia del titolo sul grafico, tiene traccia delle zone di liquidità e dà segnali di acquisto e di vendita su timeframe giornaliero o settimanale. Insieme allo script c'è un backtester Python che replica la stessa logica barra per barra e che è servito a scegliere le regole e a misurarle su 51 titoli.
+Indicatore Pine Script v6 che legge tutta la storia del titolo sul grafico e mostra dove ha senso comprare per costruire una posizione e quando il trend si è rotto. Non è una strategia: non apre operazioni. Disegna una banda di trend, i livelli di liquidità e le etichette BUY e SELL, un po' come una PB EMA con in più i punti d'ingresso.
 
-Non è una macchina da soldi e i numeri qui sotto lo dicono chiaramente: leggi la sezione [Risultati](#risultati) prima di usarla con denaro vero.
+Le regole sono state scelte e misurate con Python su 51 titoli. I numeri dicono che il BUY dà un piccolo vantaggio sul prezzo d'ingresso e che il SELL serve a limitare i ribassi, non a guadagnare di più: leggi [Cosa dicono i test](#cosa-dicono-i-test) prima di usarlo con denaro vero.
 
-## Come funziona
+## Come si legge
 
-- **Zone di liquidità.** Ogni swing low confermato (5 barre più alte a sinistra e a destra) è un livello sotto cui si accumulano gli stop di chi è long: liquidità *sell-side*. Ogni swing high è liquidità *buy-side*. Un livello resta attivo finché il prezzo non lo supera.
-- **BUY.** Una barra scende sotto almeno un livello sell-side ancora attivo e chiude sopra l'EMA 200. In pratica: il prezzo va a prendere gli stop dentro un trend rialzista di lungo periodo.
-- **SELL.** Una barra sale sopra un livello buy-side ancora attivo, oppure scatta lo stop di protezione (6 ATR sotto l'ingresso su 1D, 4 ATR su 1W).
-- **Esecuzione.** Il segnale nasce alla chiusura della barra, l'ordine viene eseguito all'apertura della barra successiva. Gli swing sono confermati con 5 barre di ritardo, quindi i segnali non si ridisegnano (nessun repaint).
+- **Banda di trend.** Va dall'EMA 200 (bordo inferiore) all'EMA 200 + 2 ATR (bordo superiore). Chiusura sopra la banda: trend rialzista, banda verde. Chiusura sotto l'EMA: trend ribassista, banda rossa. Chiusura dentro la banda: zona neutra, banda grigia, resta valido l'ultimo trend.
+- **Livelli di liquidità.** Ogni swing low confermato (5 barre più alte a sinistra e a destra) è un livello sotto cui si accumulano gli stop di chi è long. Ogni swing high è un livello sopra cui si accumulano gli stop di chi è short. Un livello resta attivo finché il prezzo non lo supera.
+- **BUY.** Una barra scende sotto almeno uno swing low ancora attivo e chiude comunque sopra la banda. È un ribasso che va a prendere gli stop dentro un trend forte.
+- **Zona d'acquisto.** Il riquadro verde a destra dell'ultima barra va dal bordo superiore della banda allo swing low attivo più vicino: se il prezzo ci entra e chiude sopra la banda, nasce un BUY. Gli swing low da cui può nascere un BUY sono tratteggiati in verde, gli altri in grigio.
+- **SELL.** Prima chiusura sotto l'EMA 200 dopo un trend rialzista. Dice che il trend si è rotto, non che il prezzo è a un massimo.
+- **Triangolo verde.** Prima chiusura sopra la banda dopo un trend ribassista o neutro: il trend è tornato rialzista.
+- **Pannello in alto a destra.** Trend attuale, livello d'acquisto più vicino con la distanza dal prezzo, liquidità più vicina sopra il prezzo, valori della banda, barre trascorse dall'ultimo BUY.
 
-Queste regole non sono quelle da cui sono partito. L'idea più diffusa, cioè lo "sweep" con chiusura di nuovo sopra il livello e volume sopra la media, nei test non ha dato un vantaggio misurabile rispetto alla regola più semplice, e le rotture di struttura al rialzo non ne hanno dato affatto. Entrambi i filtri sono rimasti come opzioni disattivate.
+I segnali nascono alla chiusura della barra e gli swing sono confermati con 5 barre di ritardo, quindi non si ridisegnano (nessun repaint).
 
 ## Installazione su TradingView
 
-1. Apri un grafico su TradingView e imposta il timeframe su `1D` o `1W`.
-2. In basso apri **Pine Editor**, crea un nuovo script e incolla tutto il contenuto di [`pine/liquidity_dip_strategy.pine`](pine/liquidity_dip_strategy.pine).
-3. Premi **Aggiungi al grafico**. Compaiono le linee tratteggiate dei livelli attivi, le etichette BUY e SELL, la linea dello stop e una tabella riassuntiva in alto a destra.
-4. La scheda **Strategy Tester** mostra il backtest di TradingView sul titolo aperto, con commissioni dello 0,1% per lato e il 100% del capitale per operazione.
-5. Per ricevere gli avvisi: **Crea avviso**, condizione `LiqDip`, opzione **Solo chiamate alla funzione alert()**. Il messaggio contiene ticker, prezzo e stop.
+1. Apri un grafico su TradingView e imposta il timeframe su `1D` (consigliato) o `1W`.
+2. In basso apri **Pine Editor**, crea un nuovo indicatore e incolla tutto il contenuto di [`pine/liquidity_zones_indicator.pine`](pine/liquidity_zones_indicator.pine).
+3. Premi **Aggiungi al grafico**.
+4. Per ricevere gli avvisi: **Crea avviso**, condizione `LiqZones`, poi scegli fra `BUY: ribasso in trend rialzista`, `SELL: trend rotto` e `Trend tornato rialzista`.
 
-Lo script lavora su tutte le barre che TradingView carica. Quante sono dipende dal tuo piano: con i piani base il grafico giornaliero di un titolo quotato da decenni non parte dall'inizio, quello settimanale quasi sempre sì.
+L'indicatore lavora su tutte le barre che TradingView carica. Quante sono dipende dal tuo piano: con i piani base il grafico giornaliero di un titolo quotato da decenni non parte dall'inizio, quello settimanale quasi sempre sì.
 
-### Input principali
+### Input
 
 | Input | Default | A cosa serve |
 |---|---|---|
+| Periodo EMA di trend | 200 | Bordo inferiore della banda |
+| Ampiezza della banda | 2 ATR | Distanza del bordo superiore dall'EMA; i BUY nascono solo sopra |
+| Periodo ATR | 14 | Volatilità usata per la banda |
 | Lunghezza swing | 5 | Barre per lato richieste per confermare uno swing |
-| Filtro di trend (EMA) | attivo, 200 | Compra solo sopra l'EMA |
-| Richiedi chiusura oltre il livello | spento | Sweep classico: la barra deve richiudere sopra il livello preso |
-| Filtro volume | spento | Volume della barra sopra la media |
-| Esci quando viene presa la liquidità opposta | attivo | Regola di vendita principale |
-| Stop loss su 1D / su 1W | 6 ATR / 4 ATR | Stop di protezione, 0 per disattivarlo |
-| Trailing stop, take profit, uscita su trend, uscita a tempo | spenti | Uscite alternative |
-| Direzione | Solo long | Gli short sono disponibili ma nei test perdono |
-| Opera solo a partire da | spento | Limita il backtest a una data d'inizio |
+| Livelli attivi massimi per lato | 40 | Quanti swing low e swing high tenere in memoria |
+| Grafica | | Mostra o nasconde BUY, SELL, triangoli, livelli, zona d'acquisto e pannello; colori |
 
-## Risultati
+## Cosa dicono i test
 
-Il rapporto completo, con tutte le tabelle e il dettaglio titolo per titolo, è in [`backtest/REPORT.md`](backtest/REPORT.md). Dati Yahoo Finance fino al 30 novembre 2026, commissioni 0,1% per lato, nessuno slippage. Regole e parametri sono stati scelti su 16 titoli e poi controllati su altri 35 mai usati prima.
+Il rapporto completo è in [`backtest/REPORT_INDICATORE.md`](backtest/REPORT_INDICATORE.md). Dati Yahoo Finance fino al 30 novembre 2026. Si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, rispetto a una barra qualsiasi. I titoli sono divisi in 16 di sviluppo e 35 di verifica.
 
-**Operazioni con i parametri di default**
+### BUY su 1D
 
-| | Operazioni | In utile | Profit factor | Media per operazione | Tempo a mercato |
-|---|---:|---:|---:|---:|---:|
-| 1D, titoli di sviluppo | 1797 | 70,1% | 1,42 | +1,08% | 20% |
-| 1D, titoli di verifica | 3435 | 70,6% | 1,54 | +1,37% | 21% |
-| 1W, titoli di sviluppo | 369 | 73,4% | 2,02 | +4,70% |17% |
-| 1W, titoli di verifica | 749 | 74,8% | 2,18 | +5,29% |19% |
+Circa 2 segnali l'anno per titolo.
 
-**Cosa dicono davvero questi numeri**
+| Dopo il BUY | Sviluppo: dopo un BUY | Sviluppo: barra qualsiasi sopra la banda | Verifica: dopo un BUY | Verifica: barra qualsiasi sopra la banda |
+|---|---:|---:|---:|---:|
+| 5 barre | +0,78% | +0,31% | +0,76% | +0,35% |
+| 20 barre | +1,91% | +1,22% | +2,09% | +1,37% |
+| 60 barre | +4,55% | +3,88% | +4,86% | +4,27% |
+| 250 barre | +17,39% | +17,01% | +19,78% | +19,26% |
 
-- **Su 1D il segnale ha un vantaggio piccolo ma reale.** Nei 5 giorni dopo un BUY il rendimento medio è +0,70% contro +0,30% di un giorno qualsiasi in uptrend (+0,63% contro +0,34% sui titoli di verifica), con una significatività statistica intorno a 3. A 20 giorni il vantaggio è più debole.
-- **Su 1W il vantaggio non è statisticamente dimostrato.** Le operazioni chiudono in utile, ma il rendimento dopo il segnale non è distinguibile da quello di una settimana qualsiasi in uptrend. Il buon profit factor viene soprattutto dal fatto che i titoli salivano.
-- **Rende molto meno del buy & hold sul singolo titolo.** La strategia sta a mercato circa il 20% del tempo. Il CAGR mediano per titolo è fra l'1% e il 2% l'anno, contro l'8-10% di chi ha comprato e tenuto. Il drawdown mediano è comunque pesante: circa -50%.
-- **Come portafoglio è paragonabile a SPY, non migliore.** Seguendo i segnali su tutta la watchlist con 5 posizioni dal 1995: CAGR 8,45%, drawdown massimo -47%, Sharpe 0,54. SPY nello stesso periodo: 9,08%, -56%, 0,55. Con 20 posizioni il drawdown scende a -28% e il CAGR a 5,60%.
-- **Il decennio 2000-2009 è stato quasi nullo** su 1D (profit factor 1,11) e leggermente in perdita su 1W (0,95). Negli altri periodi dal 1962 il profit factor su 1D sta fra 1,44 e 2,01.
-- **Gli short perdono**: profit factor 0,66 su 1D.
-- **Lo stop peggiora i numeri**, come quasi sempre nelle strategie che comprano i ribassi. Senza stop il profit factor sale a 1,76-1,82, ma quel dato è gonfiato dal fatto che tutti i titoli testati sono sopravvissuti. Lo stop largo resta attivo di default per i titoli che non si riprendono.
+- **Il vantaggio c'è nel primo mese ed è piccolo.** Circa mezzo punto in più a 5 barre e 0,7 punti a 20 barre, con significatività statistica fra 2,3 e 3,7. La differenza è positiva in tutti e cinque i periodi dal 1962 a oggi.
+- **Oltre i tre mesi non si distingue dal caso.** Chi compra per tenere un anno ottiene in media lo stesso risultato di chi compra in un giorno qualsiasi di trend forte. Il BUY migliora il prezzo d'ingresso, non sceglie i titoli migliori.
+- **Dopo un BUY il prezzo spesso scende ancora.** Nelle 20 barre successive il calo tipico sotto il prezzo d'acquisto è del 3,9%, e in un caso su dieci supera l'11,8%. È lo stesso di una barra qualsiasi: conviene entrare a rate.
+- **Vicino all'EMA o sotto, lo stesso ribasso non dà vantaggio.** A 20 barre la differenza è +0,20% dentro la banda e +0,31% sotto l'EMA, nessuna delle due statisticamente significativa. Per questo lì non compare il BUY.
+
+### SELL su 1D
+
+- **Dopo un SELL il titolo rende meno del solito, ma in media sale ancora.** Nelle 250 barre successive +11,7% contro +15,1% di una barra qualsiasi sui titoli di sviluppo, +14,8% contro +18,0% su quelli di verifica.
+- **Vendere al SELL e rientrare al triangolo verde riduce i ribassi e costa rendimento.** Il drawdown massimo mediano passa da -82% a -64% (sviluppo) e da -77% a -61% (verifica), ed è minore su circa otto titoli su dieci. Il rendimento annuo mediano scende da 8,9% a 5,4% e da 9,9% a 6,1%, ed è maggiore del buy & hold solo su circa un titolo su dieci.
+- **Non ho trovato un segnale che anticipi i massimi.** Vendere quando viene preso uno swing high, o quando il prezzo è molto sopra l'EMA, non è seguito da rendimenti più bassi: i titoli molto sopra la media hanno continuato a salire più degli altri.
+
+### 1W
+
+Sul settimanale il vantaggio dei BUY non è dimostrato. A 13 settimane la differenza è +1,4 punti in entrambi i gruppi ma con significatività 1,6, e a 52 settimane diventa negativa. La banda resta utile per leggere il trend; per i punti d'ingresso conviene il grafico giornaliero.
+
+### Idee scartate
+
+Comprare il ritorno del prezzo su una banda EMA 12/21 in uptrend non ha dato alcun vantaggio (+0,09% a 20 barre). Nemmeno il filtro sui volumi e lo "sweep" con richiusura sopra il livello, provati sulla versione strategia, hanno migliorato i risultati.
 
 ## Limiti
 
-- **Survivorship bias.** Tutti i 51 titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati i risultati sarebbero peggiori.
-- **Non compilato su TradingView.** Da qui non posso usare il compilatore di TradingView. Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali e operazioni identici al motore Python in 96 combinazioni di titoli, timeframe e impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
-- **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica, quindi lo Strategy Tester non darà numeri identici al rapporto.
-- **Costi sottostimati.** Niente slippage, niente tasse, niente dividendi. Sui titoli italiani poco liquidi lo slippage conta.
-- **Non è una consulenza finanziaria.** Un backtest descrive il passato.
+- **Survivorship bias.** Tutti i 51 titoli esistono ancora e molti sono stati scelti perché famosi. Su titoli falliti o delistati comprare i ribassi va peggio di quanto mostrano questi numeri.
+- **Non compilato su TradingView.** Da qui non posso usare il compilatore di TradingView. Lo script è stato eseguito con PineTS, un runtime Pine Script open source, e produce segnali, banda e livelli identici al codice Python su 6 titoli, 2 timeframe e 3 combinazioni di impostazioni. Resta possibile che il Pine Editor segnali un errore che PineTS non vede: se succede, mandami il messaggio.
+- **L'ampiezza della banda è stata scelta guardando tutti i titoli**, quindi per quel parametro il gruppo di verifica non è un controllo indipendente.
+- **I dati non sono gli stessi.** I prezzi Yahoo e quelli di TradingView differiscono per rettifiche, borsa di riferimento e profondità storica: qualche segnale può cadere su barre diverse.
+- **Niente dividendi, tasse e slippage** nei rendimenti misurati.
+- **Non è una consulenza finanziaria.** Un test descrive il passato.
 
-## Rifare i backtest sul Mac
+## Rifare le verifiche sul Mac
 
 Servono Python 3.10 o successivo e, solo per il controllo di parità, Node 20 o successivo.
 
@@ -77,19 +88,13 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# backtest di uno o più titoli (simboli Yahoo Finance)
-python backtest/run_backtest.py AAPL ENI.MI
-python backtest/run_backtest.py SPY --timeframe 1W --trades
-python backtest/run_backtest.py AAPL --start 2010-01-01 --stop-atr 0
-python backtest/run_backtest.py --help
+# rigenera backtest/REPORT_INDICATORE.md su tutti i 51 titoli
+python backtest/make_indicator_report.py
 
-# rigenera backtest/REPORT.md su tutti i 51 titoli (un paio di minuti)
-python backtest/make_report.py
-
-# test del motore
+# test del codice Python
 python -m pytest -q tests
 
-# confronto fra lo script Pine e il motore Python
+# confronto fra gli script Pine e il codice Python
 cd tests/parity && npm install && cd ../..
 python tests/parity/check_parity.py
 ```
@@ -100,11 +105,14 @@ I dati vengono scaricati da Yahoo Finance e salvati in `backtest/.cache`. Cancel
 
 | Percorso | Contenuto |
 |---|---|
-| `pine/liquidity_dip_strategy.pine` | Lo script da incollare su TradingView |
-| `backtest/engine.py` | Indicatori, segnali e simulazione degli ordini, con le stesse regole dello script |
-| `backtest/run_backtest.py` | Backtest da riga di comando |
-| `backtest/make_report.py` | Studio completo su 51 titoli, scrive `backtest/REPORT.md` |
-| `backtest/portfolio.py` | Simulazione di portafoglio a posizioni di pari peso |
-| `tests/` | Test del motore e controllo di parità Pine/Python |
+| `pine/liquidity_zones_indicator.pine` | L'indicatore da incollare su TradingView |
+| `backtest/zones.py` | Banda, regime, BUY e SELL con le stesse regole dell'indicatore |
+| `backtest/make_indicator_report.py` | Studio dei segnali su 51 titoli, scrive `backtest/REPORT_INDICATORE.md` |
+| `backtest/engine.py` | Indicatori di base, swing e livelli di liquidità; simulazione degli ordini per la versione strategia |
+| `tests/` | Test del codice Python e controllo di parità Pine/Python |
 
-`tests/parity` usa [PineTS](https://github.com/LuxAlgo/PineTS), distribuito con licenza AGPL-3.0, solo come strumento di verifica: non è incluso nello script né nel backtester.
+`tests/parity` usa [PineTS](https://github.com/LuxAlgo/PineTS), distribuito con licenza AGPL-3.0, solo come strumento di verifica: non è incluso negli script.
+
+## Versione strategia
+
+[`pine/liquidity_dip_strategy.pine`](pine/liquidity_dip_strategy.pine) è la prima versione, scritta come strategia per lo Strategy Tester di TradingView: compra sopra l'EMA 200 senza la banda, vende quando viene preso uno swing high e usa uno stop in ATR. Non serve per usare l'indicatore. I suoi risultati sono in [`backtest/REPORT.md`](backtest/REPORT.md) e si rigenerano con `python backtest/make_report.py`; `python backtest/run_backtest.py AAPL ENI.MI` fa il backtest di singoli titoli.
