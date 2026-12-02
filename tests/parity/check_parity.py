@@ -1,16 +1,19 @@
-"""Controllo di parita' fra lo script Pine e il motore Python.
+"""Controllo di parita' fra gli script Pine e il codice Python.
 
-Lo script Pine viene eseguito con PineTS (runtime open source di Pine Script) e
-il risultato confrontato barra per barra con backtest/engine.py: segnali, numero
-di livelli di liquidita' attivi, EMA e ogni singola operazione (barra e prezzo
-d'ingresso e d'uscita).
+Gli script vengono eseguiti con PineTS (runtime open source di Pine Script) e il
+risultato confrontato barra per barra con il Python:
+
+* indicatore `liquidity_zones_indicator.pine` contro backtest/zones.py: segnali
+  BUY e SELL, regime, banda, livelli di liquidita';
+* strategia `liquidity_dip_strategy.pine` contro backtest/engine.py: segnali,
+  livelli, EMA e ogni singola operazione (barra e prezzo d'ingresso e d'uscita).
 
     cd tests/parity && npm install
     python tests/parity/check_parity.py            # titoli e configurazioni di default
     python tests/parity/check_parity.py AAPL ENI.MI
 
 Nota: PineTS non e' TradingView. E' una verifica indipendente della logica, non
-una garanzia che il compilatore di TradingView accetti lo script.
+una garanzia che il compilatore di TradingView accetti gli script.
 """
 
 from __future__ import annotations
@@ -30,6 +33,10 @@ sys.path.insert(0, str(HERE.parents[1] / "backtest"))
 
 import data  # noqa: E402
 import engine  # noqa: E402
+import zones  # noqa: E402
+
+INDICATOR = "liquidity_zones_indicator.pine"
+STRATEGY = "liquidity_dip_strategy.pine"
 
 DEFAULT_TICKERS = ["SPY", "AAPL", "GE", "NVDA", "ENI.MI", "ISP.MI"]
 
@@ -40,7 +47,20 @@ def swap(label: str, old: str, new: str) -> dict[str, str]:
 
 
 # nome -> (override sugli input Pine, parametri Python equivalenti)
-CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
+ZONE_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
+    "default": ({}, {}),
+    "banda 0 ATR, EMA 50, swing 3, 5 livelli": (
+        swap("Ampiezza della banda", "2.0", "0.0") | swap("Periodo EMA di trend", "200", "50")
+        | swap("Lunghezza swing", "5", "3") | swap("Livelli attivi massimi", "40", "5"),
+        dict(band_atr=0.0, trend_len=50, swing_len=3, max_pools=5),
+    ),
+    "banda 3.5 ATR, ATR 30": (
+        swap("Ampiezza della banda", "2.0", "3.5") | swap("Periodo ATR", "14", "30"),
+        dict(band_atr=3.5, atr_len=30),
+    ),
+}
+
+STRATEGY_CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
     "default": ({}, {}),
     "stop stretto + trailing + target": (
         swap("Stop loss su 1D", "6.0", "2.0") | swap("Stop loss su 1W", "4.0", "2.0")
@@ -71,11 +91,11 @@ CONFIGS: dict[str, tuple[dict[str, str], dict]] = {
 }
 
 
-def run_pine(csv: Path, timeframe: str, overrides: dict[str, str]) -> dict:
+def run_pine(script: str, csv: Path, timeframe: str, overrides: dict[str, str]) -> dict:
     with tempfile.NamedTemporaryFile(suffix=".json") as out:
         tf = "W" if timeframe == "1W" else "D"
         proc = subprocess.run(
-            ["node", str(HERE / "run_pine.mjs"), str(csv), tf, out.name, json.dumps(overrides)],
+            ["node", str(HERE / "run_pine.mjs"), script, str(csv), tf, out.name, json.dumps(overrides)],
             capture_output=True, text=True, cwd=HERE,
         )
         if proc.returncode != 0:
@@ -87,24 +107,63 @@ def as_array(values: list) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
-def compare(ticker: str, timeframe: str, overrides: dict[str, str], params: engine.Params, start: str | None, workdir: Path) -> int:
+def count_diff(pine: list, py: np.ndarray) -> int:
+    """Valori interi (segnali, conteggi): devono coincidere esattamente."""
+    return int((np.nan_to_num(as_array(pine)) != py.astype(float)).sum())
+
+
+def price_diff(pine: list, py: np.ndarray) -> int:
+    """Prezzi: stesse barre senza valore e differenza relativa sotto 1e-6."""
+    pine_arr = as_array(pine)
+    valid = ~np.isnan(py) & ~np.isnan(pine_arr)
+    return int((np.isnan(pine_arr) != np.isnan(py)).sum() + (np.abs(pine_arr[valid] / py[valid] - 1) > 1e-6).sum())
+
+
+def candles_csv(ticker: str, timeframe: str, workdir: Path) -> tuple[pd.DataFrame, Path]:
     df = data.load(ticker, timeframe)
     csv = workdir / f"{ticker}_{timeframe}.csv"
-    df.to_csv(csv)
-    pine = run_pine(csv, timeframe, overrides)
+    if not csv.exists():
+        df.to_csv(csv)
+    return df, csv
+
+
+def compare_indicator(ticker: str, timeframe: str, overrides: dict[str, str], params: zones.ZoneParams, workdir: Path) -> int:
+    df, csv = candles_csv(ticker, timeframe, workdir)
+    plots = run_pine(INDICATOR, csv, timeframe, overrides)["plots"]
+    z = zones.compute_zones(df, params)
+
+    diffs = {
+        "BUY": count_diff(plots["Segnale buy (0/1)"], z["buy"].to_numpy()),
+        "SELL": count_diff(plots["Segnale sell (0/1)"], z["sell"].to_numpy()),
+        "regime": count_diff(plots["Regime (-1/0/1)"], z["regime"].to_numpy()),
+        "livelli sell-side": count_diff(plots["Livelli sell-side attivi"], z["n_ssl"].to_numpy()),
+        "livelli buy-side": count_diff(plots["Livelli buy-side attivi"], z["n_bsl"].to_numpy()),
+        "EMA": price_diff(plots["EMA di trend"], z["band_lo"].to_numpy()),
+        "bordo superiore": price_diff(plots["Bordo superiore della banda"], z["band_hi"].to_numpy()),
+        "livello d'acquisto": price_diff(plots["Livello d'acquisto più vicino"], z["buy_level"].to_numpy()),
+        "liquidita' sopra": price_diff(plots["Liquidità sopra più vicina"], z["bsl_level"].to_numpy()),
+    }
+    total = sum(diffs.values())
+    status = "OK  " if total == 0 else "DIFF"
+    print(f"   {status} {ticker:8s} {timeframe} barre={len(df):5d} BUY={int(z['buy'].sum()):4d} SELL={int(z['sell'].sum()):4d}"
+          + ("" if total == 0 else f"  {diffs}"))
+    return total
+
+
+def compare_strategy(ticker: str, timeframe: str, overrides: dict[str, str], params: engine.Params, start: str | None, workdir: Path) -> int:
+    df, csv = candles_csv(ticker, timeframe, workdir)
+    pine = run_pine(STRATEGY, csv, timeframe, overrides)
+    plots = pine["plots"]
     res = engine.backtest(df, params, start=pd.Timestamp(start) if start else None)
     sig = res.signals
 
     diffs = {
-        "segnali long": int((np.nan_to_num(as_array(pine["long_sig"])) != sig["long_sig"].to_numpy().astype(float)).sum()),
-        "segnali short": int((np.nan_to_num(as_array(pine["short_sig"])) != sig["short_sig"].to_numpy().astype(float)).sum()),
-        "livelli sell-side": int((as_array(pine["n_ssl"]) != sig["n_ssl"].to_numpy()).sum()),
-        "livelli buy-side": int((as_array(pine["n_bsl"]) != sig["n_bsl"].to_numpy()).sum()),
+        "segnali long": count_diff(plots["Segnale long (0/1)"], sig["long_sig"].to_numpy()),
+        "segnali short": count_diff(plots["Segnale short (0/1)"], sig["short_sig"].to_numpy()),
+        "livelli sell-side": count_diff(plots["Livelli sell-side attivi"], sig["n_ssl"].to_numpy()),
+        "livelli buy-side": count_diff(plots["Livelli buy-side attivi"], sig["n_bsl"].to_numpy()),
+        "EMA": price_diff(plots["EMA di trend"], sig["trend"].to_numpy()),
     }
-    trend_py = sig["trend"].to_numpy()
-    trend_pine = as_array(pine["trend"])
-    valid = ~np.isnan(trend_py)
-    diffs["EMA"] = int((np.isnan(trend_pine) != np.isnan(trend_py)).sum() + (np.abs(trend_pine[valid] / trend_py[valid] - 1) > 1e-6).sum())
 
     py_trades, pine_trades = res.trades, pine["trades"]
     bad = abs(len(py_trades) - len(pine_trades))
@@ -134,13 +193,18 @@ def main() -> int:
         return 2
     total = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for name, (overrides, changes) in CONFIGS.items():
-            print(f"## {name}")
+        for name, (overrides, changes) in ZONE_CONFIGS.items():
+            print(f"## indicatore: {name}")
+            for timeframe in ("1D", "1W"):
+                for ticker in tickers:
+                    total += compare_indicator(ticker, timeframe, overrides, zones.ZoneParams(**changes), Path(tmp))
+        for name, (overrides, changes) in STRATEGY_CONFIGS.items():
+            print(f"## strategia: {name}")
             for timeframe in ("1D", "1W"):
                 start = changes.get("start")
                 params = replace(engine.default_params(timeframe), **{k: v for k, v in changes.items() if k != "start"})
                 for ticker in tickers:
-                    total += compare(ticker, timeframe, overrides, params, start, Path(tmp))
+                    total += compare_strategy(ticker, timeframe, overrides, params, start, Path(tmp))
     print("\nNessuna differenza." if total == 0 else f"\nDIFFERENZE TOTALI: {total}")
     return 0 if total == 0 else 1
 

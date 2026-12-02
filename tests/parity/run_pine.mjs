@@ -1,14 +1,14 @@
-// Esegue pine/liquidity_dip_strategy.pine su un CSV di candele con PineTS
-// (runtime Pine Script open source, indipendente da TradingView) e salva
-// segnali e operazioni in JSON.
+// Esegue uno script Pine della cartella pine/ su un CSV di candele con PineTS
+// (runtime Pine Script open source, indipendente da TradingView) e salva in
+// JSON tutte le serie disegnate con plot() e, per le strategie, le operazioni.
 //
-// uso: node run_pine.mjs <candele.csv> <timeframe D|W> <output.json> [overrides.json]
+// uso: node run_pine.mjs <script.pine> <candele.csv> <timeframe D|W> <output.json> [overrides.json]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PineTS } from 'pinets';
 
-const [csvPath, timeframe, outPath, overridesJson] = process.argv.slice(2);
+const [script, csvPath, timeframe, outPath, overridesJson] = process.argv.slice(2);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const barMs = (timeframe === 'W' ? 7 : 1) * 86400000;
 
@@ -24,7 +24,7 @@ const candles = fs
     });
 
 // Gli override sostituiscono i valori di default degli input nel sorgente.
-let source = fs.readFileSync(path.join(here, '../../pine/liquidity_dip_strategy.pine'), 'utf8');
+let source = fs.readFileSync(path.join(here, '../../pine', script), 'utf8');
 for (const [from, to] of Object.entries(JSON.parse(overridesJson || '{}'))) {
     if (!source.includes(from)) throw new Error(`override non trovato nello script: ${from}`);
     source = source.replace(from, to);
@@ -34,11 +34,11 @@ const pine = new PineTS(candles, 'PARITY', timeframe);
 pine.setFillsOnTickGrid(false); // il motore Python usa i prezzi grezzi
 const ctx = await pine.run(source);
 
-const series = (title) => {
-    if (!ctx.plots[title]) throw new Error(`plot mancante: ${title}`);
-    return ctx.plots[title].data.map((d) => d.value);
-};
-const trades = ctx.strategy.closedtrades.map((t) => ({
+const plots = {};
+for (const [title, plot] of Object.entries(ctx.plots)) plots[title] = plot.data.map((d) => d.value);
+
+const strategy = ctx.strategy;
+const trades = (strategy?.closedtrades ?? []).map((t) => ({
     side: Math.sign(t.size),
     entry_i: t.entry_bar_index,
     entry: t.entry_price,
@@ -51,12 +51,8 @@ fs.writeFileSync(
     outPath,
     JSON.stringify({
         bars: candles.length,
+        plots,
         trades,
-        net_profit_pct: (ctx.strategy.netprofit / ctx.strategy.initial_capital) * 100,
-        long_sig: series('Segnale long (0/1)'),
-        short_sig: series('Segnale short (0/1)'),
-        trend: series('EMA di trend'),
-        n_ssl: series('Livelli sell-side attivi'),
-        n_bsl: series('Livelli buy-side attivi'),
+        net_profit_pct: strategy ? (strategy.netprofit / strategy.initial_capital) * 100 : null,
     })
 );
