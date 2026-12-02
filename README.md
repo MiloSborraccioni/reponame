@@ -99,7 +99,7 @@ In **Create alert** scegli l'indicatore e una di queste condizioni, con attivazi
 4. **Non serve correre sulla prima barra.** Nello studio le barre successive di un episodio hanno reso più della prima barra di grado A: +2,84% contro +2,54% nel 2000-2019, +1,89% contro +1,01% nel 2020-2026.
 5. **Scegli prima l'uscita.** L'indicatore non dà un segnale di vendita. Lo studio ha misurato queste uscite sui segnali di grado A (tutti i titoli, 2000-2026, senza commissioni né slippage):
 
-| Uscita | Rendimento medio | In guadagno | Una barra qualsiasi in trend |
+| Uscita | Rendimento medio | In guadagno | Stessa uscita da una barra qualsiasi in trend |
 |---|---:|---:|---:|
 | Stop a 3 ATR, uscita dopo 20 sedute | +2,37% | 63% | +0,60% |
 | Stop a 3 ATR, uscita dopo 60 sedute | +3,59% | 53% | +1,39% |
