@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import data
 import engine
 import per_ticker_tuning
 import zones
@@ -254,8 +255,12 @@ def build(end: pd.Timestamp) -> str:
     w = out.append
 
     w("# Liquidity Buy Zones: quanto valgono i segnali\n")
-    w(f"Generato da `backtest/make_indicator_report.py`. Dati Yahoo Finance fino al {end.date()}, prezzi rettificati per gli split "
-      "ma non per i dividendi (come il grafico TradingView con ADJ disattivato).\n")
+    if data.ADJUSTED:
+        w(f"Generato da `backtest/make_indicator_report.py --adjusted`. Dati Yahoo Finance fino al {end.date()}, prezzi rettificati per gli split "
+          "e per i dividendi (come il grafico TradingView con ADJ attiva). I rendimenti comprendono quindi i dividendi, sia dopo i segnali sia nel confronto.\n")
+    else:
+        w(f"Generato da `backtest/make_indicator_report.py`. Dati Yahoo Finance fino al {end.date()}, prezzi rettificati per gli split "
+          "ma non per i dividendi (come il grafico TradingView con ADJ disattivato).\n")
     w("L'indicatore non apre operazioni. Qui si misura cosa fa il prezzo dopo un segnale, comprando all'apertura della barra successiva, "
       "rispetto a una barra qualsiasi **dello stesso titolo**. La colonna Differenza è la media di questi scarti, quindi un titolo che sale molto "
       "non gonfia il risultato. `t` è la significatività della differenza (errori raggruppati per mese): sopra 2 è difficile che sia un caso.\n")
@@ -426,8 +431,10 @@ def build(end: pd.Timestamp) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--end", default=STUDY_END, help="ultima data inclusa nello studio (AAAA-MM-GG)")
+    ap.add_argument("--adjusted", action="store_true", help="usa prezzi rettificati anche per i dividendi (grafico TradingView con ADJ attiva)")
     args = ap.parse_args()
-    path = HERE / "REPORT_INDICATORE.md"
+    data.ADJUSTED = args.adjusted
+    path = HERE / ("REPORT_INDICATORE_ADJ.md" if args.adjusted else "REPORT_INDICATORE.md")
     path.write_text(build(pd.Timestamp(args.end)) + "\n")
     print(f"Scritto {path}")
 

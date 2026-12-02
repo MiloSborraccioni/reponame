@@ -1,7 +1,8 @@
 """Download e cache dei dati storici (Yahoo Finance).
 
-I prezzi sono rettificati per gli split ma NON per i dividendi, come il grafico
-di TradingView con l'opzione "ADJ" disattivata (impostazione predefinita).
+Di default i prezzi sono rettificati per gli split ma NON per i dividendi, come
+il grafico di TradingView con l'opzione "ADJ" disattivata. Con ADJUSTED = True
+sono rettificati anche per i dividendi, come il grafico con "ADJ" attiva.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import pandas as pd
 
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 COLUMNS = ["open", "high", "low", "close", "volume"]
+ADJUSTED = False
 
 
 def _download(ticker: str) -> pd.DataFrame:
@@ -21,7 +23,7 @@ def _download(ticker: str) -> pd.DataFrame:
         ticker,
         period="max",
         interval="1d",
-        auto_adjust=False,
+        auto_adjust=ADJUSTED,
         progress=False,
         threads=False,
     )
@@ -46,7 +48,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
 
 def load_daily(ticker: str, refresh: bool = False) -> pd.DataFrame:
     CACHE_DIR.mkdir(exist_ok=True)
-    path = CACHE_DIR / f"{ticker.replace('/', '_')}.csv"
+    path = CACHE_DIR / f"{ticker.replace('/', '_')}{'_adj' if ADJUSTED else ''}.csv"
     if path.exists() and not refresh:
         df = pd.read_csv(path, index_col="date", parse_dates=True)
     else:
