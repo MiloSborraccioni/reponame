@@ -1,0 +1,9 @@
+{
+  "name": "liquidity-dip-parity",
+  "private": true,
+  "type": "module",
+  "description": "Esegue lo script Pine con PineTS per confrontarlo con il motore Python",
+  "dependencies": {
+    "pinets": "0.13.1"
+  }
+}
