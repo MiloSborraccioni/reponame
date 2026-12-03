@@ -34,6 +34,7 @@ Aggiungere una riga a `registro_operazioni.csv` (separatore `;`, decimali con il
 python3 genera_report.py                 # esercizio corrente, costo medio ponderato
 python3 genera_report.py --anno 2026     # esercizio specifico
 python3 genera_report.py --metodo fifo   # metodo di scarico: medio | fifo | lifo
+python3 genera_report.py --titolo ICOP   # report di un solo titolo (nome o ISIN) -> report/report_2026_ICOP.md
 ```
 
 Il costo fiscale di ogni vendita include le commissioni di acquisto; l'incasso è al netto delle commissioni di vendita. Le vendite scaricano anche i carichi degli anni precedenti presenti nel registro, quindi conviene tenere tutto lo storico in un unico file.

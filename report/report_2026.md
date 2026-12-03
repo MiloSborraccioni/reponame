@@ -67,6 +67,7 @@ Note sugli eseguiti:
 - Il costo fiscale include le commissioni di acquisto; l'incasso è al netto delle commissioni di vendita.
 - Dove le commissioni di acquisto non sono state indicate separatamente, sono considerate incluse nel controvalore registrato (vedi note sugli eseguiti).
 - Per titoli esteri verificare eventuali imposte sulle transazioni finanziarie locali (es. TTF francese 0,3% sugli acquisti di azioni francesi con capitalizzazione > 1 mld €) applicate dall'intermediario.
+- Per azioni italiane l'imposta sulle transazioni finanziarie (0,1% su mercati regolamentati) si applica solo a società con capitalizzazione superiore a 500 mln €; se addebitata dall'intermediario va aggiunta al costo fiscale.
 - L'intestatario è una società di capitali: il risultato concorre al reddito d'impresa secondo la classificazione in bilancio dei titoli (attivo circolante / immobilizzazioni finanziarie), non alla tassazione sostitutiva del 26% prevista per le persone fisiche.
 - Date di regolamento (valuta) non riportate: per Euronext il ciclo è T+2; verificare sulle contabili bancarie.
 

@@ -278,12 +278,22 @@ def genera_markdown(anno: int, metodo: str, ops: list[Operazione], realizzi: lis
     minus = sum((r.risultato for r in realizzi if r.risultato < 0), Decimal(0))
     conti = sorted({o.conto_titoli for o in ops if o.conto_titoli})
 
+    titoli = sorted({(o.titolo, o.isin) for o in ops})
+    solo_titolo = titoli[0] if len(titoli) == 1 else None
+
     L: list[str] = []
-    L.append(f"# Registro compravendita titoli — esercizio {anno}")
+    if solo_titolo:
+        L.append(f"# Compravendita {solo_titolo[0]} ({solo_titolo[1]}) — esercizio {anno}")
+    else:
+        L.append(f"# Registro compravendita titoli — esercizio {anno}")
     L.append("")
     L.append(f"- **Intestatario:** {intestatario}")
     if conti:
         L.append(f"- **Conto titoli:** {', '.join(conti)}")
+    if solo_titolo:
+        mercati = sorted({o.mercato for o in ops if o.mercato})
+        L.append(f"- **Titolo:** {solo_titolo[0]} · ISIN {solo_titolo[1]}"
+                 + (f" · {', '.join(mercati)}" if mercati else ""))
     L.append(f"- **Metodo di determinazione del costo:** {METODI[metodo]}")
     L.append(f"- **Generato il:** {data_it(date.today())} da `registro_operazioni.csv`")
     L.append("")
@@ -377,8 +387,12 @@ def genera_markdown(anno: int, metodo: str, ops: list[Operazione], realizzi: lis
     L.append("## Note per il commercialista")
     L.append("")
     L.append("- Il costo fiscale include le commissioni di acquisto; l'incasso è al netto delle commissioni di vendita.")
-    L.append("- Dove le commissioni di acquisto non sono state indicate separatamente, sono considerate incluse nel controvalore registrato (vedi note sugli eseguiti).")
-    L.append("- Per titoli esteri verificare eventuali imposte sulle transazioni finanziarie locali (es. TTF francese 0,3% sugli acquisti di azioni francesi con capitalizzazione > 1 mld €) applicate dall'intermediario.")
+    if any(o.tipo == "Acquisto" and o.commissioni == 0 for o in ops):
+        L.append("- Dove le commissioni di acquisto non sono state indicate separatamente, sono considerate incluse nel controvalore registrato (vedi note sugli eseguiti).")
+    if any(not o.isin.startswith("IT") for o in ops):
+        L.append("- Per titoli esteri verificare eventuali imposte sulle transazioni finanziarie locali (es. TTF francese 0,3% sugli acquisti di azioni francesi con capitalizzazione > 1 mld €) applicate dall'intermediario.")
+    if any(o.isin.startswith("IT") for o in ops):
+        L.append("- Per azioni italiane l'imposta sulle transazioni finanziarie (0,1% su mercati regolamentati) si applica solo a società con capitalizzazione superiore a 500 mln €; se addebitata dall'intermediario va aggiunta al costo fiscale.")
     L.append("- L'intestatario è una società di capitali: il risultato concorre al reddito d'impresa secondo la classificazione in bilancio dei titoli (attivo circolante / immobilizzazioni finanziarie), non alla tassazione sostitutiva del 26% prevista per le persone fisiche.")
     L.append("- Date di regolamento (valuta) non riportate: per Euronext il ciclo è T+2; verificare sulle contabili bancarie.")
     L.append("")
@@ -427,6 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--intestatario", default="AURORAE CAPITAL S.R.L.", help="intestatario del dossier titoli")
     ap.add_argument("--registro", type=Path, default=REGISTRO, help="percorso del CSV delle operazioni")
     ap.add_argument("--out", type=Path, default=REPORT_DIR, help="cartella di output")
+    ap.add_argument("--titolo", help="limita il report a un solo titolo (nome o ISIN), es. --titolo ICOP")
     args = ap.parse_args(argv)
 
     tutte = leggi_registro(args.registro)
@@ -435,24 +450,36 @@ def main(argv: list[str] | None = None) -> int:
     realizzi, aperte, avvisi = elabora(tutte, args.metodo)
     ops_anno = [o for o in tutte if o.data.year == args.anno]
     realizzi_anno = [r for r in realizzi if r.vendita.data.year == args.anno]
+    suffisso = ""
+    if args.titolo:
+        chiave = args.titolo.strip().upper()
+        corrisponde = lambda titolo, isin: chiave in (titolo.upper(), isin.upper())  # noqa: E731
+        ops_anno = [o for o in ops_anno if corrisponde(o.titolo, o.isin)]
+        realizzi_anno = [r for r in realizzi_anno if corrisponde(r.vendita.titolo, r.vendita.isin)]
+        aperte = [p for p in aperte if corrisponde(p.titolo, p.isin)]
+        avvisi = [a for a in avvisi if chiave in a.upper()]
+        suffisso = "_" + "".join(c if c.isalnum() else "_" for c in args.titolo.strip())
     if not ops_anno:
-        print(f"Nessuna operazione registrata per l'esercizio {args.anno}.", file=sys.stderr)
+        dove = f" per {args.titolo}" if args.titolo else ""
+        print(f"Nessuna operazione registrata{dove} nell'esercizio {args.anno}.", file=sys.stderr)
         return 1
 
     args.out.mkdir(parents=True, exist_ok=True)
-    md = args.out / f"report_{args.anno}.md"
+    md = args.out / f"report_{args.anno}{suffisso}.md"
     md.write_text(genera_markdown(args.anno, args.metodo, ops_anno, realizzi_anno, aperte, avvisi,
                                   args.intestatario), encoding="utf-8")
-    scrivi_csv_plusvalenze(args.out / f"plusvalenze_{args.anno}.csv", realizzi_anno)
-    pos_csv = args.out / "posizioni_aperte.csv"
-    if aperte:
-        scrivi_csv_posizioni(pos_csv, aperte)
-    elif pos_csv.exists():
-        pos_csv.unlink()
+    scrivi_csv_plusvalenze(args.out / f"plusvalenze_{args.anno}{suffisso}.csv", realizzi_anno)
+    if not args.titolo:
+        pos_csv = args.out / "posizioni_aperte.csv"
+        if aperte:
+            scrivi_csv_posizioni(pos_csv, aperte)
+        elif pos_csv.exists():
+            pos_csv.unlink()
 
     netto = sum((r.risultato for r in realizzi_anno), Decimal(0))
     print(f"Report scritto in {md}")
-    print(f"Esercizio {args.anno}: {len(ops_anno)} eseguiti, risultato netto realizzato {eur(netto)}")
+    print(f"Esercizio {args.anno}{(' – ' + args.titolo) if args.titolo else ''}: "
+          f"{len(ops_anno)} eseguiti, risultato netto realizzato {eur(netto)}")
     for a in avvisi:
         print(f"AVVISO: {a}", file=sys.stderr)
     return 0
