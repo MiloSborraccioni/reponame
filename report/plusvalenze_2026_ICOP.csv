@@ -1,0 +1,2 @@
+data_vendita;titolo;isin;quantita;prezzo_vendita;controvalore_lordo;commissioni_vendita;incasso_netto;costo_fiscale;plus_minusvalenza;rendimento_pct;giorni_detenzione;n_ordine
+2026-12-01;ICOP;IT0001214433;401;28.5000;11428.50;21.14;11407.36;10049.26;1358.10;13.51;12;56152098
