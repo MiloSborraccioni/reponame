@@ -31,6 +31,7 @@ import { flag } from './panels'
 import type ecb from './ecb.json'
 import type releases from './news.json'
 import './analyst.css'
+import { analystModel } from './analystModel'
 
 function Topic({
   icon: Icon,
@@ -321,8 +322,9 @@ function Review({ data, close, send }: { data: RequestData; close: () => void; s
   return (
     <Modal title="Anteprima per OpenAI" onClose={close}>
       <div className="brief-review">
+        <b>{analystModel.name} · Ragionamento alto</b>
         <p>
-          Il server inoltrerà questi dati a OpenAI. Controlla anche domanda e settori: rimuovi ogni
+          Richiesta a pagamento sul tuo account API OpenAI. Controlla anche domanda e settori: rimuovi ogni
           informazione privata prima di inviare.
         </p>
         <b>Domanda</b>
@@ -350,7 +352,7 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
   const [question, setQuestion] = useState('')
   const [symbols, setSymbols] = useState(true)
   const [review, setReview] = useState<RequestData>()
-  const [result, setResult] = useState<{ data: RequestData; answer: string }>()
+  const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
@@ -361,7 +363,7 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
     if (request.current || data.context !== context || data.question !== question.trim()) return
     const controller = new AbortController()
     request.current = controller
-    const timer = setTimeout(() => controller.abort(), 35000)
+    const timer = setTimeout(() => controller.abort(), analystModel.timeoutMs + 10_000)
     setReview(undefined)
     setError('')
     setResult(undefined)
@@ -376,8 +378,13 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
       })
       const reply = await response.json()
       if (typeof reply?.error === 'string' && reply.error) setError(reply.error)
-      else if (response.ok && typeof reply?.answer === 'string' && reply.answer.trim())
-        setResult({ data, answer: reply.answer })
+      else if (
+        response.ok &&
+        typeof reply?.answer === 'string' &&
+        reply.answer.trim() &&
+        typeof reply.model === 'string'
+      )
+        setResult({ data, answer: reply.answer, model: reply.model })
       else setError('Risposta non valida. Riprova più tardi.')
     } catch {
       setError(controller.signal.aborted ? 'Tempo di attesa scaduto.' : 'Servizio non raggiungibile.')
@@ -390,11 +397,12 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
   return (
     <section className="panel pad">
       <h2>
-        <Sparkles /> Chiedi a OpenAI <span className="tag">Facoltativo</span>
+        <Sparkles /> {analystModel.name} <span className="tag">OpenAI</span>
       </h2>
       <small>
-        Solo dopo conferma invierai la domanda, percentuali aggregate, indicatori e titoli dei comunicati. Il
-        contesto esclude note, quantità e importi. Non inserirli nella domanda.
+        Ragionamento alto · API a pagamento. Solo dopo conferma invierai la domanda, percentuali aggregate,
+        indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli nella
+        domanda.
       </small>
       <label>
         <span className="statusrow">
@@ -442,7 +450,8 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
       )}
       {result && (
         <div className="brief-answer" role="status">
-          <b>OpenAI · {result.data.question}</b>
+          <b>{result.data.question}</b>
+          <small>Modello restituito da OpenAI: {result.model}</small>
           <small className="amber">
             L’IA può sbagliare o inventare riferimenti. Controlla i dati e le fonti.
           </small>
@@ -494,7 +503,10 @@ export function Analyst({
             <h2>
               <ShieldCheck /> Modalità locale
             </h2>
-            <small>OpenAI non è attivo. Esplora le domande del briefing senza inviare dati.</small>
+            <small>
+              {analystModel.name} non è attivo. Esplora il briefing locale senza inviare dati. Per le domande
+              online serve una chiave API OpenAI abilitata.
+            </small>
           </section>
         )}
       </div>

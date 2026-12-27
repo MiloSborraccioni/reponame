@@ -98,21 +98,32 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   process.env.OPENAI_API_KEY = 'fixture'
   process.env.EODHD_API_TOKEN = 'fixture'
   assert.equal((await ask(req({ question: 'x'.repeat(1001), context: 'demo' }))).status, 400)
+  let modelAccess = true
   const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.includes('openai.com')) {
       const body = JSON.parse(String(init.body))
       assert.equal(body.store, false)
+      assert.equal(body.model, 'gpt-6.3-astra')
+      assert.equal(body.reasoning.effort, 'high')
       assert.deepEqual(JSON.parse(body.input), { question: 'test', context: 'demo' })
+      if (!modelAccess) return new Response(null, { status: 403 })
       return Response.json({
         status: 'completed',
+        model: 'gpt-6.3-astra-2026-12-11',
         output: [{ type: 'message', content: [{ type: 'output_text', text: 'Analisi' }] }],
       })
     }
     return Response.json({ code: 'TEST.MI', close: 105, previousClose: 100, timestamp: now / 1000 })
   })
   assert.deepEqual(await (await POST(req({ action: 'quotes', codes: ['TEST.MI'] }))).json(), [price])
-  assert.deepEqual(await (await ask(req({ question: 'test', context: 'demo' }))).json(), {
+  const question = { question: 'test', context: 'demo', model: 'override' }
+  assert.deepEqual(await (await ask(req(question))).json(), {
     answer: 'Analisi',
+    model: 'gpt-6.3-astra-2026-12-11',
   })
-  assert.equal(mock.mock.callCount(), 2)
+  modelAccess = false
+  const denied = await ask(req(question))
+  assert.equal(denied.status, 502)
+  assert.match((await denied.json()).error, /GPT-6.3 Astra/)
+  assert.equal(mock.mock.callCount(), 3)
 })
