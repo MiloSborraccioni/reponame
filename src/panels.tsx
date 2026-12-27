@@ -36,6 +36,8 @@ import { blank, saveFile } from './forms'
 import { pathFor } from './sample'
 import type ecb from './ecb.json'
 import type releases from './news.json'
+import { MacroIntel } from './macroIntel'
+import { Events } from './markets'
 import { device, nativeAction } from './ios'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
@@ -393,12 +395,14 @@ export function Macro({
   status,
   stats,
   news,
+  economic,
 }: {
   series: typeof ecb
   refresh: () => void
   status: string
   stats: Analysis
   news: typeof releases
+  economic: boolean
 }) {
   const [source, setSource] = useState('Tutte')
   return (
@@ -412,6 +416,8 @@ export function Macro({
           </button>
         )}
       </div>
+      <MacroIntel {...{ series, news, stats }} />
+      {economic && <Events />}
       <div className="macrogrid">
         {series.map(({ name, key, unit, points }, i) => {
           const last = points.at(-1)!,

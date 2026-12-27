@@ -49,7 +49,9 @@ test('il bilancio non mescola date o valute e mantiene i dati assenti', () => {
           quarterly: { [date]: { date, currency_symbol: 'EUR', totalRevenue: '1800', netIncome: 0 } },
         },
         Balance_Sheet: { quarterly: { [date]: { date, currency_symbol: 'USD', totalAssets: '500' } } },
-        Cash_Flow: { quarterly: { '2025-03-31': { date: '2025-03-31', currency_symbol: 'EUR', freeCashFlow: 500 } } },
+        Cash_Flow: {
+          quarterly: { '2025-03-31': { date: '2025-03-31', currency_symbol: 'EUR', freeCashFlow: 500 } },
+        },
       },
     },
     'TEST.MI',
