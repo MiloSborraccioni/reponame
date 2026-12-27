@@ -2,7 +2,9 @@ import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {Download,FileUp,X} from 'lucide-react'
 import {type Book,type Stock,type Position,type Thesis,type Trade,readCSV,csv,makeBook,updated,execute,stockKey,today,fmt,eur,pct,dateLabel} from './book'
 import {Logo} from './visuals'
-import {exchange,sample} from './sample'
+import {sample} from './sample'
+import type {exchange} from './sample'
+import {device,nativeAction} from './ios'
 
 export function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null)
@@ -12,6 +14,7 @@ export function Modal({title,onClose,children}:{title:string;onClose:()=>void;ch
   </dialog>
 }
 export function saveFile(name:string,text:string){
+  if(device)return nativeAction('export',{name,text})
   const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
   const link=document.createElement('a')
   link.href=url;link.download=name;link.click()
@@ -57,7 +60,7 @@ export function DataForm({book,commit,fx}:{fx:typeof exchange}&Props){
   return <form onSubmit={submit}>
     <div className="tabs">{['Importa','Quotazioni','Esporta'].map(k=><button type="button" key={k} className={tab===k?'selected':''} onClick={()=>{setTab(k);setError('');setConfirm(false)}}>{k}</button>)}</div>
     {tab==='Esporta'?<>
-      <p>I dati restano in questo browser. Esporta prima di cancellare i dati del sito o cambiare dispositivo. Conserva i file in un luogo protetto.</p>
+      <p>I dati restano sul dispositivo. Esporta prima di cancellare i dati o cambiare dispositivo. Conserva i file in un luogo protetto.</p>
       <button type="button" className="secondary" onClick={()=>saveFile('posizioni.csv',csv(book.stocks))}><Download/> Posizioni CSV</button>
       <button type="button" className="secondary" onClick={()=>saveFile('registro-meridian.json',JSON.stringify(book,null,2))}><Download/> Archivio JSON per consultazione</button>
       {!book.demo&&<><label className="check"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/> Elimina il portafoglio salvato nel browser, incluse tesi e diario</label><button className="secondary red" type="button" disabled={!confirm} onClick={()=>commit(sample())}>Ripristina demo</button></>}

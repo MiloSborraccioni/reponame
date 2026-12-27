@@ -9,6 +9,7 @@ import {type Book,type Position,analyze,makeBook,readCSV,dateLabel,fmt,signed,to
 import ecb from './ecb.json'
 import releases from './news.json'
 import {Research} from './research'
+import {device,deviceRefresh} from './ios'
 import {sample,exchange} from './sample'
 import {Allocation,PortfolioChart} from './visuals'
 import {Modal,TradeForm,Dossier,DataForm} from './forms'
@@ -22,6 +23,7 @@ const storageKey=localSource?'meridian.private.v1':'meridian.v1'
 let failed=false
 function initial():Book {
   try{
+    if(window.meridianArchive)return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(window.meridianArchive),c=>c.charCodeAt(0))))
     const raw=localStorage.getItem(storageKey)
     if(raw)return JSON.parse(raw)
   }catch{failed=true}
@@ -55,7 +57,8 @@ function App(){
   function trade(){setSymbol('');show('Operazione')}
   function search(){setTerm('');show('Cerca')}
   function commit(next:Book){
-    try{localStorage.setItem(storageKey,JSON.stringify(next));setProblem(false)}catch{setProblem(true)}
+    if(device)device.postMessage({action:'save',text:JSON.stringify(next)}).then(()=>setProblem(false)).catch(()=>setProblem(true))
+    else try{localStorage.setItem(storageKey,JSON.stringify(next));setProblem(false)}catch{setProblem(true)}
     setBook(next);show(null)
     if(dialog==='Dati')go(0)
     if(dialog==='Operazione')go(5)
@@ -63,13 +66,11 @@ function App(){
   async function refresh(){
     setStatus('Aggiornamento…')
     try{
-      const res=await fetch('/api/macro',{signal:AbortSignal.timeout(25000)})
-      if(!res.ok)throw Error()
-      const data=await res.json()
+      const data=device?await deviceRefresh():await fetch('/api/macro',{signal:AbortSignal.timeout(25000)}).then(res=>res.json())
       const valid=Array.isArray(data.series)&&ecb.every((s,i)=>s.key===data.series[i]?.key&&data.series[i].points?.length>1)
       if(valid)setSeries(data.series)
       if(data.news?.length)setNews(data.news)
-      setStatus(valid&&data.news?.length?'Ultimi dati disponibili · cache 15 min':'Aggiornamento parziale · verifica le date')
+      setStatus(valid&&data.news?.length?(device?'Ultimi dati disponibili':'Ultimi dati disponibili · cache 15 min'):'Aggiornamento parziale · verifica le date')
     }catch{setStatus('Fonti non raggiungibili · mantenuti i dati già disponibili')}
   }
   useEffect(()=>{
@@ -129,7 +130,7 @@ function App(){
         <p><b>Portafoglio.</b> {book.demo?'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.':'Quotazioni locali, non in tempo reale. Controlla data, valuta, codici e prezzi con il dossier della banca.'} Il valore comprende i soli titoli aperti, non la liquidità. Le variazioni di seduta sono distinte dal risultato rispetto al costo medio.</p>
         <p><b>Cambio.</b> 1 EUR = {fmt(book.fx,4)} USD · {dateLabel(book.fxDate)}. Carico e quotazione convertiti allo stesso cambio. Il risultato non include la variazione del dollaro dalla data di acquisto.</p>
         <p><b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web il pulsante Aggiorna interroga il server senza inviare il portafoglio. Il pacchetto offline include un archivio statico.</p>
-        <p><b>Archivio.</b> I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali. Le registrazioni non vengono inviate a intermediari.</p>
+        <p><b>Archivio.</b> {device?'I dati restano nel contenitore dell’app, protetti dal blocco del dispositivo. Aggiorna contatta soltanto le fonti pubbliche BCE e Fed.':'I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali.'} Le registrazioni non vengono inviate a intermediari.</p>
         <button className="secondary" onClick={()=>show('Dati')}>Gestisci dati e cambio <ChevronRight/></button>
       </div>}
     </Modal>}

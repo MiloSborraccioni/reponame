@@ -6,6 +6,7 @@ import {blank,saveFile} from './forms'
 import {pathFor} from './sample'
 import type ecb from './ecb.json'
 import type releases from './news.json'
+import {device,nativeAction} from './ios'
 
 type View={book:Book;stats:Analysis;open:(s:Position)=>void}
 const earnings=(s:Position)=>s.currency==='EUR'?'€':'$'
@@ -37,7 +38,7 @@ export function Positions({book,stats,open,more}:{more?:()=>void}&View){
     return <th><button onClick={()=>{setDir(sort===key?-dir:key==='name'?1:-1);setSort(key)}}>{label}<Icon size={12} opacity={sort===key?1:.55}/></button></th>
   }
   return <section className={'panel positions '+(more?'compact':'')}>
-    <div className="panel-title"><h2>Posizioni <span className="count">{stats.rows.length}</span></h2>{more?<button className="text-button" onClick={more}>Vedi tutte <ArrowRight/></button>:<button className="text-button" onClick={()=>window.print()}>Stampa report <FileText/></button>}</div>
+    <div className="panel-title"><h2>Posizioni <span className="count">{stats.rows.length}</span></h2>{more?<button className="text-button" onClick={more}>Vedi tutte <ArrowRight/></button>:<button className="text-button" onClick={()=>device?nativeAction('print'):window.print()}>Stampa report <FileText/></button>}</div>
     {!more&&<div className="filters"><label className="quick"><Search size={15}/><input aria-label="Filtra posizioni" placeholder="Filtra per titolo o ticker" value={term} onChange={e=>setTerm(e.target.value)}/></label><select aria-label="Settore" value={sector} onChange={e=>setSector(e.target.value)}>{['Tutti',...new Set(stats.rows.map(s=>s.sector))].map(s=><option key={s} value={s}>{s==='Tutti'?'Tutti i settori':s}</option>)}</select></div>}
     <div className="table-wrap"><table><thead><tr>
       {head('Titolo','name')}{!more&&head('Quantità','quantity')}{!more&&head('Carico','cost')}{head('Prezzo','price')}{head('Var. 1G','change')}{head('Valore','value')}{head('Peso','weight')}{head('P/L','pl')}{!more&&head('P/L %','ret')}
@@ -107,7 +108,7 @@ export function Risk({stats,open}:View){
 export function Macro({series,refresh,status,stats,news}:{series:typeof ecb;refresh:()=>void;status:string;stats:Analysis;news:typeof releases}){
   const [source,setSource]=useState('Tutte')
   return <>
-    <div className="statusrow"><p>Fonti: BCE e Fed · {status} · I cambi del portafoglio si applicano solo da Dati.</p>{location.protocol!=='file:'&&<button className="secondary" onClick={refresh} disabled={status==='Aggiornamento…'}><RefreshCw/>Aggiorna</button>}</div>
+    <div className="statusrow"><p>Fonti: BCE e Fed · {status} · I cambi del portafoglio si applicano solo da Dati.</p>{(device||location.protocol!=='file:')&&<button className="secondary" onClick={refresh} disabled={status==='Aggiornamento…'}><RefreshCw/>Aggiorna</button>}</div>
     <div className="macrogrid">{series.map(({name,key,unit,points},i)=>{
       const last=points.at(-1)!,prev=points.at(-2)!,delta=(last.value-prev.value)*(unit==='%'?100:1)
       const text=[
