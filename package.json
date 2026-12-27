@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "start": "node server.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "start": "tsx server.mjs",
     "snapshot": "node tools/ecb-snapshot.mjs"
   },
   "engines": {
@@ -19,7 +19,8 @@
     "lucide-react": "^1.96.0",
     "papaparse": "^5.7.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
