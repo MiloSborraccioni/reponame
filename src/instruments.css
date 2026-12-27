@@ -1,0 +1,60 @@
+.instrument,
+.instrument label,
+.instrument-actions > div,
+.issuer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.instrument .panel-title {
+  margin: 0;
+  gap: 8px;
+}
+.instrument label,
+.issuer {
+  gap: 6px;
+  margin: 0;
+}
+.instrument-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.instrument-actions > div {
+  flex: 1 1 160px;
+  align-self: start;
+}
+.instrument :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  text-overflow: ellipsis;
+}
+.instrument button {
+  min-height: 44px;
+  margin: 0;
+}
+.instrument :is(small, strong) {
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.instrument summary {
+  color: var(--mint);
+  font-size: 13px;
+  cursor: pointer;
+}
+.issuer {
+  padding: 14px;
+  border-left: 2px solid var(--mint);
+  background: #0f141c;
+}
+@media (max-width: 720px) {
+  .instrument-actions > * {
+    width: 100%;
+  }
+  .instrument .market-stats strong {
+    font-size: 16px;
+  }
+}

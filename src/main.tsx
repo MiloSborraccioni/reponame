@@ -145,7 +145,7 @@ function App() {
   const [series, setSeries] = useState(ecb),
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
-  const [access, setAccess] = useState({ market: false, ai: false })
+  const [access, setAccess] = useState({ market: false, ai: false, institutional: false })
   const feed = useQuotes(book, access.market)
   const stats = analyze(feed.marked ?? book)
   const chosen = stats.rows.find((s) => s.id === symbol)
@@ -219,8 +219,14 @@ function App() {
       if (document.hidden || !navigator.onLine) return
       void fetch('/api/market', { cache: 'no-store' })
         .then((r) => r.json())
-        .then((a) => setAccess({ market: a.market === true, ai: a.ai === true }))
-        .catch(() => setAccess({ market: false, ai: false }))
+        .then((a) =>
+          setAccess({
+            market: a.market === true,
+            ai: a.ai === true,
+            institutional: a.institutional === true,
+          }),
+        )
+        .catch(() => setAccess({ market: false, ai: false, institutional: false }))
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
         backgroundRefresh()
@@ -372,7 +378,15 @@ function App() {
         {page === 4 && <Macro {...{ series, refresh, status, stats, news }} economic={access.market} />}
         {page === 5 && <Journal book={book} trade={trade} />}
         {page === 6 && <Research {...props} rows={stats.rows} />}
-        {page === 7 && <Markets book={book} feed={feed} enabled={access.market} />}
+        {page === 7 && (
+          <Markets
+            book={book}
+            feed={feed}
+            enabled={access.market}
+            institutional={access.institutional}
+            commit={commit}
+          />
+        )}
         {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
@@ -486,10 +500,11 @@ function App() {
               {location.protocol !== 'file:' && (
                 <>
                   <p>
-                    <b>Servizi online.</b> EODHD: {access.market ? 'configurato' : 'non configurato'} ·
-                    OpenAI: {access.ai ? 'configurato' : 'non configurato'}. In Mercati puoi attivare il
-                    flusso differito dei ticker. L’analista esterno riceve solo quanto approvi prima
-                    dell’invio. I servizi possono avere costi.
+                    <b>Servizi online.</b> FactSet: {access.institutional ? 'configurato' : 'non configurato'}{' '}
+                    · EODHD: {access.market ? 'configurato' : 'non configurato'} · OpenAI:{' '}
+                    {access.ai ? 'configurato' : 'non configurato'}. In Mercati puoi attivare il flusso
+                    differito dei ticker. L’analista esterno riceve solo quanto approvi prima dell’invio. I
+                    servizi possono avere costi.
                   </p>
                   <p>
                     <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app

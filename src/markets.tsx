@@ -11,6 +11,7 @@ import {
   type Report,
 } from './market'
 import { FeedPanel, marketData, type Quotes } from './quotes'
+import { Instruments } from './instruments'
 import './markets.css'
 
 const demo: Candidate[] = [
@@ -165,8 +166,15 @@ function savedCodes(key: string): string[] {
   }
 }
 const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
-function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed: Quotes }) {
-  const [tab, setTab] = useState(0)
+type MarketProps = {
+  enabled: boolean
+  institutional: boolean
+  book: Book
+  feed: Quotes
+  commit: (book: Book) => void
+}
+function Explorer({ enabled, institutional, book, feed, commit }: MarketProps) {
+  const [tab, setTab] = useState(institutional || !book.demo ? 'Titoli' : 'Opportunità')
   const [venue, setVenue] = useState('MI')
   const [rows, setRows] = useState<Candidate[]>(enabled ? [] : demo)
   const [filter, search] = useState(''),
@@ -206,7 +214,7 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
     try {
       if (action === 'screen') setRows(await marketData<Candidate[]>({ action, venue }))
       else {
-        setTab(1)
+        setTab('Bilanci')
         setSymbol(code)
         show(undefined)
         show(
@@ -240,13 +248,13 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
     <>
       <div className="statusrow market-nav">
         <div className="tabs">
-          {['Opportunità', 'Bilanci', 'Quotazioni'].map((k, i) => (
+          {['Titoli', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
             <button
               key={k}
               disabled={busy}
-              className={i === tab ? 'selected' : ''}
+              className={k === tab ? 'selected' : ''}
               onClick={() => {
-                setTab(i)
+                setTab(k)
                 warn('')
               }}
             >
@@ -254,15 +262,22 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
             </button>
           ))}
         </div>
-        <small>{enabled ? 'EODHD · richieste a consumo' : 'Esempi simulati · nessun dato di mercato'}</small>
+        <small>
+          {tab === 'Titoli'
+            ? 'GLEIF · FactSet'
+            : enabled
+              ? 'EODHD · richieste a consumo'
+              : 'Esempi simulati · nessun dato di mercato'}
+        </small>
       </div>
-      {!enabled && (
+      {tab === 'Titoli' && <Instruments book={book} enabled={institutional} commit={commit} />}
+      {!enabled && tab !== 'Titoli' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
         </p>
       )}
-      {tab !== 2 && saved.length > 0 && (
+      {(tab === 'Opportunità' || tab === 'Bilanci') && saved.length > 0 && (
         <div className="watchlist">
           <Bookmark size={15} />{' '}
           {saved.map((c) => (
@@ -282,7 +297,7 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
           {error}
         </p>
       )}
-      {tab === 0 && (
+      {tab === 'Opportunità' && (
         <section className="panel pad">
           <div className="panel-title">
             <h2>Ricerca azionaria</h2>
@@ -416,7 +431,7 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
           </small>
         </section>
       )}
-      {tab === 1 && (
+      {tab === 'Bilanci' && (
         <>
           <div className="market-query">
             {enabled ? (
@@ -458,14 +473,14 @@ function Explorer({ enabled, book, feed }: { enabled: boolean; book: Book; feed:
           {report && <Statements data={report} />}
         </>
       )}
-      {tab === 2 && <FeedPanel {...{ book, feed, enabled }} />}
+      {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled }} />}
     </>
   )
 }
-export function Markets(props: { enabled: boolean; book: Book; feed: Quotes }) {
+export function Markets(props: MarketProps) {
   return (
     <div className="markets">
-      <Explorer key={String(props.enabled)} {...props} />
+      <Explorer key={`${props.enabled}:${props.institutional}`} {...props} />
     </div>
   )
 }

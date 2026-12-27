@@ -5,6 +5,7 @@ import { GET as macro } from './api/macro.js'
 import { GET as signals } from './api/signals.js'
 import { GET as status, POST as market } from './api/market.ts'
 import { POST as analyst } from './api/analyst.ts'
+import { POST as instruments } from './api/instruments.ts'
 
 // Both local servers exercise exactly the same Request handlers as the hosted app.
 const routes = new Map([
@@ -13,6 +14,7 @@ const routes = new Map([
   ['GET /api/market', status],
   ['POST /api/market', market],
   ['POST /api/analyst', analyst],
+  ['POST /api/instruments', instruments],
 ])
 export async function api(req, res, next) {
   const handler = routes.get(`${req.method} ${req.url}`)
