@@ -91,7 +91,8 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   })
   delete process.env.EODHD_API_TOKEN
   delete process.env.OPENAI_API_KEY
-  assert.deepEqual(await (await GET(req({}))).json(), { market: false, ai: false })
+  delete process.env.FACTSET_API_KEY
+  assert.deepEqual(await (await GET(req({}))).json(), { market: false, ai: false, institutional: false })
   assert.equal((await POST(req({}))).status, 503)
   assert.equal((await ask(req({}))).status, 503)
   assert.equal((await ask(req({}, 'cross-site'))).status, 403)

@@ -1,11 +1,16 @@
 import { authorize, error, json, payload } from '../server/access.ts'
 import { marketQuery } from '../server/eod.ts'
 import { getIdentity } from '../cursor/identity.ts'
+import { configured } from '../server/factset.ts'
 
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
   const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
-  return json({ market: active && !!process.env.EODHD_API_TOKEN, ai: active && !!process.env.OPENAI_API_KEY })
+  return json({
+    market: active && !!process.env.EODHD_API_TOKEN,
+    ai: active && !!process.env.OPENAI_API_KEY,
+    institutional: active && configured(),
+  })
 }
 export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)

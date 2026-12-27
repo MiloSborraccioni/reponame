@@ -1,6 +1,8 @@
 import Papa from 'papaparse'
+import { validIsin } from './isin.ts'
 
 export type Stock = {
+  isin?: string
   symbol: string
   name: string
   exchange: string
@@ -120,6 +122,7 @@ export const fields = [
   'price',
   'change',
   'dayEUR',
+  'isin',
 ]
 export function csv(stocks: Stock[]) {
   return Papa.unparse(
@@ -165,6 +168,10 @@ export function readCSV(text: string): Stock[] {
         `Riga ${i + 2}: controlla simbolo, borsa, valuta e numeri positivi senza separatori delle migliaia.`,
       )
     const s: Stock = { symbol, name, exchange, sector, currency, quantity, cost, price, change, dayEUR }
+    if (r.isin) {
+      s.isin = r.isin.toUpperCase()
+      if (!validIsin(s.isin)) throw Error(`Riga ${i + 2}: ISIN non valido.`)
+    }
     if (seen.has(stockKey(s))) throw Error(`Riga ${i + 2}: posizione duplicata.`)
     seen.add(stockKey(s))
     return s
@@ -195,12 +202,15 @@ function recordValue(book: Book) {
 export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string, date: string) {
   if (book.asOf && date < book.asOf) throw Error('La data precede l’ultima rilevazione.')
   if (!positive(fx)) throw Error('Cambio EUR/USD non valido.')
-  for (const s of stocks) {
+  const reconciled = stocks.map((s) => {
     const prev = book.stocks.find((x) => stockKey(x) === stockKey(s))
     if (prev && prev.currency !== s.currency)
       throw Error(`Valuta variata per ${s.symbol}. Crea un nuovo portafoglio.`)
-  }
-  return recordValue({ ...book, stocks, fx, fxDate, asOf: date, quoteDate: date })
+    if (prev?.isin && s.isin && s.isin !== prev.isin)
+      throw Error(`ISIN variato per ${s.symbol}. Verifica l’identità del titolo.`)
+    return prev?.isin && !s.isin ? { ...s, isin: prev.isin } : s
+  })
+  return recordValue({ ...book, stocks: reconciled, fx, fxDate, asOf: date, quoteDate: date })
 }
 
 // Snapshot accounting: the opening price already includes any historical costs.
