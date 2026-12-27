@@ -71,7 +71,7 @@ function TopBook({ q, listing }: { q: Snapshot; listing: Listing }) {
     )
   const quality = { RLT: 'Tempo reale', DLY: 'Differito', EOD: 'Fine giornata', unknown: 'Qualità n.d.' }
   return (
-    <section className="panel pad instrument">
+    <section className="panel pad instrument-panel">
       <div className="panel-title">
         <h2>Primo livello · {listing.currency}</h2>
         <small>
@@ -115,7 +115,7 @@ function Research({ listing, position }: { listing: Listing; position: Position 
   const history = useQuery('liquidity', listing.region ?? '')
   return (
     <>
-      <section className="panel pad instrument">
+      <section className="panel pad instrument-panel">
         <h2>
           {listing.symbol} · {listing.market}
         </h2>
@@ -164,7 +164,7 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
   const valid = validIsin(isin)
   return (
     <>
-      <section className="instrument panel pad">
+      <section className="instrument-panel panel pad">
         <div className="panel-title">
           <h2>
             <Landmark size={18} />
@@ -272,7 +272,7 @@ export function Instruments({
   const valid = validIsin(isin)
   return (
     <>
-      <section className="panel pad instrument">
+      <section className="panel pad instrument-panel">
         <div className="panel-title">
           <h2>
             <ListFilter size={18} />
