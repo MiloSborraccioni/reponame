@@ -1,0 +1,65 @@
+.pnc .panel-title {
+  flex-wrap: wrap;
+}
+.pnc .panel-title a {
+  color: var(--mint);
+  font-size: 13px;
+}
+.pnc a,
+.pnc summary {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.pnc .secondary {
+  color: var(--text);
+}
+.pnc summary {
+  padding-block: 12px;
+}
+.pnc details {
+  border-top: 1px solid var(--line);
+}
+.pnc details p + p {
+  margin-top: 8px;
+}
+.pnc-date {
+  color: var(--text);
+  margin-bottom: 10px;
+}
+.pnc-result {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pnc-result strong,
+.pnc-result button {
+  margin-bottom: 10px;
+}
+.pnc-total,
+.pnc-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+  color: var(--text);
+}
+.pnc-total {
+  padding-inline: 12px;
+  border-radius: 7px;
+  background: #0f141c;
+  line-height: 1.5;
+}
+.pnc-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.pnc-list li + li {
+  border-top: 1px solid var(--weak);
+}
+.pnc-result b {
+  font: 500 14px var(--mono);
+}
+.pnc-total b {
+  font-size: 17px;
+}
