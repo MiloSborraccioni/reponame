@@ -1,0 +1,86 @@
+.te-calendar {
+  gap: 12px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.te-calendar .panel-title,
+.cal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.te-calendar h2 svg,
+.cal-day summary:hover,
+.cal-day[open] summary {
+  color: var(--mint);
+}
+.cal-actions small {
+  flex: 1 1 260px;
+}
+.cal-actions button,
+.cal-actions select {
+  min-height: 42px;
+}
+.cal-day {
+  border-top: 1px solid var(--line);
+}
+.cal-day summary {
+  padding: 12px 0 0;
+  font-weight: 550;
+  cursor: pointer;
+}
+.cal-day .count {
+  margin-left: 6px;
+}
+.cal-event {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) minmax(535px, 60%);
+  gap: 12px;
+  align-items: start;
+  padding: 13px 0;
+  font-size: 13px;
+}
+.cal-event + .cal-event {
+  border-top: 1px solid var(--weak);
+}
+.cal-event dl {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  text-align: right;
+  margin: 0;
+  gap: 8px;
+}
+.cal-event dt {
+  font-size: 11px;
+  color: var(--sub);
+}
+.cal-event time,
+.cal-event dd {
+  margin: 0;
+  font: 500 13px/1.6 var(--mono);
+}
+@media (max-width: 960px) {
+  .cal-event {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .cal-event dl {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+}
+@media (max-width: 650px) {
+  .cal-event dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cal-actions select {
+    flex: 1 1 135px;
+    width: 0;
+  }
+  .cal-actions button,
+  .cal-actions select {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,59 @@
+.source-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.source-plan :is(.panel-title, p, button) {
+  margin: 0;
+}
+.source-plan .panel-title {
+  gap: 6px;
+}
+.source-plan :is(a, summary) {
+  color: var(--mint);
+}
+.source-plan strong {
+  font-size: 13px;
+}
+.source-plan code {
+  font: 12px/1.55 var(--mono);
+  color: var(--sub);
+}
+.source-plan details p {
+  margin-top: 10px;
+}
+.source-public {
+  background: #0e191c;
+  padding: 14px;
+  border-left: 2px solid var(--mint);
+}
+.source-public pre {
+  overflow: auto;
+  max-height: 220px;
+  margin: 0 0 14px;
+  font: 12px/1.7 var(--mono);
+}
+.source-cards {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+}
+.markets .market-nav .tabs {
+  flex-wrap: wrap;
+}
+.lseg-table table {
+  min-width: 100%;
+  width: max-content;
+}
+.lseg-table :is(th, td) {
+  padding: 12px;
+  max-width: 225px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lseg-table tbody td:first-child {
+  background: var(--card);
+}

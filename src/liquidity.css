@@ -1,0 +1,111 @@
+.liquidity.panel {
+  container-type: inline-size;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.liq-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.liq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-block: 4px;
+}
+.liq-volume {
+  margin: 0 0 12px;
+  color: var(--sub);
+  font-size: 11px;
+}
+.liq-volume svg {
+  display: block;
+  width: 100%;
+  height: 58px;
+  margin-bottom: 4px;
+}
+.liquidity table {
+  white-space: normal;
+  font-size: 12px;
+  table-layout: fixed;
+}
+.liquidity tr {
+  cursor: default;
+}
+.liquidity :is(td, th) {
+  padding: 7px 3px;
+}
+.liquidity th:first-child {
+  position: static;
+  width: 41%;
+  min-width: 0;
+  max-width: none;
+  background: transparent;
+  padding-left: 0;
+}
+.liquidity th {
+  background: transparent;
+  font-weight: 450;
+}
+.liq-capacity {
+  min-width: 0;
+  background: #0e131b;
+  border: 1px solid var(--weak);
+  border-radius: 9px;
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+.liq-capacity label {
+  margin-top: 12px;
+  gap: 0;
+}
+.liq-capacity b {
+  font-size: 14px;
+  color: var(--mint);
+}
+.liq-capacity input[type='range'] {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  height: 36px;
+  padding: 0;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+.liq-capacity label.liq-line {
+  margin: 0 0 6px;
+  flex-direction: row;
+  gap: 5px;
+}
+.liq-capacity select {
+  padding: 5px;
+  font-size: 13px;
+}
+.liq-capacity .amber th {
+  color: inherit;
+}
+.liq-capacity tbody tr:last-child {
+  color: var(--sub);
+}
+.liquidity details p {
+  margin-top: 7px;
+}
+.liquidity summary:focus-visible {
+  outline: 2px solid var(--mint);
+}
+@container (max-width: 620px) {
+  .liq-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

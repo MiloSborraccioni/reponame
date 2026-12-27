@@ -1,0 +1,30 @@
+import { authorize, error, json, payload } from '../server/access.ts'
+import { marketQuery } from '../server/eod.ts'
+import { getIdentity } from '../cursor/identity.ts'
+import { configured } from '../server/factset.ts'
+import { lsegConfigured } from '../server/lseg.ts'
+import { calendarConfigured } from '../server/calendar.ts'
+
+export async function GET(req: Request) {
+  const viewer = await getIdentity(req)
+  const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
+  return json({
+    market: active && !!process.env.EODHD_API_TOKEN,
+    ai: active && !!process.env.OPENAI_API_KEY,
+    institutional: active && configured(),
+    lseg: active && lsegConfigured(),
+    calendar: active && calendarConfigured(),
+  })
+}
+export async function POST(req: Request) {
+  const denied = await authorize(req, 'market', 20)
+  if (denied) return denied
+  if (!process.env.EODHD_API_TOKEN) return error('Configura EODHD per interrogare il mercato.', 503)
+  try {
+    const pending = marketQuery(await payload(req, 2048))
+    if (!pending) return error('Listino o richiesta non validi.', 400)
+    return json(await pending)
+  } catch {
+    return error('Dati EODHD non disponibili. Verifica ticker, copertura e limiti del piano.', 502)
+  }
+}

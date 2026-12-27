@@ -1,0 +1,515 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  ArrowRight,
+  Bell,
+  BookOpen,
+  ChartNoAxesCombined,
+  ChevronDown,
+  Crosshair,
+  ExternalLink,
+  Globe2,
+  Layers,
+  ScanEye,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react'
+import { dateLabel, fmt, pct, tone, type Analysis, type Book } from './book'
+import {
+  analystContext,
+  impact,
+  marketBrief,
+  percent,
+  portfolioBrief,
+  questionLimit,
+  type Brief,
+  type Markets,
+} from './brief'
+import { Modal } from './forms'
+import { flag } from './panels'
+import type ecb from './ecb.json'
+import type releases from './news.json'
+import './analyst.css'
+import { analystModel } from './analystModel'
+
+function Topic({
+  icon: Icon,
+  question,
+  metric,
+  summary,
+  children,
+}: {
+  icon: LucideIcon
+  question: string
+  metric: ReactNode
+  summary: string
+  children: ReactNode
+}) {
+  return (
+    <details className="brief-topic">
+      <summary>
+        <Icon size={17} />
+        <strong>{question}</strong>
+        <b>{metric}</b>
+        <ChevronDown size={15} />
+        <span>{summary}</span>
+      </summary>
+      <div className="brief-detail">{children}</div>
+    </details>
+  )
+}
+
+function References({ markets }: { markets: Markets }) {
+  return (
+    <div className="brief-list">
+      {markets.indicators.map((m, i) => (
+        <a key={m.key} href={m.link} target="_blank" rel="noreferrer">
+          <span>
+            [M{i + 1}] {m.name} <small>BCE · {m.date}</small>
+          </span>
+          <b>
+            {m.value}
+            <small>{m.change || '—'}</small>
+          </b>
+          <ExternalLink size={14} />
+        </a>
+      ))}
+      {markets.headlines.map((n, i) => (
+        <a key={n.source} href={n.link} target="_blank" rel="noreferrer">
+          <span>
+            [N{i + 1}] {n.title}
+            <small>
+              {n.source} · {dateLabel(n.date)}
+            </small>
+          </span>
+          <ExternalLink size={14} />
+        </a>
+      ))}
+      {!markets.indicators.length && !markets.headlines.length && (
+        <small>Nessuna fonte macro disponibile.</small>
+      )}
+    </div>
+  )
+}
+
+function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets }) {
+  const first = b.holdings[0]
+  const sector = b.sectors[0]
+  const estimate = b.valued[0]
+  const last = b.tactical[0]
+  const fx = markets.indicators.find((m) => m.unit === 'USD')
+  const quoteDate = book.quoteDate ?? book.asOf
+  return (
+    <section className="panel">
+      <div className="panel-title">
+        <h2>Briefing locale</h2>
+        <small>
+          {book.demo ? 'Demo' : 'Prezzi'} · {dateLabel(quoteDate)}
+        </small>
+      </div>
+      {!first ? (
+        <p className="caption">
+          Nessuna posizione aperta. Importa i titoli da Dati per analizzare rischi, tesi e valutazioni.
+        </p>
+      ) : (
+        <>
+          <Topic
+            icon={Layers}
+            question="Dove si concentra il rischio?"
+            metric={percent(sector.weight)}
+            summary={`${sector.name} è il primo settore per peso. Se perdesse il 10%, l’impatto sul portafoglio sarebbe ${impact(sector.weight, -10)}.`}
+          >
+            <p>
+              {b.holdings
+                .slice(0, 3)
+                .map(({ s }) => s.symbol)
+                .join(' · ')}
+              : {percent(b.top)} del totale. Posizione maggiore: {first.s.id} ({percent(first.s.weight)}).
+            </p>
+            <div className="brief-list">
+              {b.sectors.map((item) => (
+                <div key={item.name}>
+                  <span>{item.name}</span>
+                  <span className="brief-track">
+                    <i style={{ width: `${item.weight}%` }} />
+                  </span>
+                  <b>{percent(item.weight)}</b>
+                </div>
+              ))}
+            </div>
+            <small>
+              Portafoglio · Pesi in euro sui soli titoli aperti. Simulazione a cambi e altri prezzi invariati.
+            </small>
+          </Topic>
+          <Topic
+            icon={Bell}
+            question="Quali tesi rivedere?"
+            metric={
+              <span className={b.alerts.length ? 'amber' : ''}>
+                {b.alerts.length === 1 ? '1 avviso' : `${b.alerts.length} avvisi`}
+              </span>
+            }
+            summary={
+              b.alerts.length
+                ? `${b.alerts[0].s.id} · ${b.alerts[0].alert}. Peso complessivo delle posizioni con avvisi: ${percent(b.alertWeight)}.`
+                : `Nessun avviso attivo. Il ${percent(b.undefinedWeight)} del portafoglio non ha una tesi scritta.`
+            }
+          >
+            {b.alerts.length > 0 && (
+              <div className="brief-list">
+                {b.alerts.map(({ s, alert }) => (
+                  <div key={s.id}>
+                    <span>
+                      {s.id}
+                      <small>{alert}</small>
+                    </span>
+                    <b>{percent(s.weight)}</b>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p>
+              Tesi · Peso senza tesi scritta: {percent(b.undefinedWeight)}. Verifica le condizioni di
+              invalidazione e fissa una data di revisione nei dossier.
+            </p>
+            <small>
+              Un avviso per posizione, su stato, soglie di prezzo o data. Nessun controllo dei prezzi in tempo
+              reale.
+            </small>
+          </Topic>
+          <Topic
+            icon={ChartNoAxesCombined}
+            question="Quanto coprono le valutazioni?"
+            metric={percent(b.coverage)}
+            summary={
+              estimate
+                ? `Copertura per peso. Scarto base più basso: ${estimate.s.id} (${pct(estimate.estimates[1].gap)} rispetto al prezzo).`
+                : 'Nessun modello valido salvato. In Valutazioni inserisci EPS e fonte per confrontare gli scenari.'
+            }
+          >
+            {estimate && (
+              <>
+                <p>
+                  Il {percent(b.belowPrice)} del portafoglio ha una stima base inferiore al prezzo. Le
+                  posizioni senza stima non entrano nel confronto.
+                </p>
+                <div className="brief-list">
+                  {b.valued.map(({ s, estimates }) => (
+                    <div key={s.id}>
+                      <span>
+                        {s.id}
+                        <small>
+                          Prudente {pct(estimates[0].gap)} · Espansivo {pct(estimates[2].gap)}
+                        </small>
+                      </span>
+                      <b className={tone(estimates[1].gap)}>Base {pct(estimates[1].gap)}</b>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <small>
+              Valutazioni · Valore attuale / prezzo − 1, senza dividendi. Gli scenari modificano la crescita
+              di ±5 punti e il multiplo di ±20%. Non sono previsioni.
+            </small>
+          </Topic>
+        </>
+      )}
+      <Topic
+        icon={BookOpen}
+        question="Come vanno le tattiche?"
+        metric={b.tactical.length}
+        summary={
+          last
+            ? `Ultima registrazione: ${last.type.toLowerCase()} · ${last.symbol} · ${dateLabel(last.date)}. ${b.saleReturn == null ? 'Nessuna vendita valutabile.' : `P/L sulle vendite: ${pct(b.saleReturn)}.`}`
+            : 'Nessuna operazione contrassegnata come tattica. Le posizioni aperte da sole non descrivono gli eseguiti.'
+        }
+      >
+        {last && (
+          <p>
+            Acquisti: {b.buys} · Vendite: {b.sales} · Dividendi: {b.tactical.length - b.sales - b.buys}.
+          </p>
+        )}
+        <small>
+          Diario · Solo registrazioni tattiche. P/L realizzato sulle vendite diviso per il carico ceduto, al
+          cambio di ogni eseguito. Esclude dividendi e posizioni aperte: non misura il rendimento della
+          strategia.
+        </small>
+      </Topic>
+      <Topic
+        icon={Globe2}
+        question="Quanto conta il dollaro?"
+        metric={first ? `${percent(b.usd)} USD` : 'Macro'}
+        summary={`${fx ? `EUR/USD BCE: ${fx.value} (${fx.date}).` : 'Cambio BCE non disponibile.'} ${b.usd ? `Se il dollaro perde il 5% in euro, impatto stimato: ${impact(b.usd, -5)}.` : 'Nessuna posizione quotata in USD.'}`}
+      >
+        {first && (
+          <p>
+            EUR/USD applicato: {fmt(book.fx, 4)} · {dateLabel(book.fxDate)}. Lo scenario tiene fissi i prezzi
+            locali e non include i ricavi in valuta o eventuali coperture.
+          </p>
+        )}
+        <small>
+          Macro · Variazioni rispetto alla rilevazione precedente e ultimo comunicato per fonte. Confronta il
+          rendimento AAA a 10 anni con le ipotesi di sconto, senza equipararli.
+        </small>
+        <References markets={markets} />
+      </Topic>
+      <p className="caption">
+        Dati e stime possono contenere errori. Verifica date e fonti prima di decidere. Nessuna consulenza
+        finanziaria.
+      </p>
+    </section>
+  )
+}
+
+function Focus({ b, book }: { b: Brief; book: Book }) {
+  const [id, select] = useState('')
+  const [shock, setShock] = useState(-10)
+  const chosen = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
+  if (!chosen) return null
+  const { s, alert, estimates, defined } = chosen
+  const thesis = book.theses[s.id]
+  return (
+    <section className="panel pad">
+      <h2>
+        <Crosshair /> Focus sul titolo
+      </h2>
+      <select aria-label="Titolo da analizzare" value={s.id} onChange={(e) => select(e.target.value)}>
+        {b.holdings.map(({ s }) => (
+          <option key={s.id} value={s.id}>
+            {s.id} · {s.name}
+          </option>
+        ))}
+      </select>
+      <div className="statusrow">
+        <small>
+          {s.sector} · Peso {percent(s.weight)}
+        </small>
+        <small>
+          Dal carico <b className={tone(s.ret)}>{pct(s.ret)}</b>
+        </small>
+      </div>
+      <div className="brief-scenario">
+        <label>
+          {s.symbol} · Variazione simulata: {shock > 0 ? '+' : ''}
+          {shock}%
+          <input type="range" min="-50" max="50" value={shock} onChange={(e) => setShock(+e.target.value)} />
+        </label>
+        <div className="statusrow">
+          <small>Impatto sul portafoglio</small>
+          <strong className={tone(shock)}>{impact(s.weight, shock)}</strong>
+        </div>
+        <small>A cambi e altri prezzi invariati.</small>
+      </div>
+      <p>
+        <b className={alert ? 'amber' : ''}>{alert || (defined ? thesis.state : 'Tesi da definire')}</b>
+        {thesis?.watch ? ` · Da monitorare: ${thesis.watch}` : ' · Specifica nel dossier cosa monitorare.'}
+      </p>
+      <small>
+        {estimates.length
+          ? `Scarto base ${pct(estimates[1].gap)} · Modello del ${dateLabel(book.models![s.id].date)}`
+          : 'Nessuna valutazione salvata utilizzabile.'}
+      </small>
+    </section>
+  )
+}
+
+type RequestData = { question: string; context: string }
+
+function Review({ data, close, send }: { data: RequestData; close: () => void; send: () => void }) {
+  const [consent, setConsent] = useState(false)
+  return (
+    <Modal title="Anteprima per OpenAI" onClose={close}>
+      <div className="brief-review">
+        <b>{analystModel.name} · Ragionamento alto</b>
+        <p>
+          Richiesta a pagamento sul tuo account API OpenAI. Controlla anche domanda e settori: rimuovi ogni
+          informazione privata prima di inviare.
+        </p>
+        <b>Domanda</b>
+        <pre tabIndex={0}>{data.question}</pre>
+        <b>Contesto</b>
+        <pre tabIndex={0}>{data.context}</pre>
+        <label className="check">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          Autorizzo l’invio a OpenAI di questa domanda e del solo contesto mostrato.
+        </label>
+        <div className="statusrow">
+          <button className="secondary" onClick={close}>
+            Modifica
+          </button>
+          <button className="primary" disabled={!consent} onClick={() => consent && send()}>
+            <Send /> Invia a OpenAI
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
+  const [question, setQuestion] = useState('')
+  const [symbols, setSymbols] = useState(true)
+  const [review, setReview] = useState<RequestData>()
+  const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const context = analystContext(b, markets, symbols)
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function send(data: RequestData) {
+    if (request.current || data.context !== context || data.question !== question.trim()) return
+    const controller = new AbortController()
+    request.current = controller
+    const timer = setTimeout(() => controller.abort(), analystModel.timeoutMs + 10_000)
+    setReview(undefined)
+    setError('')
+    setResult(undefined)
+    setBusy(true)
+    try {
+      const response = await fetch('/api/analyst', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: controller.signal,
+        redirect: 'error',
+      })
+      const reply = await response.json()
+      if (typeof reply?.error === 'string' && reply.error) setError(reply.error)
+      else if (
+        response.ok &&
+        typeof reply?.answer === 'string' &&
+        reply.answer.trim() &&
+        typeof reply.model === 'string'
+      )
+        setResult({ data, answer: reply.answer, model: reply.model })
+      else setError('Risposta non valida. Riprova più tardi.')
+    } catch {
+      setError(controller.signal.aborted ? 'Tempo di attesa scaduto.' : 'Servizio non raggiungibile.')
+    } finally {
+      clearTimeout(timer)
+      request.current = null
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="panel pad">
+      <h2>
+        <Sparkles /> {analystModel.name} <span className="tag">OpenAI</span>
+      </h2>
+      <small>
+        Ragionamento alto · API a pagamento. Solo dopo conferma invierai la domanda, percentuali aggregate,
+        indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli nella
+        domanda.
+      </small>
+      <label>
+        <span className="statusrow">
+          Domanda{' '}
+          <span>
+            {question.length}/{questionLimit}
+          </span>
+        </span>
+        <textarea
+          placeholder="Quali concentrazioni dovrei verificare e perché?"
+          rows={3}
+          value={question}
+          maxLength={questionLimit}
+          disabled={busy}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+      </label>
+      {!!b.holdings.length && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={symbols}
+            disabled={busy}
+            onChange={(e) => setSymbols(e.target.checked)}
+          />
+          Includi simboli, settori e pesi (massimo 15 posizioni)
+        </label>
+      )}
+      <button
+        className="secondary"
+        disabled={busy || !question.trim() || question.length > questionLimit}
+        onClick={() => setReview({ question: question.trim(), context })}
+      >
+        <ScanEye /> {busy ? 'In attesa di OpenAI…' : 'Rivedi prima di inviare'} <ArrowRight />
+      </button>
+      {review && review.question === question.trim() && review.context === context && (
+        <Review data={review} close={() => setReview(undefined)} send={() => send(review)} />
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error} Il briefing locale resta disponibile.
+        </p>
+      )}
+      {result && (
+        <div className="brief-answer" role="status">
+          <b>{result.data.question}</b>
+          <small>Modello restituito da OpenAI: {result.model}</small>
+          <small className="amber">
+            L’IA può sbagliare o inventare riferimenti. Controlla i dati e le fonti.
+          </small>
+          <p>{result.answer}</p>
+          <details>
+            <summary>Contesto inviato e riferimenti</summary>
+            <pre>{result.data.context}</pre>
+            {result.data.context === context && <References markets={markets} />}
+          </details>
+          <button
+            className="text-button"
+            onClick={() => {
+              setResult(undefined)
+              setQuestion('')
+            }}
+          >
+            Cancella risposta e domanda
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function Analyst({
+  book,
+  stats,
+  series,
+  news,
+  enabled,
+}: {
+  book: Book
+  stats: Analysis
+  series: typeof ecb
+  news: typeof releases
+  enabled: boolean
+}) {
+  const b = portfolioBrief(book, stats, flag)
+  const markets = marketBrief(series, news)
+  return (
+    <div className="analyst">
+      <Briefing b={b} book={book} markets={markets} />
+      <div className="brief-side">
+        <Focus b={b} book={book} />
+        {enabled ? (
+          <Assistant b={b} markets={markets} />
+        ) : (
+          <section className="panel pad">
+            <h2>
+              <ShieldCheck /> Modalità locale
+            </h2>
+            <small>
+              {analystModel.name} non è attivo. Esplora il briefing locale senza inviare dati. Per le domande
+              online serve una chiave API OpenAI abilitata.
+            </small>
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}

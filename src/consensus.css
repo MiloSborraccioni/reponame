@@ -1,0 +1,86 @@
+.consensus {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.consensus .panel-title {
+  flex-wrap: wrap;
+}
+.consensus small {
+  line-height: 1.5;
+}
+.consensus table {
+  white-space: normal;
+  font-size: 13px;
+}
+.consensus tr {
+  cursor: default;
+}
+.consensus tr > :first-child {
+  padding-left: 0;
+}
+.consensus tr > :last-child {
+  padding-right: 0;
+}
+.consensus th {
+  background: transparent;
+}
+.consensus th[scope] {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.consensus th span {
+  color: var(--mint);
+  font: 500 12px var(--mono);
+  margin-right: 5px;
+}
+.consensus table small {
+  margin-top: 4px;
+  font-weight: 400;
+}
+.consensus td strong {
+  font: 500 15px var(--mono);
+}
+@container (max-width: 850px) {
+  .consensus thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .consensus table,
+  .consensus tbody {
+    display: block;
+  }
+  .consensus tbody tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px 8px;
+    border-top: 1px solid var(--line);
+    padding: 16px 0;
+  }
+  .consensus tbody :is(td, th[scope]) {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .consensus td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--sub);
+    font-size: 12px;
+  }
+}
+@container (max-width: 535px) {
+  .consensus tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .consensus tbody tr > :nth-child(even) {
+    text-align: right;
+  }
+}

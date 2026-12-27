@@ -1,0 +1,62 @@
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import { GET as macro } from './api/macro.js'
+import { GET as signals } from './api/signals.js'
+import { GET as status, POST as market } from './api/market.ts'
+import { POST as analyst } from './api/analyst.ts'
+import { POST as instruments } from './api/instruments.ts'
+import { POST as lseg } from './api/lseg.ts'
+import { POST as calendar } from './api/calendar.ts'
+import { GET as eurostat } from './api/eurostat.ts'
+
+// Both local servers exercise exactly the same Request handlers as the hosted app.
+const routes = new Map([
+  ['GET /api/macro', macro],
+  ['GET /api/signals', signals],
+  ['GET /api/market', status],
+  ['POST /api/market', market],
+  ['POST /api/analyst', analyst],
+  ['POST /api/instruments', instruments],
+  ['POST /api/lseg', lseg],
+  ['POST /api/calendar', calendar],
+  ['GET /api/eurostat', eurostat],
+])
+export async function api(req, res, next) {
+  const handler = routes.get(`${req.method} ${req.url}`)
+  if (!handler) return next()
+  try {
+    const request = new Request('http://localhost' + req.url, {
+      method: req.method,
+      headers: req.headers,
+      ...(req.method === 'POST' ? { body: req, duplex: 'half' } : {}),
+    })
+    const response = await handler(request)
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.end(await response.text())
+  } catch {
+    res.writeHead(500).end()
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const files = new Map()
+  for (const [name, mime] of Object.entries({
+    'index.html': 'text/html; charset=utf-8',
+    'manifest.webmanifest': 'application/manifest+json',
+    'apple-touch-icon.png': 'image/png',
+    'icon-192.png': 'image/png',
+    'icon-512.png': 'image/png',
+    'sw.js': 'text/javascript',
+  })) {
+    files.set('/' + name, { mime, body: await readFile(new URL('./dist/' + name, import.meta.url)) })
+  }
+  createServer((req, res) =>
+    api(req, res, () => {
+      const file = files.get(req.url === '/' ? '/index.html' : req.url)
+      if (!file || req.method !== 'GET') return res.writeHead(404).end()
+      res.writeHead(200, { 'Content-Type': file.mime, 'Cache-Control': 'no-cache' })
+      res.end(file.body)
+    }),
+  ).listen(Number(process.env.PORT || 4173), '127.0.0.1')
+}
