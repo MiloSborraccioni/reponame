@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
   Bell,
   BriefcaseBusiness,
@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   BookOpen,
   ArrowUpRight,
+  Radar,
+  Sparkles,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-500.css'
@@ -37,6 +39,9 @@ import {
 import ecb from './ecb.json'
 import releases from './news.json'
 import { Research } from './research'
+import { Analyst } from './analyst'
+import { Markets } from './markets'
+import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
@@ -54,7 +59,17 @@ import {
   flag,
 } from './panels'
 
-const pages = ['Panoramica', 'Portafoglio', 'Tesi', 'Rischio', 'Macro', 'Diario', 'Valutazioni']
+const pages = [
+  'Panoramica',
+  'Portafoglio',
+  'Tesi',
+  'Rischio',
+  'Macro',
+  'Diario',
+  'Valutazioni',
+  'Mercati',
+  'Analista',
+]
 const icons = [
   LayoutDashboard,
   BriefcaseBusiness,
@@ -63,6 +78,8 @@ const icons = [
   Globe2,
   BookOpen,
   ChartNoAxesCombined,
+  Radar,
+  Sparkles,
 ]
 type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
@@ -128,7 +145,9 @@ function App() {
   const [series, setSeries] = useState(ecb),
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
-  const stats = analyze(book)
+  const [access, setAccess] = useState({ market: false, ai: false })
+  const feed = useQuotes(book, access.market)
+  const stats = analyze(feed.marked ?? book)
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number) {
     setPage(i)
@@ -148,6 +167,7 @@ function App() {
     show('Cerca')
   }
   function commit(next: Book) {
+    if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) feed.configure()
     if (device)
       device
         .postMessage({ action: 'save', text: JSON.stringify(next) })
@@ -189,6 +209,33 @@ function App() {
       setStatus('Fonti non raggiungibili · mantenuti i dati già disponibili')
     }
   }
+  const backgroundRefresh = useEffectEvent(() => {
+    if (status !== 'Aggiornamento…') void refresh()
+  })
+  useEffect(() => {
+    if (location.protocol === 'file:') return
+    let checked = 0
+    const update = () => {
+      if (document.hidden || !navigator.onLine) return
+      void fetch('/api/market', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((a) => setAccess({ market: a.market === true, ai: a.ai === true }))
+        .catch(() => setAccess({ market: false, ai: false }))
+      if (Date.now() - checked >= 900000) {
+        checked = Date.now()
+        backgroundRefresh()
+      }
+    }
+    update()
+    const timer = setInterval(update, 900000)
+    window.addEventListener('online', update)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', update)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -272,6 +319,15 @@ function App() {
         {problem && (
           <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
         )}
+        {feed.active && (
+          <button className="feed-note" onClick={() => go(7)}>
+            <Radar size={15} />
+            {feed.label}
+            {!feed.marked && !feed.busy
+              ? ' · Feed incompleto o non valido: controlla Mercati → Quotazioni'
+              : ''}
+          </button>
+        )}
         {page === 0 && (
           <>
             <div className="dashboard">
@@ -313,16 +369,14 @@ function App() {
         )}
         {page === 2 && <ThesisList {...view} />}
         {page === 3 && <Risk {...view} />}
-        {page === 4 && <Macro {...{ series, refresh, status, stats, news }} />}
+        {page === 4 && <Macro {...{ series, refresh, status, stats, news }} economic={access.market} />}
         {page === 5 && <Journal book={book} trade={trade} />}
         {page === 6 && <Research {...props} rows={stats.rows} />}
+        {page === 7 && <Markets book={book} feed={feed} enabled={access.market} />}
+        {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
-            <ShieldCheck size={14} />{' '}
-            {book.demo
-              ? 'Demo · azioni simulate'
-              : `Prezzi inseriti · ${dateLabel(book.quoteDate ?? book.asOf)}`}{' '}
-            · Solo locale
+            <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale
           </button>
           <button onClick={() => show('Dati')}>
             EUR/USD {fmt(book.fx, 4)} · {dateLabel(book.fxDate)} <ArrowUpRight size={13} />
@@ -407,7 +461,7 @@ function App() {
                 <b>Portafoglio.</b>{' '}
                 {book.demo
                   ? 'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.'
-                  : 'Quotazioni locali, non in tempo reale. Controlla data, valuta, codici e prezzi con il dossier della banca.'}{' '}
+                  : 'Prezzi inseriti o differiti, non in tempo reale. Controlla data, valuta e codici.'}{' '}
                 Il valore comprende i soli titoli aperti, non la liquidità. Le variazioni di seduta sono
                 distinte dal risultato rispetto al costo medio.
               </p>
@@ -418,9 +472,9 @@ function App() {
               </p>
               <p>
                 <b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni
-                sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web il pulsante
-                Aggiorna interroga il server senza inviare il portafoglio. Il pacchetto offline include un
-                archivio statico.
+                sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web le fonti
+                pubbliche si aggiornano all’apertura e ogni 15 minuti in primo piano senza inviare il
+                portafoglio. Il pacchetto offline include un archivio statico.
               </p>
               <p>
                 <b>Archivio.</b>{' '}
@@ -429,6 +483,20 @@ function App() {
                   : 'I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali.'}{' '}
                 Le registrazioni non vengono inviate a intermediari.
               </p>
+              {location.protocol !== 'file:' && (
+                <>
+                  <p>
+                    <b>Servizi online.</b> EODHD: {access.market ? 'configurato' : 'non configurato'} ·
+                    OpenAI: {access.ai ? 'configurato' : 'non configurato'}. In Mercati puoi attivare il
+                    flusso differito dei ticker. L’analista esterno riceve solo quanto approvi prima
+                    dell’invio. I servizi possono avere costi.
+                  </p>
+                  <p>
+                    <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app
+                    web. Importa i dati dall’icona di Meridian: Safari e l’app possono avere archivi separati.
+                  </p>
+                </>
+              )}
               <button className="secondary" onClick={() => show('Dati')}>
                 Gestisci dati e cambio <ChevronRight />
               </button>
@@ -440,3 +508,6 @@ function App() {
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.PROD && !localSource && location.protocol !== 'file:' && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js').catch(() => {})
+}

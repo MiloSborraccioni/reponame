@@ -40,6 +40,38 @@ summary {
 nav .more {
   display: none;
 }
+header {
+  padding-top: env(safe-area-inset-top);
+}
+nav button {
+  white-space: nowrap;
+}
+@media (min-width: 951px) {
+  nav {
+    gap: clamp(12px, 1.3vw, 26px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top {
+    gap: clamp(16px, 1.7vw, 32px);
+  }
+}
+@media (min-width: 951px) and (max-width: 1380px) {
+  nav button svg,
+  .tools .search span,
+  .tools .search kbd {
+    display: none;
+  }
+  .tools .search {
+    min-width: 0;
+    width: auto;
+  }
+}
+@media (orientation: landscape) {
+  body {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+}
 @media (min-width: 1091px) and (max-width: 1340px) {
   nav {
     gap: 15px;
