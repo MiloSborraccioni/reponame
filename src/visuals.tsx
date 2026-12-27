@@ -76,7 +76,7 @@ function Plot({data,reference}:{data:Point[];reference?:number[]}){
     </svg>
     <i className="end-dot" style={{top:y(vals.at(-1)!)/2+'%'}}/>
     {current&&at!=null&&<div className="cursor" style={{left:x(at)/10+'%'}}><i className="end-dot" style={{top:y(current.value)/2+'%'}}/><div className="tip" style={x(at)>550?{right:9}:{left:9}}>{dateLabel(current.date)}<strong>{eur(current.value)}</strong>{reference&&<small>Indice {eur(reference[at])}</small>}</div></div>}
-    <div className="dates">{Array.from({length:Math.min(data.length,6)},(_,i,arr?:unknown[])=>{
+    <div className="dates">{Array.from({length:Math.min(data.length,6)},(_,i)=>{
       const day=data[Math.round(i*(data.length-1)/(Math.min(data.length,6)-1))].date
       return <span key={i}>{dateLabel(day).slice(0,-5)}</span>
     })}</div>
@@ -89,7 +89,7 @@ export function PortfolioChart({book,stats,hidden,toggle}:{book:Book;stats:Analy
   const {nav,pl,basis,rows,day}=stats
   const days=periods[period]
   const n=Math.min(270,days+1)
-  const points=pathFor(372,n,.18*Math.sqrt(days/180))
+  const points=pathFor(350,n,.18*Math.sqrt(days/180))
   const base=nav/(1+points[n-1])
   const data=book.demo?points.map((v,i)=>({date:new Date(Date.parse(book.asOf)-(days-i*days/(n-1))*86400000).toISOString().slice(0,10),value:base*(1+v)})):book.snapshots.filter(p=>period==='MAX'||Date.parse(book.asOf)-Date.parse(p.date)<=days*86400000)
   const benchmark=book.demo&&compare?pathFor(170,n,.063*Math.sqrt(days/180)).map((v,i)=>base*(1+v*.58+points[i]*.18)):undefined
@@ -101,7 +101,7 @@ export function PortfolioChart({book,stats,hidden,toggle}:{book:Book;stats:Analy
     {(book.demo||book.snapshots.length>1)&&<div className="ranges">{Object.keys(periods).map(p=><button key={p} className={p===period?'selected':''} onClick={()=>setPeriod(p)}>{p}</button>)}</div>}</div>
     <div className="amount">{hidden?'••••••':fmt(nav)} <span>€</span></div>
     <div className={'gain '+tone(gain)}>{gain>=0?<ArrowUpRight size={17}/>:<ArrowDownRight size={17}/>}{hidden?'•••':signed(gain)+' €'} <b>{pct(basis?gain/(book.demo?base:basis)*100:0)}</b><span>{book.demo?'nel periodo':'dal carico · cambi costanti'}</span></div>
-    {showChart?<Plot key={period} data={data} reference={benchmark}/>:<div className="exposure">
+    {showChart&&!hidden?<Plot key={period} data={data} reference={benchmark}/>:<div className="exposure">
       <small>{rows.length?'Scostamento dal carico · prime 5 posizioni':'Nessun titolo aperto'}</small>
       {rows.slice(0,5).map(s=><div key={s.id}><b>{s.symbol}</b><div className="rail"><i style={{width:Math.abs(s.pl)/maxPl*50+'%',left:(s.pl<0?50+s.pl/maxPl*50:50)+'%',background:s.pl<0?'var(--red)':'var(--mint)'}}/></div><b className={tone(s.pl)}>{hidden?'•••':signed(s.pl)+' €'}</b></div>)}
     </div>}

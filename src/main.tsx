@@ -4,16 +4,19 @@ import {Bell,BriefcaseBusiness,ChartNoAxesCombined,ChevronDown,ChevronRight,Data
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
+import './mobile.css'
 import {type Book,type Position,analyze,makeBook,readCSV,dateLabel,fmt,signed,tone,eur,pct} from './book'
 import ecb from './ecb.json'
+import releases from './news.json'
+import {Research} from './research'
 import {sample,exchange} from './sample'
 import {Allocation,PortfolioChart} from './visuals'
 import {Modal,TradeForm,Dossier,DataForm} from './forms'
 import {Drivers,Positions,ThesisList,Journal,Macro,Risk,Instrument,Alerts,Metric,flag} from './panels'
 
-const pages=['Panoramica','Portafoglio','Tesi','Rischio','Macro','Diario']
-const icons=[LayoutDashboard,BriefcaseBusiness,FileText,ShieldCheck,Globe2,BookOpen]
-type Dialog='Cerca'|'Dati'|'Dossier'|'Operazione'|'Avvisi'|'Metodo'|null
+const pages=['Panoramica','Portafoglio','Tesi','Rischio','Macro','Diario','Valutazioni']
+const icons=[LayoutDashboard,BriefcaseBusiness,FileText,ShieldCheck,Globe2,BookOpen,ChartNoAxesCombined]
+type Dialog='Cerca'|'Dati'|'Dossier'|'Operazione'|'Avvisi'|'Metodo'|'Menu'|null
 const localSource=document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey=localSource?'meridian.private.v1':'meridian.v1'
 let failed=false
@@ -44,6 +47,7 @@ function App(){
   const [dialog,show]=useState<Dialog>(null),[symbol,setSymbol]=useState(''),[term,setTerm]=useState('')
   const [hidden,setHidden]=useState(false),[problem,setProblem]=useState(failed)
   const [series,setSeries]=useState(ecb),[status,setStatus]=useState('Archivio locale')
+  const [news,setNews]=useState(releases)
   const stats=analyze(book)
   const chosen=stats.rows.find(s=>s.id===symbol)
   function go(i:number){setPage(i);show(null);window.scrollTo(0,0)}
@@ -62,10 +66,11 @@ function App(){
       const res=await fetch('/api/macro',{signal:AbortSignal.timeout(25000)})
       if(!res.ok)throw Error()
       const data=await res.json()
-      if(!Array.isArray(data)||!ecb.every((s,i)=>s.key===data[i]?.key&&data[i].points?.length>1))throw Error()
-      setSeries(data)
-      setStatus('Ultimi dati disponibili · cache 15 min')
-    }catch{setStatus('BCE non raggiungibile · mantenuti i dati già disponibili')}
+      const valid=Array.isArray(data.series)&&ecb.every((s,i)=>s.key===data.series[i]?.key&&data.series[i].points?.length>1)
+      if(valid)setSeries(data.series)
+      if(data.news?.length)setNews(data.news)
+      setStatus(valid&&data.news?.length?'Ultimi dati disponibili · cache 15 min':'Aggiornamento parziale · verifica le date')
+    }catch{setStatus('Fonti non raggiungibili · mantenuti i dati già disponibili')}
   }
   useEffect(()=>{
     const keys=(e:KeyboardEvent)=>{
@@ -81,7 +86,8 @@ function App(){
   return <>
     <header><div className="wrap top">
       <button className="brand" onClick={()=>go(0)}><svg viewBox="0 0 34 30"><path fill="currentColor" d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"/></svg>Meridian</button>
-      <nav>{pages.map((name,i)=>{const Icon=icons[i];return <button key={i} className={page===i?'active':''} onClick={()=>go(i)}><Icon size={16}/>{name}</button>})}</nav>
+      <nav>{pages.map((name,i)=>{const Icon=icons[i];return <button key={i} className={page===i?'active':''} onClick={()=>go(i)}><Icon size={16}/>{name}</button>})}
+      <button className={'more '+(page>=4?'active':'')} onClick={()=>show('Menu')}><LayoutDashboard/>Altro</button></nav>
       <div className="tools">
         <button className="search" onClick={search} aria-label="Cerca"><Search size={16}/><span>Cerca</span><kbd>⌘ K</kbd></button>
         <button className="icon" aria-label="Avvisi" onClick={()=>show('Avvisi')}><Bell size={18}/>{count>0&&<i/>}</button>
@@ -102,8 +108,9 @@ function App(){
       {page===1&&<><div className="panel metrics"><Metric name="Controvalore" value={eur(stats.nav)}/><Metric name="Carico a cambi costanti" value={eur(stats.basis)}/><Metric name="P/L dal carico" value={<span className={tone(stats.pl)}>{signed(stats.pl)} €</span>}/><Metric name="Seduta riportata" value={stats.day==null?'—':<span className={tone(stats.day)}>{signed(stats.day)} €</span>}/></div><Positions {...view}/></>}
       {page===2&&<ThesisList {...view}/>}
       {page===3&&<Risk {...view}/>}
-      {page===4&&<Macro {...{series,refresh,status,stats}}/>}
+      {page===4&&<Macro {...{series,refresh,status,stats,news}}/>}
       {page===5&&<Journal book={book} trade={trade}/>}
+      {page===6&&<Research {...props} rows={stats.rows}/>}
       <footer><button onClick={()=>show('Metodo')}><ShieldCheck size={14}/> {book.demo?'Demo · azioni simulate':`Prezzi inseriti · ${dateLabel(book.asOf)}`} · Solo locale</button><button onClick={()=>show('Dati')}>EUR/USD {fmt(book.fx,4)} · {dateLabel(book.fxDate)} <ArrowUpRight size={13}/></button></footer>
     </main>
     {dialog&&<Modal key={dialog} title={dialog==='Dossier'?'Dossier titolo':dialog==='Dati'?'Gestione dati':dialog==='Operazione'?'Nuova operazione':dialog==='Metodo'?'Fonti e impostazioni':dialog} onClose={()=>show(null)}>
@@ -111,6 +118,7 @@ function App(){
       {dialog==='Dati'&&<DataForm {...props} fx={series[0].points.at(-1)!}/>}
       {dialog==='Operazione'&&<TradeForm {...props} initial={chosen?.id}/>}
       {dialog==='Avvisi'&&<Alerts {...view}/>}
+      {dialog==='Menu'&&<div className="results">{pages.map((p,i)=>{const Icon=icons[i];return <button key={p} onClick={()=>go(i)}><Icon size={18}/>{p}<ChevronRight size={16}/></button>})}</div>}
       {dialog==='Cerca'&&<>
         <input autoFocus value={term} placeholder="Titolo, ticker, settore o pagina…" aria-label="Cerca nel terminale" onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){if(results[0])open(results[0]);else if(pages.some(matches))go(pages.findIndex(matches))}}}/>
         <div className="results">{pages.map((p,i)=>matches(p)&&<button key={p} onClick={()=>go(i)}><ChartNoAxesCombined size={16}/>{p}<ChevronRight size={15}/></button>)}
@@ -120,7 +128,7 @@ function App(){
       {dialog==='Metodo'&&<div className="method">
         <p><b>Portafoglio.</b> {book.demo?'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.':'Quotazioni locali, non in tempo reale. Controlla data, valuta, codici e prezzi con il dossier della banca.'} Il valore comprende i soli titoli aperti, non la liquidità. Le variazioni di seduta sono distinte dal risultato rispetto al costo medio.</p>
         <p><b>Cambio.</b> 1 EUR = {fmt(book.fx,4)} USD · {dateLabel(book.fxDate)}. Carico e quotazione convertiti allo stesso cambio. Il risultato non include la variazione del dollaro dalla data di acquisto.</p>
-        <p><b>Macro.</b> Serie BCE, ciascuna con una data propria. Le variazioni sono calcolate sulla rilevazione precedente, non necessariamente ieri. Solo il pulsante Aggiorna BCE interroga il server, senza trasmettere dati finanziari personali.</p>
+        <p><b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web il pulsante Aggiorna interroga il server senza inviare il portafoglio. Il pacchetto offline include un archivio statico.</p>
         <p><b>Archivio.</b> I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali. Le registrazioni non vengono inviate a intermediari.</p>
         <button className="secondary" onClick={()=>show('Dati')}>Gestisci dati e cambio <ChevronRight/></button>
       </div>}

@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import Papa from 'papaparse'
+import { XMLParser } from 'fast-xml-parser'
 
 const series = [
   ['EUR/USD', 'EXR/D.USD.EUR.SP00.A', 'USD'],
@@ -24,15 +25,32 @@ export function readSeries() {
   }))
 }
 
+const feeds=[
+  ['BCE','https://www.ecb.europa.eu/rss/press.html'],
+  ['Fed','https://www.federalreserve.gov/feeds/press_monetary.xml'],
+]
+export async function readNews(){
+  const batches=await Promise.all(feeds.map(async ([source,url])=>{
+    const res=await fetch(url,{signal:AbortSignal.timeout(12000)})
+    if(!res.ok)throw Error(source)
+    const items=new XMLParser({processEntities:false}).parse(await res.text()).rss.channel.item
+    return items.slice(0,12).map(item=>({
+      source,title:String(item.title).trim().replaceAll('&amp;','&'),link:String(item.link),date:new Date(item.pubDate).toISOString()
+    })).filter(item=>new URL(item.link).origin===new URL(url).origin)
+  }))
+  return batches.flat().sort((a,b)=>b.date.localeCompare(a.date))
+}
+
 let pending, until = 0
 export async function macroEndpoint(req, res, next) {
   if (req.url !== '/api/macro' || req.method !== 'GET') return next()
   if (Date.now() > until) {
     until = Date.now()+900000
-    pending = readSeries().catch(()=>{until=Date.now()+60000; return null})
+    pending = Promise.all([readSeries().catch(()=>null),readNews().catch(()=>null)])
+      .then(([series,news])=>({series,news}))
   }
   const data = await pending
-  res.writeHead(data ? 200 : 503, {'Content-Type':'application/json'})
+  res.writeHead(data.series||data.news ? 200 : 503, {'Content-Type':'application/json'})
   res.end(JSON.stringify(data))
 }
 

@@ -122,7 +122,8 @@ export function Dossier({s,book,commit,trade}:Props&{s:Position;trade:()=>void})
   function submit(e:FormEvent){
     e.preventDefault()
     if([th.floor,th.target].some(v=>v&&!(numeric(v)>0&&Number.isFinite(numeric(v))))||(th.target&&th.floor&&numeric(th.floor)>=numeric(th.target)))return setError('Controlla i prezzi: la soglia inferiore deve precedere l’obiettivo.')
-    commit({...book,theses:{...book.theses,[s.id]:th}})
+    const revisions=[{...th,date:today()},...book.revisions?.[s.id]??[]]
+    commit({...book,theses:{...book.theses,[s.id]:th},revisions:{...book.revisions,[s.id]:revisions}})
   }
   return <form onSubmit={submit}>
     <div className="instrument"><Logo s={s.symbol}/><b>{s.name}<small>{s.id} · {s.sector}</small></b><button type="button" className="secondary" onClick={trade}>Operazione</button></div>
@@ -138,5 +139,10 @@ export function Dossier({s,book,commit,trade}:Props&{s:Position;trade:()=>void})
     <label>Prossima revisione<input type="date" {...field('review')}/></label>
     <p>Le soglie generano avvisi locali sui prezzi caricati, non ordini automatici.</p>
     <ErrorLine message={error}/><button className="primary">Salva tesi</button>
+    {book.revisions?.[s.id]?.map((r,i)=><details key={i}>
+      <summary>{dateLabel(r.date)} · {r.strategy} · {r.state}</summary>
+      <p>{r.idea}</p><p>Indicatori: {r.watch||'—'}</p><p>Invalidazione: {r.invalid||'—'}</p>
+      <p>Soglia: {r.floor||'—'} · Obiettivo: {r.target||'—'} · Revisione: {dateLabel(r.review)}</p>
+    </details>)}
   </form>
 }

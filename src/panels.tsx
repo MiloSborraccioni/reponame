@@ -5,6 +5,7 @@ import {Logo,Spark} from './visuals'
 import {blank,saveFile} from './forms'
 import {pathFor} from './sample'
 import type ecb from './ecb.json'
+import type releases from './news.json'
 
 type View={book:Book;stats:Analysis;open:(s:Position)=>void}
 const earnings=(s:Position)=>s.currency==='EUR'?'€':'$'
@@ -103,9 +104,10 @@ export function Risk({stats,open}:View){
       </section>
     </div></>
 }
-export function Macro({series,refresh,status,stats}:{series:typeof ecb;refresh:()=>void;status:string;stats:Analysis}){
+export function Macro({series,refresh,status,stats,news}:{series:typeof ecb;refresh:()=>void;status:string;stats:Analysis;news:typeof releases}){
+  const [source,setSource]=useState('Tutte')
   return <>
-    <div className="statusrow"><p>Fonte: BCE · {status} · I cambi del portafoglio si applicano solo da Dati.</p>{location.protocol!=='file:'&&<button className="secondary" onClick={refresh} disabled={status==='Aggiornamento…'}><RefreshCw/>Aggiorna BCE</button>}</div>
+    <div className="statusrow"><p>Fonti: BCE e Fed · {status} · I cambi del portafoglio si applicano solo da Dati.</p>{location.protocol!=='file:'&&<button className="secondary" onClick={refresh} disabled={status==='Aggiornamento…'}><RefreshCw/>Aggiorna</button>}</div>
     <div className="macrogrid">{series.map(({name,key,unit,points},i)=>{
       const last=points.at(-1)!,prev=points.at(-2)!,delta=(last.value-prev.value)*(unit==='%'?100:1)
       const text=[
@@ -122,6 +124,10 @@ export function Macro({series,refresh,status,stats}:{series:typeof ecb;refresh:(
         <div className="statusrow"><small>{points[0].date}</small><small>{points.length} rilevazioni</small><small>{last.date}</small></div><p>{text}</p>
       </section>
     })}</div>
+    <section className="panel lower">
+      <div className="panel-title"><h2>Comunicati ufficiali</h2><select aria-label="Banca centrale" value={source} onChange={e=>setSource(e.target.value)}><option>Tutte</option><option>BCE</option><option>Fed</option></select></div>
+      {news.filter(n=>source==='Tutte'||n.source===source).map(n=><a className="news" key={n.link} href={n.link} target="_blank" rel="noreferrer"><b>{n.source}</b><span>{n.title}<small>{new Date(n.date).toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})} · Roma</small></span><ExternalLink size={15}/></a>)}
+    </section>
   </>
 }
 export function Journal({book,trade}:{book:Book;trade:()=>void}){

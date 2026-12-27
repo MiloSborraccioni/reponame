@@ -13,11 +13,14 @@ export type Trade = {
   price:number; fee:number; fx:number; tactical:boolean; note:string
 }
 export type Execution = Trade & {cash:number; realized:number; name:string; currency:string}
+export type Assumptions={eps:number;years:number;discount:number;growth:number;multiple:number;source:string;date:string}
 export type Book = {
   demo:boolean; stocks:Stock[]; fx:number; fxDate:string; asOf:string;
   theses: Record<string,Thesis>; trades:Execution[]; snapshots:{date:string;value:number}[];
+  models?:Record<string,Assumptions>
+  revisions?:Record<string,(Thesis & {date:string})[]>
 }
-export const fmt=(n:number,digits=2)=>n.toLocaleString('it-IT',{minimumFractionDigits:digits,maximumFractionDigits:digits})
+export const fmt=(n:number,digits=2)=>n.toLocaleString('it-IT',{minimumFractionDigits:digits,maximumFractionDigits:digits,useGrouping:'always'})
 export const eur=(n:number)=>fmt(n)+' €'
 export const signed=(n:number)=> (n>0?'+':'')+fmt(n)
 export const pct=(n:number)=>signed(n)+'%'
@@ -113,5 +116,18 @@ export function stress(rows:Position[],sector:string,shock:number,dollar:number)
     const equity=sector==='Tutti'||sector===s.sector?shock/100:0
     const fx=s.currency==='USD'?dollar/100:0
     return {...s,impact:s.value*((1+equity)*(1+fx)-1)}
+  })
+}
+
+// Price from an exit multiple discounted back to today, excluding distributions.
+export function scenarios(a:Assumptions,price:number){
+  if(!(positive(a.eps)&&positive(price)&&positive(a.multiple)&&a.multiple<=500&&
+    a.growth>=-90&&a.growth<=100&&a.discount>=0&&a.discount<=100&&
+    Number.isInteger(a.years)&&a.years>=1&&a.years<=20))return []
+  return [-1,0,1].map((step,i)=>{
+    const growth=a.growth+5*step,multiple=a.multiple*(1+.2*step)
+    const exit=a.eps*(1+growth/100)**a.years*multiple
+    const value=exit/(1+a.discount/100)**a.years
+    return {name:['Prudente','Base','Espansivo'][i],growth,multiple,exit,value,gap:100*(value/price-1)}
   })
 }
