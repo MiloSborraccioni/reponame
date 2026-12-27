@@ -41,6 +41,7 @@ import releases from './news.json'
 import { Research } from './research'
 import { Analyst } from './analyst'
 import { Markets } from './markets'
+import { offline } from './procurement'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -145,7 +146,7 @@ function App() {
   const [series, setSeries] = useState(ecb),
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
-  const [access, setAccess] = useState({ market: false, ai: false, institutional: false })
+  const [access, setAccess] = useState(offline)
   const feed = useQuotes(book, access.market)
   const stats = analyze(feed.marked ?? book)
   const chosen = stats.rows.find((s) => s.id === symbol)
@@ -224,9 +225,11 @@ function App() {
             market: a.market === true,
             ai: a.ai === true,
             institutional: a.institutional === true,
+            lseg: a.lseg === true,
+            calendar: a.calendar === true,
           }),
         )
-        .catch(() => setAccess({ market: false, ai: false, institutional: false }))
+        .catch(() => setAccess(offline))
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
         backgroundRefresh()
@@ -375,18 +378,16 @@ function App() {
         )}
         {page === 2 && <ThesisList {...view} />}
         {page === 3 && <Risk {...view} />}
-        {page === 4 && <Macro {...{ series, refresh, status, stats, news }} economic={access.market} />}
-        {page === 5 && <Journal book={book} trade={trade} />}
-        {page === 6 && <Research {...props} rows={stats.rows} />}
-        {page === 7 && (
-          <Markets
-            book={book}
-            feed={feed}
-            enabled={access.market}
-            institutional={access.institutional}
-            commit={commit}
+        {page === 4 && (
+          <Macro
+            {...{ series, refresh, status, stats, news }}
+            economic={access.market}
+            calendar={access.calendar}
           />
         )}
+        {page === 5 && <Journal book={book} trade={trade} />}
+        {page === 6 && <Research {...props} rows={stats.rows} />}
+        {page === 7 && <Markets book={book} feed={feed} services={access} commit={commit} />}
         {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
@@ -500,11 +501,9 @@ function App() {
               {location.protocol !== 'file:' && (
                 <>
                   <p>
-                    <b>Servizi online.</b> FactSet: {access.institutional ? 'configurato' : 'non configurato'}{' '}
-                    · EODHD: {access.market ? 'configurato' : 'non configurato'} · OpenAI:{' '}
-                    {access.ai ? 'configurato' : 'non configurato'}. In Mercati puoi attivare il flusso
-                    differito dei ticker. L’analista esterno riceve solo quanto approvi prima dell’invio. I
-                    servizi possono avere costi.
+                    <b>Servizi online.</b> In Mercati → Fonti trovi le licenze, le credenziali configurate e
+                    una richiesta di prova scaricabile. I servizi possono avere costi. L’analista esterno
+                    riceve solo quanto approvi prima dell’invio.
                   </p>
                   <p>
                     <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app

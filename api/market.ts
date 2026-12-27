@@ -2,6 +2,8 @@ import { authorize, error, json, payload } from '../server/access.ts'
 import { marketQuery } from '../server/eod.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
+import { lsegConfigured } from '../server/lseg.ts'
+import { calendarConfigured } from '../server/calendar.ts'
 
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
@@ -10,6 +12,8 @@ export async function GET(req: Request) {
     market: active && !!process.env.EODHD_API_TOKEN,
     ai: active && !!process.env.OPENAI_API_KEY,
     institutional: active && configured(),
+    lseg: active && lsegConfigured(),
+    calendar: active && calendarConfigured(),
   })
 }
 export async function POST(req: Request) {

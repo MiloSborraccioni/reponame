@@ -6,6 +6,8 @@ import type { liquidity } from '../server/liquidity'
 import { analyze, dateLabel, fmt, stockKey, type Book, type Position } from './book'
 import { Consensus } from './consensus'
 import { Liquidity } from './liquidity'
+import { Lseg } from './lseg'
+import { Consob } from './consob'
 import { validIsin } from './isin'
 import { checkBook, type Listing, type Snapshot } from './topBook'
 import './instruments.css'
@@ -242,7 +244,7 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
           ))}
         {!enabled && (
           <details>
-            <summary>Abilitare quotazioni, consenso e liquidità</summary>
+            <summary>Alternativa FactSet · quotazioni, consenso e liquidità</summary>
             <p>
               Richiedi FactSet Real-Time Quotes con diritti sulle borse interessate, Estimates e Prices.
               Configura le credenziali nei segreti dell’app privata. Il registro GLEIF è indipendente.
@@ -258,10 +260,12 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
 export function Instruments({
   book,
   enabled,
+  lseg,
   commit,
 }: {
   book: Book
   enabled: boolean
+  lseg: boolean
   commit: (b: Book) => void
 }) {
   const rows = book.demo ? [] : analyze(book).rows
@@ -346,6 +350,8 @@ export function Instruments({
         )}
       </section>
       <Lookup key={`${position?.id}:${isin}`} isin={isin} enabled={enabled} position={position} />
+      <Lseg isin={isin} enabled={lseg} />
+      <Consob isin={isin} />
     </>
   )
 }

@@ -38,6 +38,8 @@ import type ecb from './ecb.json'
 import type releases from './news.json'
 import { MacroIntel } from './macroIntel'
 import { Events } from './markets'
+import { Calendar } from './calendar'
+import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
@@ -396,6 +398,7 @@ export function Macro({
   stats,
   news,
   economic,
+  calendar,
 }: {
   series: typeof ecb
   refresh: () => void
@@ -403,6 +406,7 @@ export function Macro({
   stats: Analysis
   news: typeof releases
   economic: boolean
+  calendar: boolean
 }) {
   const [source, setSource] = useState('Tutte')
   return (
@@ -417,6 +421,12 @@ export function Macro({
         )}
       </div>
       <MacroIntel {...{ series, news, stats }} />
+      {!device && location.protocol !== 'file:' && (
+        <>
+          <Eurostat />
+          <Calendar enabled={calendar} />
+        </>
+      )}
       {economic && <Events />}
       <div className="macrogrid">
         {series.map(({ name, key, unit, points }, i) => {

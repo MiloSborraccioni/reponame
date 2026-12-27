@@ -12,6 +12,8 @@ import {
 } from './market'
 import { FeedPanel, marketData, type Quotes } from './quotes'
 import { Instruments } from './instruments'
+import { Sources } from './sources'
+import type { Services } from './procurement'
 import './markets.css'
 
 const demo: Candidate[] = [
@@ -167,14 +169,14 @@ function savedCodes(key: string): string[] {
 }
 const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
 type MarketProps = {
-  enabled: boolean
-  institutional: boolean
+  services: Services
   book: Book
   feed: Quotes
   commit: (book: Book) => void
 }
-function Explorer({ enabled, institutional, book, feed, commit }: MarketProps) {
-  const [tab, setTab] = useState(institutional || !book.demo ? 'Titoli' : 'Opportunità')
+function Explorer({ services, book, feed, commit }: MarketProps) {
+  const { market: enabled, institutional, lseg } = services
+  const [tab, setTab] = useState(lseg || institutional || !book.demo ? 'Titoli' : 'Opportunità')
   const [venue, setVenue] = useState('MI')
   const [rows, setRows] = useState<Candidate[]>(enabled ? [] : demo)
   const [filter, search] = useState(''),
@@ -248,7 +250,7 @@ function Explorer({ enabled, institutional, book, feed, commit }: MarketProps) {
     <>
       <div className="statusrow market-nav">
         <div className="tabs">
-          {['Titoli', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
+          {['Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
             <button
               key={k}
               disabled={busy}
@@ -263,15 +265,18 @@ function Explorer({ enabled, institutional, book, feed, commit }: MarketProps) {
           ))}
         </div>
         <small>
-          {tab === 'Titoli'
-            ? 'GLEIF · FactSet'
-            : enabled
-              ? 'EODHD · richieste a consumo'
-              : 'Esempi simulati · nessun dato di mercato'}
+          {tab === 'Fonti'
+            ? 'Piano dati'
+            : tab === 'Titoli'
+              ? 'GLEIF · CONSOB · LSEG · FactSet'
+              : enabled
+                ? 'EODHD · richieste a consumo'
+                : 'Esempi simulati · nessun dato di mercato'}
         </small>
       </div>
-      {tab === 'Titoli' && <Instruments book={book} enabled={institutional} commit={commit} />}
-      {!enabled && tab !== 'Titoli' && (
+      {tab === 'Titoli' && <Instruments book={book} enabled={institutional} lseg={lseg} commit={commit} />}
+      {tab === 'Fonti' && <Sources book={book} services={services} />}
+      {!enabled && tab !== 'Titoli' && tab !== 'Fonti' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
@@ -480,7 +485,10 @@ function Explorer({ enabled, institutional, book, feed, commit }: MarketProps) {
 export function Markets(props: MarketProps) {
   return (
     <div className="markets">
-      <Explorer key={`${props.enabled}:${props.institutional}`} {...props} />
+      <Explorer
+        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}`}
+        {...props}
+      />
     </div>
   )
 }
