@@ -1,43 +1,200 @@
-.estimate-row,.news{width:100%;border-top:1px solid var(--weak);font-size:13px;justify-content:space-between;padding:14px 22px;text-align:left}
-.news{display:grid;gap:20px;grid-template-columns:40px 1fr 18px;line-height:1.6}
-.news b{color:var(--mint)}
-.estimate-row:hover,.news:hover{background:#202731}
-.research{margin-top:0}
-.research small{line-height:1.6}
-.research tr{cursor:default}
-details{color:var(--sub);font-size:12px;line-height:1.6}
-summary{cursor:pointer}
-nav .more{display:none}
-@media(min-width:1091px) and (max-width:1340px){nav{gap:15px}nav button{gap:5px;font-size:12px}.search{min-width:0}.search span{display:none}.top{gap:20px}.tools{gap:6px}}
-@media(max-width:950px){.research>section:first-child{max-height:260px;overflow-y:auto}}
-@media(max-width:650px){
-  html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-  main.wrap{padding-bottom:calc(91px + env(safe-area-inset-bottom))}
-  .top{padding-block:12px}
-  nav{position:fixed;bottom:0;left:0;right:0;background:#10141c;border-top:1px solid var(--line);z-index:5;justify-content:space-around;padding-bottom:env(safe-area-inset-bottom);height:calc(64px + env(safe-area-inset-bottom));gap:0}
-  nav button{flex-direction:column;font-size:10px;flex:1;gap:5px}
-  nav button.active{border-color:transparent}
-  nav button svg{width:20px;height:20px}
-  nav button:nth-child(n+5){display:none}
-  nav button.more{display:flex}
-  .compact th:nth-child(n+5),.compact td:nth-child(n+5),.compact th:nth-child(2),.compact td:nth-child(2){display:none}
-  .compact td:nth-child(4),.compact th:nth-child(4){padding-right:15px}
-  .compact td,.compact th{padding-inline:5px}
-  .compact td:first-child,.compact th:first-child{position:static;min-width:unset}
-  .compact td:first-child .instrument b{max-width:105px}
-  .positions:not(.compact) td:first-child{max-width:135px;min-width:125px}
-  .positions:not(.compact) td:first-child .instrument{flex-direction:column;align-items:start}
-  .positions:not(.compact) td:first-child .logo{display:none}
-  .news{grid-template-columns:27px 1fr 15px;padding:12px 15px;gap:12px}
-  .ranges button{min-height:32px}
-  .icon{padding:9px}
-  .results button{min-height:47px}
-  dialog{max-height:90dvh;width:96vw}
-  input:not([type=checkbox]),textarea,select{font-size:16px}
-  input[type=date]{min-width:0;width:100%}
-  .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .fields input{min-width:0}
-  .allocation .select-mini select{font-size:13px}
-  .tape .wrap{height:36px}
-  .journal span,.statusrow p{overflow-wrap:anywhere}
+.estimate-row,
+.news {
+  width: 100%;
+  border-top: 1px solid var(--weak);
+  font-size: 13px;
+  justify-content: space-between;
+  padding: 14px 22px;
+  text-align: left;
+}
+.news {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 40px 1fr 18px;
+  line-height: 1.6;
+}
+.news b {
+  color: var(--mint);
+}
+.estimate-row:hover,
+.news:hover {
+  background: #202731;
+}
+.research {
+  margin-top: 0;
+}
+.research small {
+  line-height: 1.6;
+}
+.research tr {
+  cursor: default;
+}
+details {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.6;
+}
+summary {
+  cursor: pointer;
+}
+nav .more {
+  display: none;
+}
+@media (min-width: 1091px) and (max-width: 1340px) {
+  nav {
+    gap: 15px;
+  }
+  nav button {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .search {
+    min-width: 0;
+  }
+  .search span {
+    display: none;
+  }
+  .top {
+    gap: 20px;
+  }
+  .tools {
+    gap: 6px;
+  }
+}
+@media (max-width: 950px) {
+  .research > section:first-child {
+    max-height: 260px;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 650px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main.wrap {
+    padding-bottom: calc(91px + env(safe-area-inset-bottom));
+  }
+  .top {
+    padding-block: 12px;
+  }
+  nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #10141c;
+    border-top: 1px solid var(--line);
+    z-index: 5;
+    justify-content: space-around;
+    padding-bottom: env(safe-area-inset-bottom);
+    height: calc(64px + env(safe-area-inset-bottom));
+    gap: 0;
+  }
+  nav button {
+    flex-direction: column;
+    font-size: 10px;
+    flex: 1;
+    gap: 5px;
+  }
+  nav button.active {
+    border-color: transparent;
+  }
+  nav button svg {
+    width: 20px;
+    height: 20px;
+  }
+  nav button:nth-child(n + 5) {
+    display: none;
+  }
+  nav button.more {
+    display: flex;
+  }
+  .compact th:nth-child(n + 5),
+  .compact td:nth-child(n + 5),
+  .compact th:nth-child(2),
+  .compact td:nth-child(2) {
+    display: none;
+  }
+  .compact td:nth-child(4),
+  .compact th:nth-child(4) {
+    padding-right: 15px;
+  }
+  .compact td,
+  .compact th {
+    padding-inline: 5px;
+  }
+  .compact td:first-child,
+  .compact th:first-child {
+    position: static;
+    min-width: unset;
+  }
+  .compact td:first-child .instrument b {
+    max-width: 105px;
+  }
+  .positions:not(.compact) td:first-child {
+    max-width: 135px;
+    min-width: 125px;
+  }
+  .positions:not(.compact) td:first-child .instrument {
+    flex-direction: column;
+    align-items: start;
+  }
+  .positions:not(.compact) td:first-child .logo {
+    display: none;
+  }
+  .news {
+    grid-template-columns: 27px 1fr 15px;
+    padding: 12px 15px;
+    gap: 12px;
+  }
+  .ranges button {
+    min-height: 32px;
+  }
+  .icon {
+    padding: 9px;
+  }
+  .results button {
+    min-height: 47px;
+  }
+  dialog {
+    max-height: 90dvh;
+    width: 96vw;
+  }
+  input:not([type='checkbox']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+  input[type='date'] {
+    min-width: 0;
+    width: 100%;
+    appearance: none;
+    min-height: 42px;
+  }
+  input[type='date']::-webkit-date-and-time-value {
+    text-align: left;
+    min-width: 0;
+  }
+  .dialog-body,
+  .dialog-body form {
+    min-width: 0;
+    width: 100%;
+  }
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fields input {
+    min-width: 0;
+  }
+  .allocation .select-mini select {
+    font-size: 13px;
+  }
+  .tape .wrap {
+    height: 36px;
+  }
+  .journal span,
+  .statusrow p {
+    overflow-wrap: anywhere;
+  }
 }
