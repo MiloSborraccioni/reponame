@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.local
+*.csv
+*.xlsx
+*.pdf
+*.private.*
+.env*
+.DS_Store
+playwright-report/
+test-results/

@@ -1,0 +1,142 @@
+import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
+import {Download,FileUp,X} from 'lucide-react'
+import {type Book,type Stock,type Position,type Thesis,type Trade,readCSV,csv,makeBook,updated,execute,stockKey,today,fmt,eur,pct,dateLabel} from './book'
+import {Logo} from './visuals'
+import {exchange,sample} from './sample'
+
+export function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{const el=dialog.current!;el.showModal();return()=>el.close()},[])
+  return <dialog ref={dialog} onCancel={onClose} aria-label={title} onClick={e=>{if(e.target===dialog.current)onClose()}}>
+    <div className="dialog-body"><div className="panel-title"><h2>{title}</h2><button aria-label="Chiudi" className="icon" onClick={onClose}><X size={19}/></button></div>{children}</div>
+  </dialog>
+}
+export function saveFile(name:string,text:string){
+  const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
+  const link=document.createElement('a')
+  link.href=url;link.download=name;link.click()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+type Props={book:Book;commit:(b:Book)=>void}
+function ErrorLine({message}:{message:string}){return message?<p className="error" role="alert">{message}</p>:null}
+const numeric=(v:string)=>Number(v.replace(',','.'))
+function Num({label,value,change}:{label:string;value:string;change:(v:string)=>void}){
+  return <label>{label}<input inputMode="decimal" value={value} onChange={e=>change(e.target.value)}/></label>
+}
+export function DataForm({book,commit,fx}:{fx:typeof exchange}&Props){
+  const [tab,setTab]=useState(book.demo?'Importa':'Quotazioni')
+  const [stocks,setStocks]=useState<Stock[]>()
+  const [prices,setPrices]=useState(book.stocks.map(s=>String(s.price)))
+  const [rate,setRate]=useState(String(book.fx)),[date,setDate]=useState(today()),[error,setError]=useState('')
+  const [fxDate,setFxDate]=useState(book.fxDate)
+  const [fresh,setFresh]=useState(book.demo)
+  const [confirm,setConfirm]=useState(false)
+  async function load(file?:File){
+    setStocks(undefined);setError('');setConfirm(false)
+    if(!file)return
+    try{
+      if(file.size>2_000_000)throw Error('Massimo 2 MB.')
+      setStocks(readCSV(await file.text()))
+    }catch(e){setError((e as Error).message)}
+  }
+  function submit(e:FormEvent){
+    e.preventDefault()
+    try{
+      if(date>today())throw Error('La data è futura.')
+      const rateDate=fxDate||date
+      if(tab==='Quotazioni'){
+        if(prices.some(p=>!(numeric(p)>0&&numeric(p)<=1e12)))throw Error('Controlla i prezzi.')
+        const next=book.stocks.map((s,i)=>({...s,price:numeric(prices[i]),change:undefined,dayEUR:undefined}))
+        commit(updated(book,next,numeric(rate),rateDate,date))
+      }else if(stocks){
+        if(!confirm)throw Error('Conferma la sostituzione prima di importare.')
+        commit(fresh?makeBook(stocks,numeric(rate),rateDate,date):updated(book,stocks,numeric(rate),rateDate,date))
+      }
+    }catch(e){setError((e as Error).message)}
+  }
+  return <form onSubmit={submit}>
+    <div className="tabs">{['Importa','Quotazioni','Esporta'].map(k=><button type="button" key={k} className={tab===k?'selected':''} onClick={()=>{setTab(k);setError('');setConfirm(false)}}>{k}</button>)}</div>
+    {tab==='Esporta'?<>
+      <p>I dati restano in questo browser. Esporta prima di cancellare i dati del sito o cambiare dispositivo. Conserva i file in un luogo protetto.</p>
+      <button type="button" className="secondary" onClick={()=>saveFile('posizioni.csv',csv(book.stocks))}><Download/> Posizioni CSV</button>
+      <button type="button" className="secondary" onClick={()=>saveFile('registro-meridian.json',JSON.stringify(book,null,2))}><Download/> Archivio JSON per consultazione</button>
+      {!book.demo&&<><label className="check"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/> Elimina il portafoglio salvato nel browser, incluse tesi e diario</label><button className="secondary red" type="button" disabled={!confirm} onClick={()=>commit(sample())}>Ripristina demo</button></>}
+    </>:<>
+      {tab==='Importa'?<>
+        <p>Importa tutte le posizioni aperte in CSV, con importi nella valuta di quotazione. La colonna change è la variazione di seduta in percentuale, dayEUR quella in euro. Entrambe facoltative. Non è un collegamento a Banca Sella.</p>
+        <button type="button" className="text-button" onClick={()=>saveFile('modello.csv',csv(sample().stocks.slice(0,2)))}><Download/> Scarica modello CSV</button>
+        <label className="upload"><FileUp/> Seleziona CSV<input type="file" accept=".csv,text/csv" onChange={e=>load(e.target.files?.[0])}/></label>
+        {stocks&&<p className="green">{stocks.length} posizioni · {stocks.map(s=>s.symbol).join(', ')}</p>}
+        {!book.demo&&<label className="check"><input type="checkbox" checked={fresh} onChange={e=>{setFresh(e.target.checked);setConfirm(false)}}/> Nuovo portafoglio (azzera anche diario, storico e tesi)</label>}
+      </>:<>
+        <p>Aggiorna le ultime quotazioni nella valuta indicata. Una rilevazione per data; sullo stesso giorno sostituisce la precedente. Le variazioni della vecchia seduta vengono rimosse.</p>
+        <div className="fields">{book.stocks.map((s,i)=><Num key={stockKey(s)} label={s.symbol+' · '+s.currency} value={prices[i]} change={p=>setPrices(prices.map((x,j)=>i===j?p:x))}/>)}</div>
+      </>}
+      <div className="fields"><label>Data rilevazione<input type="date" required={!fresh||tab==='Quotazioni'} max={today()} value={date} onChange={e=>setDate(e.target.value)}/></label><Num label="USD per 1 EUR" value={rate} change={v=>{setRate(v);setFxDate('')}}/></div>
+      <button type="button" className="text-button" onClick={()=>{setRate(String(fx.value));setFxDate(fx.date)}}>Usa BCE · {fmt(fx.value,4)} del {dateLabel(fx.date)}</button>
+      {tab==='Importa'&&<label className="check"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Confermo la sostituzione {fresh?'di tutti i dati locali':'di tutte le posizioni, conservando diario, storico e tesi'}.</label>}
+      <ErrorLine message={error}/><button className="primary" disabled={tab==='Importa'&&!stocks}>{tab==='Importa'?'Importa portafoglio':'Salva rilevazione'}</button>
+    </>}
+  </form>
+}
+
+export function TradeForm({book,commit,initial}:{initial?:string}&Props){
+  const [id,setId]=useState(initial??(book.stocks[0]?stockKey(book.stocks[0]):''))
+  const stock=book.stocks.find(s=>stockKey(s)===id)
+  const [type,setType]=useState<Trade['type']>('Acquisto')
+  const [error,setError]=useState('')
+  function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault()
+    const form=new FormData(e.currentTarget), get=(key:string)=>String(form.get(key)??'').trim()
+    try{
+      const qty=numeric(get('qty')),price=numeric(get('price'))
+      const s=stock??readCSV(csv([{symbol:get('symbol').toUpperCase(),exchange:get('exchange').toUpperCase(),name:get('name'),sector:get('sector'),currency:get('currency') as Stock['currency'],price,cost:price,quantity:qty}]))[0]
+      if(!stock&&book.stocks.some(x=>stockKey(x)===stockKey(s)))throw Error('Titolo già presente: selezionalo dall’elenco.')
+      commit(execute(book,{symbol:stockKey(s),type,date:get('date'),qty,price,fx:numeric(get('fx')),fee:numeric(get('fee')),tactical:form.has('tactical'),note:get('note')},s))
+    }catch(e){setError((e as Error).message)}
+  }
+  return <form onSubmit={submit}>
+    <p>Registrazione locale · nessun ordine inviato alla banca. {book.demo?'Stai modificando il portafoglio demo.':''}</p>
+    <label>Titolo<select value={id} onChange={e=>{setId(e.target.value);if(!e.target.value)setType('Acquisto')}}>{book.stocks.map(s=><option key={stockKey(s)} value={stockKey(s)}>{s.name} · {s.currency}</option>)}<option value="">+ Nuova azione</option></select></label>
+    {!stock&&<div className="fields">{[['name','Società'],['symbol','Ticker'],['exchange','Borsa'],['sector','Settore']].map(([key,label])=><label key={key}>{label}<input required name={key}/></label>)}<label>Valuta<select name="currency"><option>EUR</option><option>USD</option></select></label></div>}
+    <div className="fields">
+      <label>Operazione<select value={type} onChange={e=>setType(e.target.value as Trade['type'])}><option>Acquisto</option>{stock&&<><option>Vendita</option><option>Dividendo</option></>}</select></label>
+      <label>Data<input name="date" type="date" min={book.asOf} max={today()} defaultValue={today()} required/></label>
+      <label>Quantità {stock&&`(in carico: ${stock.quantity})`}<input name="qty" inputMode="decimal" required/></label>
+      <label>{type==='Dividendo'?'Dividendo unitario':'Prezzo unitario'}<input key={id+type} name="price" defaultValue={type==='Dividendo'?'':stock?.price} inputMode="decimal" required/></label>
+      <label>Costi in valuta titolo<input name="fee" inputMode="decimal" defaultValue="0" required/></label>
+      <label>USD per 1 EUR<input name="fx" defaultValue={book.fx} inputMode="decimal" required/></label>
+    </div>
+    <label className="check"><input name="tactical" type="checkbox"/>Operazione tattica</label>
+    <label>Motivazione<textarea name="note" rows={2}/></label>
+    <p>I prezzi di mercato esistenti non cambiano. Aggiornali da Dati dopo aver inserito gli eseguiti. Le operazioni si registrano in ordine cronologico.</p>
+    <ErrorLine message={error}/><button className="primary">Registra operazione</button>
+  </form>
+}
+
+export const blank:Thesis={strategy:'Growth',state:'Da definire',idea:'',watch:'',invalid:'',review:'',target:'',floor:''}
+export function Dossier({s,book,commit,trade}:Props&{s:Position;trade:()=>void}){
+  const [th,setTh]=useState(book.theses[s.id]??blank)
+  const field=(key:keyof Thesis)=>({value:th[key],onChange:(e:{target:{value:string}})=>setTh({...th,[key]:e.target.value})})
+  const [error,setError]=useState('')
+  function submit(e:FormEvent){
+    e.preventDefault()
+    if([th.floor,th.target].some(v=>v&&!(numeric(v)>0&&Number.isFinite(numeric(v))))||(th.target&&th.floor&&numeric(th.floor)>=numeric(th.target)))return setError('Controlla i prezzi: la soglia inferiore deve precedere l’obiettivo.')
+    commit({...book,theses:{...book.theses,[s.id]:th}})
+  }
+  return <form onSubmit={submit}>
+    <div className="instrument"><Logo s={s.symbol}/><b>{s.name}<small>{s.id} · {s.sector}</small></b><button type="button" className="secondary" onClick={trade}>Operazione</button></div>
+    <div className="summary"><div>Valore<b>{eur(s.value)}</b></div><div>Carico · {s.currency}<b>{fmt(s.cost,3)}</b></div><div>Ultimo · {s.currency}<b>{fmt(s.price)}</b></div><div>Dal carico<b>{pct(s.ret)}</b></div></div>
+    <div className="fields"><label>Strategia<input {...field('strategy')}/></label><label>Stato<select {...field('state')}>{['Da definire','Valida','In revisione','Invalidata'].map(x=><option key={x}>{x}</option>)}</select></label></div>
+    <label>Tesi di investimento<textarea {...field('idea')} rows={3} placeholder="Perché possedere questa società?"/></label>
+    <label>Indicatori da monitorare<textarea {...field('watch')} rows={2} placeholder="Ricavi, ordini, margine, flusso di cassa…"/></label>
+    <label>Condizioni di invalidazione<textarea {...field('invalid')} rows={2}/></label>
+    <div className="fields">
+      <label>Soglia inferiore · {s.currency}<input {...field('floor')} inputMode="decimal"/></label>
+      <label>Obiettivo · {s.currency}<input {...field('target')} inputMode="decimal"/></label>
+    </div>
+    <label>Prossima revisione<input type="date" {...field('review')}/></label>
+    <p>Le soglie generano avvisi locali sui prezzi caricati, non ordini automatici.</p>
+    <ErrorLine message={error}/><button className="primary">Salva tesi</button>
+  </form>
+}

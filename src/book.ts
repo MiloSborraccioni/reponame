@@ -1,0 +1,117 @@
+import Papa from 'papaparse'
+
+export type Stock = {
+  symbol:string; name:string; exchange:string; sector:string; currency:'EUR'|'USD';
+  quantity:number; cost:number; price:number; change?:number; dayEUR?:number
+}
+export type Thesis = {
+  strategy:string; idea:string; watch:string; invalid:string; review:string;
+  state:string; target:string; floor:string
+}
+export type Trade = {
+  symbol:string; type:'Acquisto'|'Vendita'|'Dividendo'; date:string; qty:number;
+  price:number; fee:number; fx:number; tactical:boolean; note:string
+}
+export type Execution = Trade & {cash:number; realized:number; name:string; currency:string}
+export type Book = {
+  demo:boolean; stocks:Stock[]; fx:number; fxDate:string; asOf:string;
+  theses: Record<string,Thesis>; trades:Execution[]; snapshots:{date:string;value:number}[];
+}
+export const fmt=(n:number,digits=2)=>n.toLocaleString('it-IT',{minimumFractionDigits:digits,maximumFractionDigits:digits})
+export const eur=(n:number)=>fmt(n)+' €'
+export const signed=(n:number)=> (n>0?'+':'')+fmt(n)
+export const pct=(n:number)=>signed(n)+'%'
+export const tone=(n:number)=>n>0?'green':n<0?'red':''
+export const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Rome'})
+export const dateLabel=(date:string)=>date ? new Date(date+'T12:00:00Z').toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/Rome'}):'Senza data'
+export const total=(xs:number[])=>xs.reduce((s,x)=>s+x,0)
+export const stockKey=(s:Stock)=>`${s.exchange}:${s.symbol}`
+export function analyze({stocks,fx}:Book) {
+  const values=stocks.map(s=>s.quantity*s.price/(s.currency==='USD'?fx:1))
+  const nav=total(values)
+  const rows=stocks.map((s,i)=>{
+    const value=values[i], basis=s.cost*s.quantity/(s.currency==='USD'?fx:1)
+    return {...s,id:stockKey(s),value,weight:nav?value/nav*100:0,pl:value-basis,ret:100*(s.price/s.cost-1)}
+  }).sort((a,b)=>b.value-a.value)
+  const pl=total(rows.map(s=>s.pl))
+  const day=rows.length && rows.every(s=>s.dayEUR!=null) ? total(rows.map(s=>s.dayEUR!)):null
+  return {rows,nav,pl,day,basis:nav-pl,top:total(rows.slice(0,3).map(s=>s.weight)),usd:total(rows.filter(s=>s.currency==='USD').map(s=>s.value))}
+}
+export type Analysis=ReturnType<typeof analyze>
+export type Position=Analysis['rows'][number]
+export const fields = ['symbol','name','exchange','sector','currency','quantity','cost','price','change','dayEUR']
+export function csv(stocks:Stock[]){
+  return Papa.unparse({fields,data:stocks.map(s=>fields.map(k=>s[k as keyof Stock]))},{delimiter:';',escapeFormulae:/^[=+@\t\r]|^-[^\d]/})
+}
+const number=(v:string)=>Number(v.trim().replace(',','.'))
+const positive=(n:number)=>Number.isFinite(n)&&n>0&&n<=1e12
+export function readCSV(text:string):Stock[] {
+  if(text.length>2_000_000)throw Error('File troppo grande (massimo 2 MB).')
+  const {data,errors,meta}=Papa.parse<Record<string,string>>(text.trim(),{header:true,skipEmptyLines:'greedy',transform:v=>v.trim()})
+  if(errors.length||!data.length||data.length>500||!fields.slice(0,8).every(f=>meta.fields?.includes(f)))throw Error('CSV non riconosciuto. Usa il modello con intestazioni e massimo 500 righe.')
+  const seen=new Set<string>()
+  return data.map((r,i)=>{
+    const {symbol,name,exchange,sector,currency}=r
+    const quantity=number(r.quantity),cost=number(r.cost),price=number(r.price)
+    const change=r.change?number(r.change):undefined,dayEUR=r.dayEUR?number(r.dayEUR):undefined
+    const validCode=(s:string)=>/^[A-Z0-9][A-Z0-9.-]{0,15}$/.test(s)
+    if(!validCode(symbol)||!validCode(exchange)||![name,sector].every(s=>s&&s.length<=100&&!/^[=+@\-]/.test(s))||
+      (currency!=='EUR'&&currency!=='USD')||![quantity,cost,price].every(positive)||
+      (change!=null&&(!Number.isFinite(change)||change<=-100))||(dayEUR!=null&&!Number.isFinite(dayEUR)))throw Error(`Riga ${i+2}: controlla simbolo, borsa, valuta e numeri positivi senza separatori delle migliaia.`)
+    const s:Stock={symbol,name,exchange,sector,currency,quantity,cost,price,change,dayEUR}
+    if(seen.has(stockKey(s))) throw Error(`Riga ${i+2}: posizione duplicata.`)
+    seen.add(stockKey(s))
+    return s
+  })
+}
+
+export function makeBook(stocks:Stock[],fx:number,fxDate:string,asOf='',demo=false):Book {
+  if(!positive(fx)) throw Error('Cambio EUR/USD non valido.')
+  const book:Book={stocks,fx,fxDate,asOf,demo,trades:[],theses:{},snapshots:[]}
+  return recordValue(book)
+}
+function recordValue(book:Book) {
+  if(!book.asOf)return book
+  const snapshots=book.snapshots.filter(p=>p.date!==book.asOf)
+  snapshots.push({date:book.asOf,value:analyze(book).nav})
+  return {...book,snapshots}
+}
+export function updated(book:Book,stocks:Stock[],fx:number,fxDate:string,date:string){
+  if(book.asOf && date<book.asOf)throw Error('La data precede l’ultima rilevazione.')
+  if(!positive(fx)) throw Error('Cambio EUR/USD non valido.')
+  for(const s of stocks){
+    const prev=book.stocks.find(x=>stockKey(x)===stockKey(s))
+    if(prev && prev.currency!==s.currency)throw Error(`Valuta variata per ${s.symbol}. Crea un nuovo portafoglio.`)
+  }
+  return recordValue({...book,stocks,fx,fxDate,asOf:date})
+}
+
+// Snapshot accounting: the opening price already includes any historical costs.
+// New fees are in the instrument currency. No historical FX or fiscal P/L inferred.
+export function execute(book:Book,t:Trade,newStock?:Stock):Book {
+  const old=book.stocks.find(x=>stockKey(x)===t.symbol)
+  const s=old??newStock
+  if(!s||(!old&&t.type!=='Acquisto')||stockKey(s)!==t.symbol)throw Error('Titolo non valido.')
+  if(!t.date||t.date>today()||t.date<book.asOf) throw Error('Data non valida: inserisci operazioni in ordine cronologico, non future.')
+  if(![t.qty,t.price,t.fx].every(positive)||!Number.isFinite(t.fee)||t.fee<0)throw Error('Controlla prezzo, quantità, cambio e costi.')
+  const buy=t.type==='Acquisto',div=t.type==='Dividendo'
+  const held=old?.quantity??0
+  if(!buy&&t.qty>held)throw Error('Quantità superiore alla posizione disponibile.')
+  const qty=held+(div?0:buy?t.qty:-t.qty)
+  const gross=t.price*t.qty, fx=s.currency==='USD'?t.fx:1
+  const cash=((buy?-1:1)*gross-t.fee)/fx
+  const realized=buy?0:div?cash:((t.price-s.cost)*t.qty-t.fee)/fx
+  const row={...s,quantity:qty,cost:buy?(held*s.cost+gross+t.fee)/qty:s.cost}
+  const stocks=book.stocks.filter(x=>stockKey(x)!==t.symbol)
+  if(qty>1e-10)stocks.push(row)
+  const trades=[{...t,fx,name:s.name,currency:s.currency,cash,realized},...book.trades]
+  return recordValue({...book,trades,asOf:t.date,stocks:stocks.map(x=>({...x,change:undefined,dayEUR:undefined}))})
+}
+
+export function stress(rows:Position[],sector:string,shock:number,dollar:number){
+  return rows.map(s=> {
+    const equity=sector==='Tutti'||sector===s.sector?shock/100:0
+    const fx=s.currency==='USD'?dollar/100:0
+    return {...s,impact:s.value*((1+equity)*(1+fx)-1)}
+  })
+}
