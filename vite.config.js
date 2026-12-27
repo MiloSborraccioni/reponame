@@ -1,15 +1,15 @@
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
-import { macroEndpoint } from './server.mjs'
+import { api } from './server.mjs'
 
 export default {
   plugins: [
     react(),
     viteSingleFile(),
     {
-      name: 'ecb',
+      name: 'meridian-api',
       configureServer(server) {
-        server.middlewares.use(macroEndpoint)
+        server.middlewares.use(api)
       },
     },
   ],

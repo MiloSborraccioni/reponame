@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises'
-import { readSeries, readNews } from '../server.mjs'
+import { readSeries, readNews } from '../server/macro.mjs'
 
 const [data, news] = await Promise.all([readSeries(), readNews()])
 console.table(data.map((s) => ({ serie: s.name, ...s.points.at(-1) })))
