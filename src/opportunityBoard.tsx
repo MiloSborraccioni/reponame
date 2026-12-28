@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
-import { dateLabel, fmt, pct } from './book'
+import { analyze, dateLabel, fmt, pct, type Analysis, type Book } from './book'
+import { IdeaScenarios, portfolioFit, SectorChecks } from './opportunityTools'
 import { marketDate, validCode, venues, type Candidate, type Report } from './market'
 import { MarketError } from './marketData'
 import { Intraday } from './intraday'
@@ -24,6 +25,7 @@ import { conflict, type Pair } from './reconciliation'
 import './opportunities.css'
 
 type Props = {
+  book?: Book
   strategy?: Strategy
   chooseStrategy?: (strategy: Strategy) => void
   rows?: Candidate[]
@@ -73,6 +75,7 @@ function PartialAnalysis({ report }: { report: Report }) {
 
 function Card({
   idea,
+  holdings,
   review,
   rank,
   saved,
@@ -83,6 +86,7 @@ function Card({
   radar,
 }: {
   idea: Idea
+  holdings?: Analysis
   rank: number
   source?: string
   review: Extract<Review, { status: 'qualified' }>
@@ -140,6 +144,13 @@ function Card({
           <p>{review.stress}</p>
         </details>
         <p>{review.watch}</p>
+        {holdings && (
+          <p className="idea-fit">
+            <b>Nel portafoglio · </b>
+            {portfolioFit(idea, holdings)}
+          </p>
+        )}
+        <IdeaScenarios idea={idea} />
       </div>
       <div className="idea-links">
         <button className="secondary" disabled={busy} onClick={() => report(code)}>
@@ -156,6 +167,7 @@ function Card({
 }
 
 export function Opportunities({
+  book,
   strategy: controlledStrategy,
   chooseStrategy,
   rows,
@@ -173,6 +185,7 @@ export function Opportunities({
   ...actions
 }: Props) {
   const [localStrategy, chooseLocal] = useState<Strategy>('core')
+  const holdings = useMemo(() => (book && !book.demo && !demo ? analyze(book) : undefined), [book, demo])
   const strategy = controlledStrategy ?? localStrategy
   const [filters, setFilters] = useState(noFilters)
   const [now, setNow] = useState(Date.now)
@@ -525,9 +538,10 @@ export function Opportunities({
                     {partial.map(({ code, reason, idea, name }) => {
                       const report = checks[code]
                       const ready = typeof report === 'object'
+                      const listing = idea ?? rows?.find((row) => row.code === code)
                       const title = idea?.name || name || (ready && report.name)
                       return (
-                        <li key={code}>
+                        <li key={`${code}:${listing?.isin}:${listing?.sector}`}>
                           <span>
                             <b>{code}</b> {title && `· ${title}`}
                             <small>{reason}</small>
@@ -544,6 +558,9 @@ export function Opportunities({
                             )}
                             {typeof report === 'string' && <small className="amber">{report}</small>}
                           </span>
+                          {listing?.sector && screenFailures.get(code) !== 'duplicate' && (
+                            <SectorChecks sector={listing.sector} />
+                          )}
                           {!demo && canLoad(code) && (
                             <>
                               {ready && (
@@ -584,8 +601,9 @@ export function Opportunities({
                 <div className="idea-grid">
                   {selected.map(({ idea, review }, index) => (
                     <Card
-                      key={idea.code}
+                      key={`${idea.code}:${idea.isin}:${idea.date}:${idea.pe}`}
                       idea={idea}
+                      holdings={holdings}
                       review={review}
                       rank={index + 1}
                       source={

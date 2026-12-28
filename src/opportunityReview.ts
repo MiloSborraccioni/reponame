@@ -27,15 +27,23 @@ const excluded = (reason: string): Review => ({ status: 'excluded', reason })
 const age = (day: string, period: Period) => (Date.parse(day) - Date.parse(period.date)) / 86400000
 
 // A bank's deposits and an industrial company's debt cannot be tested on the same basis.
+export function sectorModel(sector: string) {
+  if (/real estate|immobiliar|\breit/i.test(sector)) return 'property'
+  if (/insuran|assicur/i.test(sector)) return 'insurance'
+  if (/bank|banc/i.test(sector)) return 'bank'
+  if (/financ|finanz/i.test(sector)) return 'financial'
+}
+
 export function modelLimit({ sector }: Idea) {
   if (missingSector(sector)) return 'Settore non identificato: non è possibile scegliere il modello.'
-  if (/real estate|immobiliar|\breit/i.test(sector))
+  const model = sectorModel(sector)
+  if (model === 'property')
     return 'Immobiliare · Verifica LTV ≤ 45%, occupazione ≥ 90% e FFO per azione stabile o in crescita. Il debito su attivo non è un LTV.'
-  if (/insuran|assicur/i.test(sector))
+  if (model === 'insurance')
     return 'Assicurazioni · Verifica Solvency II ≥ 150% e, per il ramo danni, combined ratio sotto il 100%.'
-  if (/bank|banc/i.test(sector))
+  if (model === 'bank')
     return 'Banche · Verifica CET1 almeno 2 punti sopra il requisito specifico e crediti deteriorati lordi ≤ 5% degli impieghi.'
-  if (/financ|finanz/i.test(sector))
+  if (model === 'financial')
     return 'Finanziari · Distingui banca, assicurazione e gestore. Verifica ROE su patrimonio medio ≥ 10% e requisiti di capitale del comparto.'
 }
 
@@ -70,7 +78,7 @@ export function sectorEvidence(idea: Idea, report: Report, day: string) {
     age(day, current) > 550
   )
     return 'Identità, valuta o data da verificare prima di utilizzare i rapporti.'
-  const property = /real estate|immobiliar|\breit/i.test(idea.sector)
+  const property = sectorModel(idea.sector) === 'property'
   const ratios: string[] = []
   const ratio = (label: string, n: number | null, d: number | null) => {
     if (n !== null && d !== null && d > 0 && Number.isFinite(d) && Number.isFinite((n / d) * 100))

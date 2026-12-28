@@ -652,6 +652,7 @@ function Explorer({
           {euler && (
             <Opportunities
               key={`euler-${venue}`}
+              book={feed.marked ?? book}
               strategy={strategy}
               chooseStrategy={setStrategy}
               euler
@@ -719,6 +720,7 @@ function Explorer({
           {!catalog && !euler && (
             <Opportunities
               key={venue}
+              book={feed.marked ?? book}
               strategy={strategy}
               chooseStrategy={setStrategy}
               savePair={savePair}
