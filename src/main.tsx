@@ -23,6 +23,9 @@ import {
   PanelLeftOpen,
   Sparkles,
   Cloud,
+  RadioTower,
+  Landmark,
+  Library,
 } from 'lucide-react'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
@@ -51,6 +54,7 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { feedIdentity } from './market'
 import { SubscriptionMonitor } from './subscriptionMonitor'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -70,6 +74,12 @@ import { PeerDesk } from './peerDesk'
 import './studio.css'
 import { useVault, VaultDesk } from './vaultDesk'
 import './vault.css'
+import { AccountingDesk } from './accountingDesk'
+import { FilingsDesk } from './filingsDesk'
+import { Intelligence } from './intelligence'
+import { PushDesk } from './pushDesk'
+import { RiskLab } from './riskLab'
+import { ControlDeck } from './controlDeck'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -85,9 +95,12 @@ const sections = [
   { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Modelli e scenari' },
   { name: 'Mercati', icon: Orbit, hint: 'Listini e opportunità' },
   { name: 'Analista', icon: Sparkles, hint: 'Comitato di analisi' },
+  { name: 'Intelligence', icon: RadioTower, hint: 'Briefing, eventi e monitor' },
+  { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
+  { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 5, 7, 4, 8, 2, 6, 3]
+const navigation = [0, 1, 5, 10, 7, 9, 4, 11, 8, 2, 6, 3]
 const groups: Record<number, string> = {
   0: 'Gestione',
   7: 'Ricerca',
@@ -261,7 +274,7 @@ function Launch() {
 
 function App({ first }: { first: Book }) {
   const [book, setBook] = useState(first),
-    [page, setPage] = useState(0)
+    [page, setPage] = useState(location.hash === '#intelligence' ? 9 : 0)
   const [dialog, show] = useState<Dialog>(null),
     [symbol, setSymbol] = useState(''),
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
@@ -309,7 +322,7 @@ function App({ first }: { first: Book }) {
     !device && !localSource && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
     !dialog && page === 0 && !saving.current,
     (next) => {
-      feed.configure()
+      if (feedIdentity(book.stocks) !== feedIdentity(next.stocks) || book.demo !== next.demo) feed.configure()
       setBook(next)
     },
   )
@@ -530,6 +543,14 @@ function App({ first }: { first: Book }) {
     return () => window.removeEventListener('keydown', keys)
   }, [])
   const day = today()
+  const openBriefing = useEffectEvent((event: MessageEvent) => {
+    if (event.data === 'open-intelligence' && !dialog && page === 0) go(9)
+  })
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    navigator.serviceWorker.addEventListener('message', openBriefing)
+    return () => navigator.serviceWorker.removeEventListener('message', openBriefing)
+  }, [])
   const plan = useMemo(() => agenda(stats.rows, book.theses, day), [stats, book.theses, day])
   const count = plan.active
   const view = { book: visibleBook, stats, open },
@@ -741,7 +762,7 @@ function App({ first }: { first: Book }) {
           <section className="panel pad fresh-summary">
             <div>
               <b>
-                Solo prezzi entro 15 minuti · {feed.freshCount}/{stats.rows.length}
+                Valorizzabili entro 15 minuti · {feed.freshCount}/{stats.rows.length}
               </b>
               <small>
                 Controvalore parziale.{' '}
@@ -755,6 +776,17 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
+            {charts && (
+              <ControlDeck
+                book={book}
+                stats={stats}
+                feed={feed}
+                go={go}
+                showVault={() => show('Sincronizzazione')}
+                vault={vault}
+                hidden={hidden}
+              />
+            )}
             <Pulse
               stats={stats}
               plan={plan}
@@ -859,7 +891,12 @@ function App({ first }: { first: Book }) {
           </>
         )}
         {page === 2 && <ThesisList {...view} />}
-        {page === 3 && <Risk {...view} initial={shock} />}
+        {page === 3 && (
+          <>
+            <Risk {...view} initial={shock} />
+            <RiskLab book={visibleBook} />
+          </>
+        )}
         {page === 4 && (
           <Macro
             {...{ series, refresh, status, stats, news }}
@@ -886,6 +923,13 @@ function App({ first }: { first: Book }) {
           />
         )}
         {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
+        {page === 9 && (
+          <Intelligence {...view} go={go}>
+            {vault.available && !book.demo && <PushDesk />}
+          </Intelligence>
+        )}
+        {page === 10 && <AccountingDesk book={book} onChange={commit} />}
+        {page === 11 && <FilingsDesk book={book} onChange={commit} />}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
@@ -942,7 +986,15 @@ function App({ first }: { first: Book }) {
           )}
           {dialog === 'Sincronizzazione' && <VaultDesk vault={vault} book={book} />}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
-          {dialog === 'Avvisi' && <ReviewQueue plan={plan} open={open} />}
+          {dialog === 'Avvisi' && (
+            <>
+              <button className="secondary vault-link" onClick={() => go(9)}>
+                <RadioTower />
+                Apri Intelligence
+              </button>
+              <ReviewQueue plan={plan} open={open} />
+            </>
+          )}
           {dialog === 'Qualità dei dati' && (
             <DataHealth {...view} feed={feed} go={go} estimate={estimate} data={() => show('Dati')} />
           )}

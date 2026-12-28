@@ -1,6 +1,7 @@
 import { calendarDate, makeBook, readCSV, stockKey, validFx, type Book, type Thesis } from './book.ts'
 import { attachActivity, parseActivity } from './activity.ts'
 import { withArchiveLock } from './archiveWrite.ts'
+import { validAccounting } from './accounting.ts'
 
 export const storageKey = 'meridian.v1'
 
@@ -16,6 +17,8 @@ export function readArchive(raw: string): Book {
   const invalid = 'Archivio locale incompleto o non valido. I dati sono conservati: non cancellarli.'
   if (
     typeof b?.demo !== 'boolean' ||
+    (b.accounting !== undefined && !validAccounting(b.accounting)) ||
+    (b.evidence !== undefined && (!record(b.evidence) || !Object.values(b.evidence).every(text))) ||
     !validFx(b.fx) ||
     !dated(b.fxDate) ||
     !dated(b.asOf) ||
