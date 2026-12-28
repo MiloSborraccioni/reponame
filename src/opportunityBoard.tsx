@@ -294,8 +294,8 @@ export function Opportunities({
         {venue === 'MI' && !demo && (
           <p>
             La conferma riguarda la fonte selezionata. Se richiedi il confronto tra i bilanci, la conferma
-            viene sospesa in questa sessione se non si possono verificare identità e periodo, non ci sono
-            voci confrontabili o uno scarto supera il 2%. Le voci mancanti non sono zeri.
+            viene sospesa in questa sessione se non si possono verificare identità e periodo, non ci sono voci
+            confrontabili o uno scarto supera il 2%. Le voci mancanti non sono zeri.
           </p>
         )}
         <p>
