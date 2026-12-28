@@ -46,7 +46,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   const feed = useMemo(() => reconcileFeed(session.book, book, session.feed), [session, book])
   const changed = !book.demo && !!feed?.suspended
   const active = enabled && !book.demo && !changed ? feed : null
-  const live = useLive(active)
+  const live = useLive(active, savedFeed)
   const [recovered, recover] = useState<{ feed: Feed; quote: Quote; at: number }[]>([])
   // Radar still needs suggestions for every holding. Only active.mapping may be sent automatically.
   const mapping = feedMapping(book, active?.mapping)
@@ -178,6 +178,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     observations.set(tick.code, tick)
   }
   const quotes = [...observations.values()]
+  const missing = [...codes].filter((code) => !observations.has(code))
   const marked = active ? markedBook(book, active.mapping, quotes, now, active.allowLocal) : null
   const used = quotes.filter((q) => !marked?.local.includes(q.code))
   const closing = used.filter((q) => q.closeDate)
@@ -216,6 +217,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     changed,
     label,
     quotes,
+    missing,
     message,
     busy,
     configure,
@@ -422,6 +424,12 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
         <p>
           Prezzo mancante? «Recupera con Eulerpool» invia il singolo codice (fino a una richiesta a consumo) e
           usa la chiusura rettificata per frazionamenti per 30 minuti, senza salvarla.
+        </p>
+      )}
+      {feed.active && !feed.busy && feed.missing.length > 0 && (
+        <p className="amber" role="status">
+          Nessun prezzo utilizzabile per {feed.missing.join(', ')}. In Fonti prova il singolo codice per
+          distinguere copertura, piano e quota.
         </p>
       )}
       <div className="table-wrap feed-list">

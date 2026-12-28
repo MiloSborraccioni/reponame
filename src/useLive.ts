@@ -34,7 +34,7 @@ async function listen(codes: string[], signal: AbortSignal, receive: (event: Liv
 
 // A tab may resume the same subscription when visible. It can never extend
 // consent to a changed mapping, reconnect a refused market, or run in background.
-export function useLive(active: Feed | null) {
+export function useLive(active: Feed | null, readConsent: () => Feed | null) {
   const [permission, enable] = useState<Feed | null>(null)
   const [state, set] = useState<State>(empty)
   const running = !!active && permission === active
@@ -45,7 +45,7 @@ export function useLive(active: Feed | null) {
       return
     }
     const codes = Object.values(active.mapping)
-    const failed = new Set<Region>()
+    const rejected: State['status'] = {}
     let current: AbortController | undefined
     let heartbeat = 0
     function pause() {
@@ -55,7 +55,11 @@ export function useLive(active: Feed | null) {
     async function run() {
       pause()
       if (document.hidden || !navigator.onLine) {
-        set({ ...empty, error: 'In pausa · torna in primo piano con la rete attiva.' })
+        set({
+          ...empty,
+          status: { ...rejected },
+          error: 'In pausa · torna in primo piano con la rete attiva.',
+        })
         return
       }
       const controller = (current = new AbortController())
@@ -63,7 +67,11 @@ export function useLive(active: Feed | null) {
       set((s) => ({ ...s, error: undefined }))
       try {
         while (!controller.signal.aborted) {
-          const selected = codes.filter((c) => !failed.has(regionOf(c)))
+          if (JSON.stringify(readConsent()) !== JSON.stringify(active)) {
+            enable(null)
+            return
+          }
+          const selected = codes.filter((c) => !rejected[regionOf(c)])
           if (!selected.length) return
           healthy.clear()
           let renew = false
@@ -74,12 +82,12 @@ export function useLive(active: Feed | null) {
             if (event.kind === 'renew') renew = true
             if (event.kind === 'ready' || event.kind === 'error') {
               const { region } = event
-              if (event.kind === 'error') failed.add(region)
+              if (event.kind === 'error') rejected[region] = event.message
               else healthy.add(region)
               set((s) => ({
                 ...s,
                 status: { ...s.status, [region]: event.kind === 'ready' ? 'Connesso' : event.message },
-                ticks: s.ticks.filter((q) => !failed.has(regionOf(q.code))),
+                ticks: s.ticks.filter((q) => !rejected[regionOf(q.code)]),
               }))
             }
             if (event.kind === 'ticks') {
@@ -88,8 +96,8 @@ export function useLive(active: Feed | null) {
               set((s) => ({ ...s, ticks: recentTicks(selected, [...s.ticks, ...event.quotes], now) }))
             }
           })
-          if (controller.signal.aborted || selected.every((c) => failed.has(regionOf(c)))) return
-          if (!renew || !selected.some((c) => healthy.has(regionOf(c)) && !failed.has(regionOf(c))))
+          if (controller.signal.aborted || selected.every((c) => rejected[regionOf(c)])) return
+          if (!renew || !selected.some((c) => healthy.has(regionOf(c)) && !rejected[regionOf(c)]))
             throw Error(unavailable)
         }
       } catch (err) {
@@ -104,7 +112,7 @@ export function useLive(active: Feed | null) {
     }
     const timer = setInterval(() => {
       const now = Date.now()
-      if (current && now - heartbeat > 16000 && codes.some((c) => !failed.has(regionOf(c)))) {
+      if (current && now - heartbeat > 16000 && codes.some((c) => !rejected[regionOf(c)])) {
         pause()
         set({ ...empty, error: 'Nessun segnale dal server. Verifica rete e supporto dello streaming.' })
       } else
@@ -126,6 +134,6 @@ export function useLive(active: Feed | null) {
       document.removeEventListener('visibilitychange', run)
       window.removeEventListener('pagehide', pause)
     }
-  }, [active, running])
+  }, [active, running, readConsent])
   return { ...(running ? state : empty), running, toggle: () => enable(running ? null : active) }
 }

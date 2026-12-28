@@ -89,6 +89,30 @@ class Socket extends EventEmitter {
     this.closed = true
   }
 }
+test('sessione limitata: rinnovo esplicito a scadenza, mai dopo la revoca', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  for (const abort of [false, true]) {
+    const socket = new Socket()
+    const controller = new AbortController()
+    const response = liveResponse(
+      ['AAPL.US'],
+      'fixture',
+      controller.signal,
+      () => socket as unknown as WebSocket,
+    )
+    socket.emit('message', '{"status_code":200}')
+    if (abort) controller.abort()
+    t.mock.timers.tick(50_000)
+    assert.ok(socket.closed)
+    const events = (await response.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).kind)
+    assert.equal(events.includes('renew'), !abort)
+    assert.ok(events.includes('ready'))
+    assert.ok(!events.includes('ticks'))
+  }
+})
 test('canali indipendenti, simboli canonici, errori sanitizzati, cancellazione a monte', async () => {
   const eu = new Socket(),
     us = new Socket()
