@@ -51,13 +51,10 @@ test('Milano: screener e diagnostica condividono la richiesta e ogni scarto ha u
   assert.equal(mock.mock.callCount(), 1)
 })
 
-test('USA: mantiene il filtro sulla capitalizzazione e conta al massimo le prime 100 righe', async (t) => {
+test('USA: non nasconde le capitalizzazioni assenti e conta al massimo le prime 100 righe', async (t) => {
   const stock = { ...item, exchange: 'US', currency_symbol: '$' }
   const mock = t.mock.method(globalThis, 'fetch', async (url: string) => {
-    assert.deepEqual(JSON.parse(new URL(url).searchParams.get('filters')!), [
-      ['exchange', '=', 'us'],
-      ['market_capitalization', '>', 0],
-    ])
+    assert.deepEqual(JSON.parse(new URL(url).searchParams.get('filters')!), [['exchange', '=', 'us']])
     return Response.json({ data: [stock, ...Array(99).fill({ ...stock, currency_symbol: '€' }), stock] })
   })
   const rows = parseScreen({ data: [stock] }, 'US')
@@ -73,6 +70,29 @@ test('USA: mantiene il filtro sulla capitalizzazione e conta al massimo le prime
   assert.equal(mock.mock.callCount(), 1)
 })
 
+test('conserva una volta i codici recuperabili ma non importa valori ambigui o di altre borse', async (t) => {
+  const french = { ...item, exchange: 'PA', code: 'MC', adjusted_close: null }
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      data: [
+        french,
+        french,
+        { ...french, code: 'OR', currency_symbol: 'USD' },
+        { ...french, exchange: 'MI', code: 'ENEL' },
+        { ...french, exchange: '', code: 'SAP' },
+      ],
+    }),
+  )
+  assert.deepEqual(await marketQuery({ action: 'screenCoverage', venue: 'PA' }), {
+    rows: [],
+    received: 5,
+    wrongVenue: 1,
+    wrongCurrency: 1,
+    invalid: 3,
+    recoverable: ['MC.PA', 'OR.PA'],
+  })
+})
+
 test('la diagnostica valida il listino e distingue una risposta malformata da un campione vuoto', async (t) => {
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () => Response.json(calls++ ? { data: [] } : {}))
@@ -80,7 +100,7 @@ test('la diagnostica valida il listino e distingue una risposta malformata da un
     assert.equal(marketQuery({ action: 'screenCoverage', venue }), null)
   }
   assert.equal(calls, 0)
-  const query = { action: 'screenCoverage', venue: 'PA' }
+  const query = { action: 'screenCoverage', venue: 'BR' }
   await assert.rejects(Promise.resolve(marketQuery(query)))
   assert.deepEqual(await marketQuery(query), {
     rows: [],

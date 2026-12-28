@@ -104,6 +104,7 @@ function parseScreenCoverage(data: unknown, venue: string) {
   const list = row(data).data
   if (!Array.isArray(list)) throw Error()
   const rows: Candidate[] = []
+  const recoverable = new Set<string>()
   const sample = list.slice(0, 100)
   const currencies = venue === 'US' ? ['$', 'USD'] : ['€', 'EUR']
   let wrongVenue = 0,
@@ -117,15 +118,17 @@ function parseScreenCoverage(data: unknown, venue: string) {
       wrongVenue++
       continue
     }
+    const code = `${text(r.code)}.${venue}`
     if (currency && !currencies.includes(currency)) {
+      if (exchange === venue && validCode(code)) recoverable.add(code)
       wrongCurrency++
       continue
     }
-    const code = `${text(r.code)}.${venue}`,
-      price = num(r.adjusted_close),
+    const price = num(r.adjusted_close),
       cap = num(r.market_capitalization),
       date = day(r.last_day_data_date)
     if (!exchange || !currency || !validCode(code) || !price || price < 0 || !cap || cap < 0 || !date) {
+      if (exchange === venue && validCode(code)) recoverable.add(code)
       invalid++
       continue
     }
@@ -142,7 +145,16 @@ function parseScreenCoverage(data: unknown, venue: string) {
       yieldPct: yieldPct !== null && yieldPct >= 0 && yieldPct <= 100 ? yieldPct : null,
     })
   }
-  return { rows, received: sample.length, wrongVenue, wrongCurrency, invalid }
+  // Keep only identifiers, never prices or ratios from unverified rows.
+  for (const r of rows) recoverable.delete(r.code)
+  return {
+    rows,
+    received: sample.length,
+    wrongVenue,
+    wrongCurrency,
+    invalid,
+    ...(recoverable.size && { recoverable: [...recoverable] }),
+  }
 }
 
 function sessionDate(value: unknown) {
@@ -437,8 +449,7 @@ export function marketQuery(input: unknown) {
     Object.hasOwn(venues, venue)
   ) {
     const filters: [string, string, string | number][] = [['exchange', '=', venue.toLowerCase()]]
-    // EODHD filters exclude absent values. Count missing Milan caps before discarding those rows.
-    if (venue !== 'MI') filters.push(['market_capitalization', '>', 0])
+    // Filter unusable capitalizations locally so the ticker can still be researched.
     const screen = load(
       'screener',
       { filters: JSON.stringify(filters), sort: 'market_capitalization.desc', limit: '100' },
