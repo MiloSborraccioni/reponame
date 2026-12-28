@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, pct, today, tone, type Book } from './book'
 import {
-  listing,
   validCode,
   venues,
   type Candidate,
@@ -217,8 +216,7 @@ function Explorer({
     ? [
         ...new Set(
           [
-            ...Object.values(feed.active?.mapping ?? {}),
-            ...(book.demo ? [] : book.stocks.map((s) => listing(s))),
+            ...(book.demo ? [] : Object.values(feed.mapping)),
             ...saved,
             ...rows.map((r) => r.code),
           ].filter(validCode),

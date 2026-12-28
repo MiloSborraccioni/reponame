@@ -1,0 +1,151 @@
+.coverage-panel {
+  container-type: inline-size;
+  min-width: 0;
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.coverage-start {
+  display: grid;
+  gap: 9px 16px;
+  align-items: center;
+}
+.coverage-panel button,
+.coverage-panel summary {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.coverage-start svg,
+.coverage-score {
+  color: var(--cyan);
+}
+.coverage-panel > small,
+.coverage-panel [role='status']:not(:empty) {
+  margin-block: 12px 8px;
+  overflow-wrap: anywhere;
+}
+.coverage-progress,
+.coverage-retry,
+.coverage-panel summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.coverage-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  accent-color: var(--cyan);
+}
+.coverage-counts,
+.coverage-metrics {
+  margin: 0;
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.coverage-counts div {
+  padding: 8px;
+  text-align: center;
+  background: #102436;
+}
+.coverage-panel dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 13px;
+}
+.coverage-counts dd {
+  font: 500 16px var(--mono);
+}
+.coverage-panel details {
+  border-top: 1px solid var(--weak);
+}
+.coverage-panel summary {
+  white-space: nowrap;
+  cursor: pointer;
+}
+.coverage-panel summary::-webkit-details-marker {
+  display: none;
+}
+.coverage-panel summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px;
+}
+.coverage-panel summary b,
+.coverage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.coverage-panel summary b {
+  color: var(--text);
+  font: 500 13px var(--mono);
+  margin-right: auto;
+}
+.coverage-name {
+  display: none;
+}
+.coverage-score {
+  font: 500 12px var(--mono);
+}
+.coverage-panel summary:hover,
+.coverage-panel details[open] summary svg {
+  color: var(--cyan);
+}
+.coverage-panel details[open] summary svg {
+  transform: rotate(180deg);
+}
+.coverage-detail {
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 8px;
+  padding-block: 4px;
+}
+.coverage-detail strong {
+  color: var(--text);
+  font-size: 13px;
+}
+.coverage-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.coverage-metrics div {
+  padding: 8px 10px;
+  background: var(--card);
+}
+.coverage-metrics div:nth-child(-n + 2),
+.coverage-metrics div:nth-child(5) {
+  grid-column: 1 / -1;
+}
+.coverage-retry {
+  flex-wrap: wrap;
+}
+.coverage-retry button {
+  margin-left: auto;
+}
+@container (min-width: 520px) {
+  .coverage-start {
+    grid-template-columns: auto 1fr;
+  }
+  .coverage-counts {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .coverage-panel summary b {
+    min-width: 110px;
+    margin-right: 0;
+  }
+  .coverage-name {
+    display: block;
+    flex: 1;
+  }
+  .coverage-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .coverage-metrics div:nth-child(n) {
+    grid-column: auto;
+  }
+}
