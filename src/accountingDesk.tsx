@@ -10,6 +10,7 @@ import {
   stockKey,
   today,
   tone,
+  validFx,
   type Book,
   type Execution,
 } from './book.ts'
@@ -23,6 +24,7 @@ import {
   periodBounds,
   realizedGroups,
   usdEquivalent,
+  usLevelEUR,
   validAccounting,
   type AccountingData,
   type Closing,
@@ -176,15 +178,96 @@ function Reconciliation({ book }: { book: Book }) {
   )
 }
 
+const indexLevel = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 6 })
+
+function CurrencyFields({ date }: { date: string }) {
+  const [cash, setCash] = useState('')
+  const [rate, setRate] = useState('')
+  const [index, setIndex] = useState('')
+  const amount = decimal(cash),
+    cashFx = decimal(rate)
+  const needed = (!!cash && amount !== 0) || !!index
+  const level = usLevelEUR({ usTR: decimal(index), cashFx })
+  const ready = validFx(cashFx) && (!index || level != null) && (!cash || Number.isFinite(amount))
+  return (
+    <>
+      <label>
+        Cassa USD
+        <input
+          name="cashUsd"
+          inputMode="decimal"
+          required
+          placeholder="Obbligatorio"
+          value={cash}
+          onChange={(e) => setCash(e.target.value)}
+        />
+      </label>
+      <label>
+        USA · S&amp;P 500 TR (USD)
+        <input
+          name="usTR"
+          inputMode="decimal"
+          placeholder="Facoltativo"
+          value={index}
+          onChange={(e) => setIndex(e.target.value)}
+        />
+      </label>
+      <label>
+        Cambio EUR/USD
+        <input
+          name="cashFx"
+          inputMode="decimal"
+          placeholder="USD per 1 EUR"
+          required={needed}
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+        />
+      </label>
+      {needed && (
+        <div style={{ gridColumn: '1 / -1' }}>
+          <span aria-live="polite">
+            {ready ? (
+              <>
+                1 EUR = {rate} USD
+                {!!cash && amount !== 0 && (
+                  <>
+                    {' '}
+                    · Cassa: {cash} $ ÷ {rate} = {eur(amount / cashFx)}
+                  </>
+                )}
+                {level != null && (
+                  <>
+                    {' '}
+                    · USA: {index} ÷ {rate} = {indexLevel(level)} punti in EUR
+                  </>
+                )}
+              </>
+            ) : (
+              'Verifica importi e cambio EUR/USD di chiusura. Il cambio serve anche con il solo indice USA.'
+            )}
+          </span>
+          {ready && (
+            <label className="ac-verify">
+              <input key={[date, cash, rate, index].join('|')} type="checkbox" required />
+              Ho verificato il cambio di questa chiusura e la conversione da USD a EUR.
+            </label>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
 function RecordClose({ data, book, onChange }: { data: AccountingData } & Props) {
   const [error, fail] = useState('')
+  const [date, setDate] = useState('')
   const rows = data.closings
   const last = rows.at(-1)
   function save(closings: Closing[]) {
     const next = { ...book, accounting: { ...data, closings } }
     if (!validAccounting(next.accounting))
       return fail(
-        'Verifica date crescenti, indice positivo, cambio EUR/USD per la cassa in dollari, NAV positivo prima e dopo il flusso e limite di 5.000 chiusure.',
+        'Verifica date crescenti, indici positivi, cambio EUR/USD per cassa USD e indice USA, NAV positivo prima e dopo il flusso e limite di 5.000 chiusure.',
       )
     fail('')
     onChange(next)
@@ -204,6 +287,8 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
         cashFx: optional('cashFx'),
         flow: last ? decimal(get('flow')) : 0,
         index: optional('index'),
+        europeTR: optional('europeTR'),
+        usTR: optional('usTR'),
         taxes: optional('taxes'),
         fxImpact: optional('fxImpact'),
       },
@@ -227,29 +312,31 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
       </summary>
       <p>
         Parti dal saldo iniziale, poi registra in ordine ogni fine mese e ogni giorno di versamento (+) o
-        prelievo (−). Importi in euro a fine giornata, dopo i flussi, salvo la cassa USD. Inserisci 0 per i
-        saldi assenti. Se hai dollari, indica il cambio di chiusura (USD per 1 EUR). Nessun separatore delle
-        migliaia.
+        prelievo (−). Importi in euro a fine giornata, dopo i flussi, salvo la cassa e l’indice USA in USD.
+        Inserisci 0 per i saldi assenti. Se hai dollari, indica il cambio di chiusura (USD per 1 EUR). Nessun
+        separatore delle migliaia.
       </p>
       <p>
-        Solo capitale esterno nei flussi (0 se assente), mai operazioni o dividendi. Per il confronto usa
-        sempre lo stesso indice total return in EUR. Imposte pagate (+) e contributo valutario con segno sono
-        già inclusi nel NAV; riportali per l’intervallo dall’ultima chiusura.
+        Solo capitale esterno nei flussi (0 se assente), mai operazioni o dividendi. Imposte pagate (+) e
+        contributo valutario con segno sono già inclusi nel NAV; riportali per l’intervallo dall’ultima
+        chiusura.
+      </p>
+      <p>
+        Benchmark manuali: inserisci i livelli di chiusura, non le variazioni percentuali. Usa sempre le
+        stesse serie con dividendi reinvestiti: STOXX Europe 600 Gross Return in EUR, S&amp;P 500 Total Return
+        in USD e, se desideri, un indice personale total return in EUR.
       </p>
       <form key={last?.date ?? ''} onSubmit={append}>
         <div className="ac-grid">
           <label>
             Data
-            <input name="date" type="date" max={today()} required />
+            <input name="date" type="date" max={today()} required onChange={(e) => setDate(e.target.value)} />
           </label>
           {num('Valore titoli', 'securities', true)}
           {num('Cassa EUR', 'cash', true)}
-          {num('Cassa USD', 'cashUsd', true)}
-          <label>
-            Cambio EUR/USD
-            <input name="cashFx" inputMode="decimal" placeholder="Se cassa USD ≠ 0" />
-          </label>
-          {num('Livello benchmark', 'index')}
+          {num('Benchmark personale (EUR)', 'index')}
+          {num('Europa · STOXX 600 GR (EUR)', 'europeTR')}
+          <CurrencyFields date={date} />
           {last && (
             <>
               {num('Flusso esterno', 'flow', true)}
@@ -266,6 +353,7 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
               onChange={(e) => {
                 const p = book.snapshots[Number(e.target.value)]
                 const form = e.target.form!
+                setDate(p.date)
                 ;(form.elements.namedItem('date') as HTMLInputElement).value = p.date
                 ;(form.elements.namedItem('securities') as HTMLInputElement).value = p.value.toFixed(2)
                 e.target.value = ''
@@ -306,7 +394,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
                   <th>EUR/USD</th>
                   <th>Totale cassa</th>
                   <th>Flusso</th>
-                  <th>Indice</th>
+                  <th>Personale EUR</th>
+                  <th>Europa EUR</th>
+                  <th>USA USD</th>
+                  <th>USA in EUR</th>
                   <th>Imposte</th>
                   <th>Cambio</th>
                 </tr>
@@ -322,6 +413,9 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
                     <td>{eur(liquidity(r))}</td>
                     <td>{eur(r.flow)}</td>
                     <td>{r.index ?? '—'}</td>
+                    <td>{r.europeTR ?? '—'}</td>
+                    <td>{r.usTR ?? '—'}</td>
+                    <td>{r.usTR == null ? '—' : indexLevel(usLevelEUR(r)!)}</td>
                     <td>{r.taxes == null ? '—' : eur(r.taxes)}</td>
                     <td>{r.fxImpact == null ? '—' : eur(r.fxImpact)}</td>
                   </tr>
@@ -593,6 +687,57 @@ function Realized({ book, trades, lots }: { book: Book; trades: Execution[]; lot
   )
 }
 
+function RegionalBenchmarks({ result }: { result: ReturnType<typeof performanceOf> }) {
+  const spread = (n: number) => signed(n) + ' pp'
+  return (
+    <>
+      <h3>Europa e USA · total return in euro</h3>
+      <div className="ac-grid">
+        <Amount label="STOXX Europe 600 GR" n={result?.europe} format={pct} />
+        <Amount label="TWR − Europa" n={result?.europeExcess} format={spread} colored />
+        <Amount label="S&P 500 TR in EUR" n={result?.usEuro} format={pct} />
+        <Amount label="TWR − USA" n={result?.usExcess} format={spread} colored />
+      </div>
+      <p>
+        Livelli inseriti manualmente alle due chiusure del periodo. Nessuna interpolazione. Per gli USA
+        dividiamo ogni livello in USD per il cambio EUR/USD della stessa data.
+      </p>
+      {result && (
+        <div className="ac-scroll" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th>Chiusura</th>
+                <th>Europa EUR</th>
+                <th>USA USD</th>
+                <th>EUR/USD</th>
+                <th>USA in EUR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[result.first, result.last].map((r) => (
+                <tr key={r.date}>
+                  <td>{dateLabel(r.date)}</td>
+                  <td>{r.europeTR ?? '—'}</td>
+                  <td>{r.usTR ?? '—'}</td>
+                  <td>{r.cashFx ?? '—'}</td>
+                  <td>{r.usTR == null ? '—' : indexLevel(usLevelEUR(r)!)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {result?.usDollar != null && result.usEuro != null && (
+        <p>
+          Verifica USA · {pct(result.usDollar)} in USD → {pct(result.usEuro)} in EUR. Calcolo: (
+          {result.last.usTR} ÷ {result.last.cashFx}) ÷ ({result.first.usTR} ÷ {result.first.cashFx}) − 1.
+        </p>
+      )}
+    </>
+  )
+}
+
 export function AccountingDesk({ book, onChange }: Props) {
   const [period, select] = useState('')
   const analysis = analyze(book)
@@ -661,8 +806,8 @@ export function AccountingDesk({ book, onChange }: Props) {
         <div className="ac-grid">
           <Amount label="TWR" n={result?.twr} format={pct} colored />
           <Amount label="XIRR annuo" n={result?.xirr} format={pct} />
-          <Amount label="Benchmark" n={result?.benchmark} format={pct} />
-          <Amount label="TWR − benchmark" n={delta} format={(n) => signed(n) + ' pp'} colored />
+          <Amount label="Benchmark personale" n={result?.benchmark} format={pct} />
+          <Amount label="TWR − personale" n={delta} format={(n) => signed(n) + ' pp'} colored />
           <Amount label={end ? 'NAV · ' + dateLabel(end.date) : 'NAV finale'} n={end ? nav(end) : null} />
           <Amount label="Cassa totale" n={end ? liquidity(end) : null} />
           <Amount label="Flussi esterni" n={result?.netFlows} />
@@ -694,6 +839,7 @@ export function AccountingDesk({ book, onChange }: Props) {
           giorni, omesso con più cambi di segno o fuori intervallo. Il P/L è la variazione del NAV al netto
           dei flussi esterni. Le componenti informative non si sommano al risultato.
         </p>
+        <RegionalBenchmarks result={result} />
         <div className="ac-scroll" tabIndex={0}>
           <table>
             <thead>

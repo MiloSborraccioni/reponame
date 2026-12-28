@@ -9,6 +9,7 @@ import {
   realizedGroups,
   liquidity,
   nav,
+  usLevelEUR,
 } from '../src/accounting.ts'
 import { formats, parseStatement, reconcileStatement } from '../src/accountingCsv.ts'
 
@@ -33,6 +34,56 @@ test('EOD funding is not profit and the indexed benchmark uses the same endpoint
   assert.equal(first.benchmark, null)
   assert.equal(performanceOf(data, '2023-02'), null)
   assert.equal(performanceOf(data, '2023-12'), null)
+})
+
+test('regional total returns use synchronized closes and compare TWR only after USD conversion', () => {
+  const first = { ...start, europeTR: 500, usTR: 1000, cashUsd: 0, cashFx: 1 }
+  const last = { ...end, europeTR: 550, usTR: 1100, cashUsd: 0, cashFx: 1.25 }
+  const series = { closings: [first, jan, last] }
+  const p = performanceOf(series, '2023')!
+  close(p.twr, 21)
+  close(p.benchmark, 20)
+  close(p.europe, 10)
+  close(p.europeExcess, 11)
+  close(p.usDollar, 10)
+  close(usLevelEUR(last), 880)
+  close(p.usEuro, -12)
+  close(p.usExcess, 33)
+  assert.equal(p.profit, performanceOf(data)!.profit)
+  // Neither the nearest known point nor the old custom index is a regional quote.
+  const partial = performanceOf(series, '2023-01')!
+  assert.equal(partial.europe, null)
+  assert.equal(partial.usDollar, null)
+  assert.equal(partial.usEuro, null)
+  assert.equal(partial.usExcess, null)
+  const legacy = performanceOf(data)!
+  assert.equal(legacy.europe, null)
+  assert.equal(legacy.usEuro, null)
+})
+
+test('US benchmark requires a valid closing FX even without dollar cash', () => {
+  for (const fields of [
+    { usTR: 100 },
+    { usTR: 100, cashFx: 0 },
+    { usTR: 100, cashFx: Infinity },
+    { usTR: -1, cashFx: 1 },
+    { europeTR: 0 },
+    { europeTR: NaN },
+  ]) {
+    assert.ok(!validAccounting({ closings: [{ ...start, cashUsd: 0, ...fields }] }))
+  }
+  assert.equal(usLevelEUR({ usTR: 100 }), null)
+  const p = performanceOf({
+    closings: [
+      { ...start, usTR: 100, cashFx: 1.25, cashUsd: 125 },
+      { ...end, usTR: 100, cashFx: 1, cashUsd: 125 },
+    ],
+  })!
+  close(p.usDollar, 0)
+  close(p.usEuro, 25)
+  close(liquidity(p.first), 110)
+  close(liquidity(p.last), 165)
+  assert.equal(p.europeExcess, null)
 })
 
 test('invalid, incomplete or ambiguous history never manufactures returns', () => {

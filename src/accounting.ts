@@ -8,9 +8,13 @@ export type Closing = {
   // EUR balance, or the aggregate EUR equivalent for pre-split records.
   cash: number
   cashUsd?: number
+  // USD per EUR on this closing date, shared by cash and the US index.
   cashFx?: number
   flow: number
+  // The pre-existing custom series has no documented regional identity.
   index?: number
+  europeTR?: number
+  usTR?: number
   taxes?: number
   fxImpact?: number
 }
@@ -27,6 +31,13 @@ export const usdEquivalent = (p: Closing) => (p.cashUsd ? p.cashUsd / p.cashFx! 
 export const liquidity = (p: Closing) => total([p.cash, usdEquivalent(p)])
 export const nav = (p: Closing) => total([p.securities, p.cash, usdEquivalent(p)])
 const money = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e12
+const validLevel = (n?: number) => n === undefined || (money(n) && n > 0)
+
+export function usLevelEUR({ usTR, cashFx }: Pick<Closing, 'usTR' | 'cashFx'>) {
+  if (usTR === undefined || !validLevel(usTR) || cashFx === undefined || !validFx(cashFx)) return null
+  const level = usTR / cashFx
+  return Number.isFinite(level) && level > 0 ? level : null
+}
 
 export function validAccounting(raw: unknown): raw is AccountingData {
   const rows = (raw as AccountingData)?.closings
@@ -63,14 +74,16 @@ export function validAccounting(raw: unknown): raw is AccountingData {
       (i ? r.date > rows[i - 1].date : r.flow === 0 && r.taxes === undefined && r.fxImpact === undefined) &&
       [r.securities, r.cash, r.flow].every(money) &&
       (r.cashUsd === undefined
-        ? r.cashFx === undefined
+        ? r.cashFx === undefined || r.usTR !== undefined
         : money(r.cashUsd) &&
           (r.cashFx === undefined ? r.cashUsd === 0 : validFx(r.cashFx)) &&
           money(usdEquivalent(r))) &&
       r.securities >= 0 &&
       nav(r) > 0 &&
       nav(r) > r.flow &&
-      (r.index === undefined || (money(r.index) && r.index > 0)) &&
+      validLevel(r.index) &&
+      validLevel(r.europeTR) &&
+      (r.usTR === undefined || usLevelEUR(r) !== null) &&
       (r.taxes === undefined || money(r.taxes)) &&
       (r.fxImpact === undefined || money(r.fxImpact)),
   )
@@ -118,6 +131,9 @@ export function periodBounds(period: string) {
 }
 
 const finite = (n: number) => (Number.isFinite(n) ? n : null)
+const growth = (start?: number | null, end?: number | null) =>
+  start && end ? finite((end / start - 1) * 100) : null
+
 export function performanceOf(data: AccountingData, period = '') {
   if (!validAccounting(data)) return null
   const { from, to } = periodBounds(period)
@@ -131,7 +147,13 @@ export function performanceOf(data: AccountingData, period = '') {
   const profit = total([nav(last), -nav(first), -netFlows])
   const logGrowth = total(spans.map((p, i) => Math.log((nav(p) - p.flow) / nav(points[i]))))
   const twr = finite(Math.expm1(logGrowth) * 100)
-  const benchmark = first.index && last.index ? finite((last.index / first.index - 1) * 100) : null
+  const benchmark = growth(first.index, last.index)
+  const europe = growth(first.europeTR, last.europeTR)
+  const usDollar = growth(first.usTR, last.usTR)
+  // Convert both levels before taking their ratio. Changes in the
+  // exchange rate compound with, rather than add to, index returns.
+  const usEuro = growth(usLevelEUR(first), usLevelEUR(last))
+  const excess = (base: number | null) => (twr != null && base != null ? finite(twr - base) : null)
   const sum = (key: 'taxes' | 'fxImpact') =>
     spans.every((p) => p[key] !== undefined) ? total(spans.map((p) => p[key]!)) : null
   return {
@@ -141,6 +163,11 @@ export function performanceOf(data: AccountingData, period = '') {
     profit,
     twr,
     benchmark,
+    europe,
+    europeExcess: excess(europe),
+    usDollar,
+    usEuro,
+    usExcess: excess(usEuro),
     xirr: irr(points),
     taxes: sum('taxes'),
     fxImpact: sum('fxImpact'),
