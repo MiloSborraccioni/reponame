@@ -2,14 +2,8 @@ import { gunzipSync } from 'node:zlib'
 import snapshot from './equities.json' with { type: 'json' }
 import { validIsin } from '../src/isin.ts'
 import { inArea } from '../src/geography.ts'
+import { fold, milanAliases, searchTerm } from '../src/listingSearch.ts'
 
-const fold = (s: string) =>
-  s
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toUpperCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
 const capitals = ['Mega Cap', 'Large Cap', 'Mid Cap', 'Small Cap', 'Micro Cap', 'Nano Cap', '']
 const home: Record<string, string> = {
   XMIL: 'Italy',
@@ -36,8 +30,11 @@ const brands = new Map([
   ['TSMC', 'TAIWAN SEMICONDUCTOR'],
 ])
 const venues: Record<string, string> = {
-  XMIL: 'Milano',
-  XPAR: 'Parigi',
+  XMIL: milanAliases,
+  XPAR: 'Euronext Parigi',
+  XAMS: 'Euronext Amsterdam',
+  XBRU: 'Euronext Bruxelles',
+  XLIS: 'Euronext Lisbona',
   XNYS: 'NYSE',
   XLON: 'Londra',
   XSWX: 'Zurigo',
@@ -101,7 +98,7 @@ export function milanDirectory() {
 // Rank exact symbols before prefixes, and prefixes before words within a company name.
 // Keep each listing distinct: identical names do not guarantee an identical share class.
 export function searchDirectory(term: string, offset = 0, scope?: string, mic?: string) {
-  const raw = fold(term)
+  const raw = searchTerm(term)
   const allowed = scope ? new Set(inArea(scope).flatMap((p) => p.mics)) : undefined
   const exchanges = new Map<string, string>()
   const query = brands.get(raw) ?? raw
@@ -123,8 +120,12 @@ export function searchDirectory(term: string, offset = 0, scope?: string, mic?: 
       else if (title.includes(query) || item.isin.startsWith(query)) groups[4].push(item)
       else if (
         words.length > 1 &&
-        (title.includes(words[0]) || code.startsWith(words[0])) &&
-        words.every((word) => title.includes(word) || code.includes(word) || row.venue.includes(word))
+        words.some((word) => title.includes(word) || code.startsWith(word) || item.isin === word) &&
+        words.every((word) =>
+          word === 'MI'
+            ? item.mic === 'XMIL'
+            : title.includes(word) || code.includes(word) || item.isin === word || row.venue.includes(word),
+        )
       )
         groups[5].push(item)
     }

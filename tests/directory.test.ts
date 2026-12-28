@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { searchDirectory } from '../server/directory.ts'
+import { milanDirectory, searchDirectory } from '../server/directory.ts'
+import { directoryCode, milanFilter } from '../src/listingSearch.ts'
 import { POST } from '../api/directory.ts'
 import { areas, byMic, listingPlace, places } from '../src/geography.ts'
 
@@ -47,6 +48,40 @@ test('catalogo internazionale indipendente da demo, account dei fornitori e port
   assert.ok(venues.some((r) => r.currency === 'USD' && r.mic === 'XNAS'))
   assert.equal(searchDirectory('BRK.B').items[0].symbol, 'BRK-B')
   assert.equal(searchDirectory('QZQ nonexistent corporation').total, 0)
+})
+
+test('Prysmian: stesso ISIN e prima sede Milano in ricerca, globo e catalogo anche senza prezzi', () => {
+  for (const q of [
+    'Prysmian',
+    'prysmian spa',
+    'Prysmian S.p.A.',
+    'Prysmian Group',
+    'Prysmian Euronext',
+    'Euronext Milan Prysmian',
+    'Prysmian Borsa Italiana',
+    'BIT:PRY',
+    'PRY IM',
+    'PRY',
+    'PRY.MI',
+    'IT0004176001',
+  ]) {
+    const [item] = searchDirectory(q).items
+    assert.equal(item?.isin, 'IT0004176001', q)
+    assert.equal(directoryCode(item), 'PRY.MI', q)
+    assert.deepEqual(searchDirectory(q, 0, '380', 'XMIL').items[0], item)
+    assert.deepEqual(milanDirectory().filter(milanFilter(q)), [item], q)
+  }
+  assert.ok(!searchDirectory('Prysmian', 0, '276').items.some((r) => r.mic === 'XMIL'))
+  assert.ok(searchDirectory('Prysmian').items.some((r) => directoryCode(r) === 'AEU.XETRA'))
+})
+
+test('codici suggeriti solo per corrispondenze di sede, suffisso e valuta', () => {
+  const [item] = searchDirectory('PRY.MI').items
+  assert.equal(directoryCode({ ...item, mic: 'XPAR' }), '')
+  assert.equal(directoryCode({ ...item, currency: 'USD' }), '')
+  assert.equal(directoryCode({ ...item, mic: 'OTCM' }), '')
+  assert.equal(directoryCode(searchDirectory('AAPL').items[0]), 'AAPL.US')
+  assert.equal(directoryCode(searchDirectory('ASML Amsterdam').items[0]), 'ASML.AS')
 })
 
 test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’esterno', async (t) => {

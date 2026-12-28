@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import type { Equity } from '../server/directory'
 import { marketData } from './marketData'
 import type { MilanBoard } from './milan'
+import { milanFilter } from './listingSearch'
 import './milanBoard.css'
 
 const pageSize = 20
@@ -16,7 +17,6 @@ const euros = new Intl.NumberFormat('it-IT', {
   currency: 'EUR',
   maximumFractionDigits: 6,
 })
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 export function MilanList({
   active,
@@ -66,18 +66,15 @@ export function MilanList({
 
   const items = board?.items ?? []
   const priced = items.filter((item) => item.quote).length
-  const query = fold(search.trim())
-  const filtered = items
-    .filter(({ symbol, name, isin, sector }) => fold(`${symbol} ${name} ${isin} ${sector}`).includes(query))
-    .sort((a, b) => {
-      if (order !== 'name') {
-        if (a.quote && !b.quote) return -1
-        if (!a.quote && b.quote) return 1
-        if (a.quote && b.quote && a.quote.price !== b.quote.price)
-          return (a.quote.price - b.quote.price) * (order === 'low' ? 1 : -1)
-      }
-      return a.name.localeCompare(b.name, 'it')
-    })
+  const filtered = items.filter(milanFilter(search)).sort((a, b) => {
+    if (order !== 'name') {
+      if (a.quote && !b.quote) return -1
+      if (!a.quote && b.quote) return 1
+      if (a.quote && b.quote && a.quote.price !== b.quote.price)
+        return (a.quote.price - b.quote.price) * (order === 'low' ? 1 : -1)
+    }
+    return a.name.localeCompare(b.name, 'it')
+  })
   const pages = Math.ceil(filtered.length / pageSize)
   const current = Math.max(0, Math.min(page, pages - 1))
   const start = current * pageSize
@@ -132,7 +129,7 @@ export function MilanList({
               Simbolo, nome, ISIN o settore
               <input
                 type="search"
-                placeholder="Es. ENEL"
+                placeholder="Es. Prysmian, PRY.MI"
                 autoCapitalize="none"
                 autoCorrect="off"
                 value={search}

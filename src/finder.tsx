@@ -124,7 +124,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
         <span>
           <b>{item.name}</b>
           <small>
-            {item.market} · {item.currency || '—'}
+            {item.mic === 'XMIL' ? 'Euronext Milano' : item.market} · {item.currency || '—'}
           </small>
         </span>
         <ArrowUpRight size={17} />
@@ -206,7 +206,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
               <Globe2 size={14} /> Esplora le borse
             </h3>
             <div className="suggestions">
-              {['Ferrari', 'ASML', 'AAPL', 'Toyota'].map((name) => (
+              {['Prysmian', 'Ferrari', 'ASML', 'AAPL', 'Toyota'].map((name) => (
                 <button key={name} onClick={() => change(name)}>
                   {name}
                 </button>
