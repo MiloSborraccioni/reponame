@@ -183,7 +183,7 @@ test('risposte native: ISIN, valuta, finalità, date duplicate, età e simbolo d
   assert.equal((await eodSession('1ABB.MI'))[0].close, null)
   payload = {
     source: 'eulerpool-realtime',
-    symbol: 'RRU.F',
+    ticker: 'RRU.F',
     currency: 'EUR',
     price: 102,
     timestamp: now / 1000,
