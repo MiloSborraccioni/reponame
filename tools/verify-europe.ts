@@ -3,8 +3,9 @@
 import { europeBoard } from '../server/europe.ts'
 import { marketQuery } from '../server/eod.ts'
 import { venueBoard } from '../server/venueBoard.ts'
-import { europeanVenues, isExchange, type EuropeanBoard } from '../src/europe.ts'
-import { combineBoards, coverage } from '../src/europeCoverage.ts'
+import { europeanVenues, isExchange, marketMic, type EuropeanBoard } from '../src/europe.ts'
+import { catalogGaps, combineBoards, coverage } from '../src/europeCoverage.ts'
+import { catalogIsins } from '../server/directory.ts'
 import { onEuronext } from '../src/official.ts'
 
 async function run() {
@@ -40,6 +41,8 @@ async function run() {
     if (onEuronext(code) || code === 'XETRA' || code === 'F') venue = await venueBoard(code, now)
     const board = daily && venue ? combineBoards(daily, venue) : (daily ?? venue)
     if (!board) continue
+    board.catalog ??= catalogIsins(marketMic[code])
+    const gaps = catalogGaps(board).length
     const stats = coverage(board)
     console.log(
       JSON.stringify({
@@ -48,10 +51,20 @@ async function run() {
         prior: board.prior,
         provider: daily && coverage(daily),
         combined: stats,
+        localIsins: board.catalog.length,
+        unmatchedIsins: gaps,
         issues: board.issues.length,
       }),
     )
-    if (stats.total === 0 || stats.pairs !== stats.total || stats.identified !== stats.total)
+    if (
+      stats.total === 0 ||
+      stats.pairs !== stats.total ||
+      stats.identified !== stats.total ||
+      stats.ohlcv !== stats.total ||
+      gaps ||
+      !board.catalog.length ||
+      board.issues.length
+    )
       process.exitCode = 1
   }
 }

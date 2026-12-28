@@ -1,5 +1,6 @@
 import { queries } from './lsegData.ts'
 import { validIsin } from './isin.ts'
+import { marketMic } from './europe.ts'
 import type { Book } from './book.ts'
 
 export type Services = {
@@ -26,6 +27,12 @@ export const offline: Services = {
 export const sixRequest = `Subject: SIX Web API v3 – professional trial for European equities
 
 Please provide a trial for a private, cloud-hosted web and mobile application used internally by one investment holding company. We need client certificate authentication, intradaySnapshot and endOfDayHistory via REST, using ISIN_MIC_CCY. Please confirm last trade, timestamp, best bid and ask, quality of service and five years of unadjusted daily closes and volumes for XETR, XFRA, BGEM and MTAA, including secondary listings. We require real-time or at most 15 minutes of delay on the exact venue, not a consolidated feed.
+
+Trial acceptance: reconcile the full daily official universe of active ordinary and preferred shares for ${Object.values(marketMic).join(', ')}. Include all segments, especially Milan MTAA, EXGM and BGEM separately. Return a machine-readable security master (ISIN, operating and segment MIC, local ticker, currency, price unit, listing status and effective dates). Specify exceptions and unmapped lines for each market, including suspended and non-traded shares. Do not substitute primary listings.
+
+Please supply samples for two consecutive completed local sessions, including a holiday boundary, plus intraday data during a live session. Distinguish the official closing reference from trade, VWAP, auction and indicative values. Include raw OHLCV, split and dividend adjustments, corrections and publication timestamps. Document any missing values. Please quote bulk or streaming access for the entire universe, not just single-symbol requests.
+
+We need written coverage and latency commitments per market, availability and recovery targets, correction and incident notification times, and remedies for missing feeds. Please separately confirm annual and interim income, balance sheet and cash flow coverage per issuer and historical depth. A catalogue or a terminal licence alone is not sufficient.
 
 Please confirm display and internal calculation rights, cloud IP restrictions, quotas and itemised costs including exchange fees. No external AI, redistribution or order execution. Please price S&P estimates and fundamentals separately to check for overlap with direct Capital IQ access.`
 
