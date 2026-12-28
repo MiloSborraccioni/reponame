@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bell, ChevronLeft, ChevronRight, MoonStar, Sunrise } from 'lucide-react'
-import { analyze, dateLabel, fmt, pct, signed, type Analysis, type Position, type Book } from './book.ts'
-import { agenda, pulse } from './priorities.ts'
+import { dateLabel, fmt, pct, signed, tone, type Analysis, type Position, type Book } from './book.ts'
+import { agenda } from './priorities.ts'
+import type { Session } from './sessionDesk'
 import { listing, savedCodes } from './market.ts'
 import {
   changes,
@@ -27,7 +28,7 @@ const stamp = (at: number | string) =>
   })
 type Props = {
   book: Book
-  stats?: Analysis
+  stats: Analysis
   open: (p: Position) => void
   go: (page: number) => void
   online?: boolean
@@ -35,7 +36,22 @@ type Props = {
   radar?: Foreground
 }
 
-export function Intelligence({ book, stats = analyze(book), open, go, online, children, radar }: Props) {
+export function Intelligence({
+  book,
+  stats,
+  open,
+  go,
+  online,
+  children,
+  radar,
+  session,
+  showSession,
+  hidden,
+}: Props & {
+  session: Session
+  showSession: () => void
+  hidden: boolean
+}) {
   const [evening, setEvening] = useState(
     () =>
       Number(
@@ -58,9 +74,27 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
     book.theses,
     day,
   )
-  const moves = pulse(stats)
+  const euro = (value: number) => (hidden ? '•••' : `${signed(value)} €`)
+  const coverage = `${session.moves.size}/${stats.rows.length} variazioni`
+  const impact = (s: Position) => {
+    const m = session.moves.get(s.id)
+    if (!m) return session.gaps.get(s.id) || 'Da verificare'
+    return [pct(m.change), m.amount != null && !hidden && euro(m.amount)].filter(Boolean).join(' · ')
+  }
+  const detail = (s: Position) => {
+    const move = session.moves.get(s.id)
+    return move ? `${dateLabel(move.date)} · ${move.source}` : 'Apri Seduta per i dettagli'
+  }
+  const byImpact = (a: Position, b: Position) => {
+    const x = session.moves.get(a.id),
+      y = session.moves.get(b.id)
+    if (x?.amount != null && y?.amount != null && session.date && !hidden)
+      return Math.abs(y.amount) - Math.abs(x.amount)
+    if (session.date && !hidden && (x?.amount != null || y?.amount != null)) return x?.amount != null ? -1 : 1
+    return (y ? Math.abs(y.change) : -1) - (x ? Math.abs(x.change) : -1)
+  }
   const order = evening
-    ? moves.ranked.map((x) => x.s)
+    ? [...stats.rows].sort(byImpact)
     : [...queue.items.map((x) => x.s), ...stats.rows.filter((s) => !queue.items.some((x) => x.s.id === s.id))]
   const index = Math.max(
     0,
@@ -71,13 +105,12 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
     setFocus(order[(index + by + order.length) % order.length].id)
   }
   const selected = order[index]
-  const title = moves.day ? 'Seduta' : 'Dal carico'
   const active = queue.items.slice(0, queue.active)
   return (
     <div className={'intel' + (evening ? ' intel-night' : '')}>
       <div className="intel-hero">
         <div className="intel-bar">
-          <small>{dateLabel(day)} · Roma</small>
+          <small>{dateLabel((evening && session.date) || day)} · Roma</small>
           <div>
             {['Mattina', 'Sera'].map((name, i) => (
               <button
@@ -97,24 +130,43 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
         <div className="intel-stage">
           <div className="intel-copy">
             <small>
-              {book.demo ? 'SIMULAZIONE' : 'MERIDIAN'} / {evening ? 'BILANCIO' : 'AGENDA'}
+              {book.demo ? 'SIMULAZIONE' : 'MERIDIAN'} / {evening ? 'BILANCIO DI SEDUTA' : 'AGENDA'}
             </small>
             <h2>
               {evening
-                ? `${signed(moves.net)} €`
+                ? session.amount != null
+                  ? euro(session.amount)
+                  : coverage
                 : queue.active
                   ? `${queue.active} ${queue.active === 1 ? 'titolo da rivedere' : 'titoli da rivedere'}`
                   : 'Nessun avviso attivo'}
             </h2>
             <p>
               {evening
-                ? `${title} · ${moves.day ? 'Ordine per impatto assoluto.' : 'Seduta incompleta: confronto con il costo medio.'}`
+                ? session.amount != null
+                  ? [session.kind, session.change != null && pct(session.change), coverage]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : [
+                      session.partial &&
+                        `Parziale su ${session.partial.count}/${stats.rows.length} titoli${hidden ? '' : ` · ${euro(session.partial.amount)}`}`,
+                      ...session.reasons,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
                 : `${fmt(queue.weight, 1)}% del portafoglio in allerta · ${queue.upcoming} altre revisioni entro 7 giorni · ${queue.missing} dossier da completare.`}
             </p>
-            <small>
-              {stats.rows.some((s) => s.marketMark) ? 'Prezzi disponibili e archivio' : 'Archivio'} ·{' '}
-              {dateLabel(book.quoteDate || book.asOf)}
-            </small>
+            {evening ? (
+              <button className="secondary" onClick={showSession}>
+                {session.amount === null ? 'Completa la seduta' : 'Dettagli seduta'}{' '}
+                <ArrowUpRight size={16} />
+              </button>
+            ) : (
+              <small>
+                {stats.rows.some((s) => s.marketMark) ? 'Prezzi disponibili e archivio' : 'Archivio'} ·{' '}
+                {dateLabel(book.quoteDate || book.asOf)}
+              </small>
+            )}
           </div>
           {selected && (
             <div
@@ -129,7 +181,6 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
                 const s = order[(index + by + order.length) % order.length]
                 if (by && order.length === 1) return null
                 const item = queue.items.find((x) => x.s.id === s.id)
-                const amount = moves.day ? s.dayEUR! : s.pl
                 return (
                   <button
                     className="intel-glass"
@@ -140,15 +191,12 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
                     onClick={() => (by ? step(by) : open(s))}
                   >
                     <small>
-                      {s.exchange} · Peso {fmt(s.weight, 1)}% <ArrowUpRight size={15} />
+                      {s.exchange} · {evening ? 'Seduta' : `Peso ${fmt(s.weight, 1)}%`}{' '}
+                      <ArrowUpRight size={15} />
                     </small>
                     <strong>{s.symbol}</strong>
-                    <span>{evening ? `${title} · ${signed(amount)} €` : item?.label || s.name}</span>
-                    <small>
-                      {evening
-                        ? item?.label || 'Verifica la tesi'
-                        : book.theses[s.id]?.watch || 'Apri il dossier'}
-                    </small>
+                    <span>{evening ? impact(s) : item?.label || s.name}</span>
+                    <small>{evening ? detail(s) : book.theses[s.id]?.watch || 'Apri il dossier'}</small>
                   </button>
                 )
               })}
@@ -171,13 +219,16 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
       </div>
       <div className="intel-grid">
         <div className="intel-box">
-          <h2>{evening ? 'Contributi · ' + title : 'Agenda tesi'}</h2>
+          <h2>{evening ? 'Contributi · Seduta' : 'Agenda tesi'}</h2>
           <div className="intel-list">
             {evening
-              ? moves.ranked.map(({ s, amount }) => (
+              ? order.map((s) => (
                   <button key={s.id} onClick={() => open(s)}>
                     <b>{s.symbol}</b>
-                    <span className={amount < 0 ? 'red' : 'green'}>{signed(amount)} €</span>
+                    <span className={tone(session.moves.get(s.id)?.change ?? 0)}>
+                      {impact(s)}
+                      {session.moves.has(s.id) && <small>{detail(s)}</small>}
+                    </span>
                     <ChevronRight size={15} />
                   </button>
                 ))
@@ -188,7 +239,7 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
                     <ChevronRight size={15} />
                   </button>
                 ))}
-            {!(evening ? moves.ranked : queue.items).length && <p>Nessuna voce.</p>}
+            {!(evening ? order : queue.items).length && <p>Nessuna voce.</p>}
           </div>
           <button onClick={() => go(evening ? 3 : 2)}>
             {evening ? 'Simula uno shock' : 'Rivedi le tesi'} <ArrowUpRight size={16} />

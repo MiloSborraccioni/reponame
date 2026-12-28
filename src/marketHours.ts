@@ -25,12 +25,19 @@ function easter(year: number) {
   return Date.UTC(year, 2, 22 + offset)
 }
 
+// Frankfurt specialist equities are not Xetra's main session.
+// https://live.deutsche-boerse.com/en/handeln/trading-calendar
+export function openingTime(code: string) {
+  return code.endsWith('.US') ? '09:30' : code.endsWith('.F') ? '08:00' : '09:00'
+}
+
 export function regularTime(code: string, t: number) {
   if (!Number.isSafeInteger(t) || Math.abs(t) > 8.64e15) return false
   const american = code.endsWith('.US')
   const text = (american ? us : eu).format(t)
   const hm = text.slice(-5)
-  if (american ? hm < '09:30' || hm >= '16:00' : hm < '09:00' || hm >= '17:30') return false
+  const frankfurt = code.endsWith('.F')
+  if (hm < openingTime(code) || hm >= (american ? '16:00' : frankfurt ? '22:00' : '17:30')) return false
   const date = new Date(text.slice(0, 10))
   const dow = date.getUTCDay()
   const year = date.getUTCFullYear()
@@ -41,6 +48,8 @@ export function regularTime(code: string, t: number) {
   if (!american) {
     if (fromEaster === 1 || md === 501 || md === 1226) return false
     if (md === 815 && code.endsWith('.MI')) return false
+    if (year === 2026 && md === 1230 && (frankfurt || code.endsWith('.XETRA'))) return hm < '14:00'
+    if (frankfurt && ([39, 50, 60].includes(fromEaster) || md === 1003)) return hm < '20:00'
     if (md === 1224 || md === 1231) return !/\.(MI|XETRA|F)$/.test(code) && hm < '14:00'
     return true
   }

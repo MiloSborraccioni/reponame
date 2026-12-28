@@ -378,7 +378,13 @@ function App({ first }: { first: Book }) {
     [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
-  const session = useSession(book, stats, feed, access.market && !accessIssue)
+  const session = useSession(
+    book,
+    stats,
+    feed,
+    access.market && !accessIssue,
+    access.eulerpool && !accessIssue,
+  )
   function chart(id: string) {
     selectChart(id || undefined)
     go(12)
@@ -924,7 +930,7 @@ function App({ first }: { first: Book }) {
               <details className="home-fold">
                 <summary>Priorità e avvisi</summary>
                 <Pulse
-                  stats={stats}
+                  stats={session.stats}
                   plan={plan}
                   hidden={hidden}
                   open={open}
@@ -954,7 +960,7 @@ function App({ first }: { first: Book }) {
             {!charts && (
               <Desk
                 book={book}
-                stats={stats}
+                stats={session.stats}
                 hidden={hidden}
                 toggle={() => setHidden(!hidden)}
                 open={open}
@@ -1003,7 +1009,7 @@ function App({ first }: { first: Book }) {
                 <summary>Posizioni e contributi</summary>
                 <div className="dashboard lower">
                   <Positions {...view} session={session} more={() => go(1)} />
-                  <Drivers {...view} />
+                  <Drivers {...view} stats={session.stats} />
                 </div>
               </details>
             )}
@@ -1086,6 +1092,9 @@ function App({ first }: { first: Book }) {
         {page === 9 && (
           <Intelligence
             {...view}
+            session={session}
+            hidden={hidden}
+            showSession={() => show('Seduta')}
             go={go}
             online={vault.available}
             radar={privateOpening && access.market ? radar : undefined}
@@ -1209,7 +1218,14 @@ function App({ first }: { first: Book }) {
             </>
           )}
           {dialog === 'Qualità dei dati' && (
-            <DataHealth {...view} feed={feed} go={go} estimate={estimate} data={() => show('Dati')} />
+            <DataHealth
+              {...view}
+              stats={session.stats}
+              feed={feed}
+              go={go}
+              estimate={estimate}
+              data={() => show('Dati')}
+            />
           )}
           {dialog === 'Menu' && (
             <div className="section-launcher">

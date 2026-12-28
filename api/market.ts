@@ -1,12 +1,59 @@
 import { authorize, error, json, payload } from '../server/access.ts'
-import { marketQuery, ProviderError } from '../server/eod.ts'
-import { eulerConfigured, EulerError, eulerQuery, eulerClose, eulerTrade } from '../server/eulerpool.ts'
+import { marketQuery, ProviderError, eodSession, sessionQuote, sessionFx } from '../server/eod.ts'
+import {
+  eulerConfigured,
+  EulerError,
+  eulerQuery,
+  eulerClose,
+  eulerTrade,
+  eulerSession,
+} from '../server/eulerpool.ts'
 import { validCode } from '../src/market.ts'
+import { regularTime } from '../src/marketHours.ts'
+import { eulerDirectory } from '../server/directory.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
 import { calendarConfigured } from '../server/calendar.ts'
 import { eodToken, openAIKey } from '../server/credentials.ts'
+
+// Keep the two subscriptions independent. One missing listing cannot reject a
+// whole group, and an account-wide refusal stops subsequent groups on that feed.
+async function sessionGroup(codes: unknown, euler: boolean, trade: boolean) {
+  if (
+    !Array.isArray(codes) ||
+    !codes.length ||
+    codes.length > 5 ||
+    !codes.every(validCode) ||
+    new Set(codes).size !== codes.length
+  )
+    return error('Gruppo seduta non valido.', 400)
+  if (euler ? !eulerConfigured() : !eodToken()) return error('Fonte non configurata.', 503)
+  const results = await Promise.all(
+    codes.map(async (code) => {
+      const isin = eulerDirectory(code.split('.')[1]).get(code)?.isin
+      try {
+        if (trade) {
+          if (!regularTime(code, Date.now())) return { code, issue: 'Mercato chiuso' }
+          const tick = await (euler ? eulerTrade(code) : sessionQuote(code))
+          return { code, isin, tick }
+        }
+        const bars = await (euler ? eulerSession(code) : eodSession(code))
+        return { code, isin, bars }
+      } catch (e) {
+        if (e instanceof EulerError || e instanceof ProviderError)
+          return {
+            code,
+            isin,
+            issue: e.message,
+            status: e instanceof EulerError ? (e.providerStatus ?? e.status) : e.status,
+          }
+        return { code, isin, issue: `${euler ? 'Eulerpool' : 'EODHD'} · risposta non disponibile` }
+      }
+    }),
+  )
+  return json(results)
+}
 
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
@@ -32,6 +79,21 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
+  if (input?.action === 'sessionGroup' || input?.action === 'eulerSessionGroup') {
+    if (Object.keys(input).length !== 3 || typeof input.trade !== 'boolean')
+      return error('Parametri seduta non validi.', 400)
+    return sessionGroup(input.codes, input.action === 'eulerSessionGroup', input.trade)
+  }
+  if (input?.action === 'sessionFx') {
+    if (Object.keys(input).length !== 1) return error('Cambio non valido.', 400)
+    try {
+      return json(await sessionFx())
+    } catch (e) {
+      if (e instanceof ProviderError && [401, 402, 403, 429].includes(e.status))
+        return error(e.message, e.status)
+      return error('Cambio EUR/USD EODHD entro 15 min non disponibile.', 502)
+    }
+  }
   if (
     input?.action === 'probeEuler' ||
     input?.action === 'eulerTrade' ||
