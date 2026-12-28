@@ -104,11 +104,13 @@ export function DossierHistory({ activity, symbol }: { activity: Activity; symbo
 
 export function HistoryJournal({
   activity,
+  replay,
   children,
   download,
   manual,
 }: {
   activity: Activity
+  replay: ReactNode
   children: ReactNode
   download: (data: string) => void
   manual: boolean
@@ -153,6 +155,7 @@ export function HistoryJournal({
           </button>
         ))}
       </div>
+      {tab !== 'manual' && replay}
       {tab === 'manual' ? (
         children
       ) : (
