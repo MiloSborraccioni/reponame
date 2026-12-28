@@ -22,24 +22,29 @@ export function committeeEvidence(book: Book, b: Brief) {
   const exposed = blind.filter((h) => h.alert)
   const fragile = valued.filter(({ estimates: [low, base] }) => low.gap < 0 && base.gap >= 0)
   const contested = fragile.filter((h) => !defensible(h) || h.alert)
-  const vulnerable = valued.filter((h) => hurdle(book, h, 0.8) > h.estimates[1].growth + 1e-9)
-  const lead = valued.reduce<Holding | undefined>(
-    (prev, h) => (!prev || h.s.weight > prev.s.weight ? h : prev),
-    undefined,
-  )
+  const models = holdings
+    .filter((h) => h.estimates.length)
+    .map((h) => ({
+      id: h.s.id,
+      weight: h.s.weight,
+      assumed: h.estimates[1].growth,
+      required: hurdle(book, h, 1),
+      compressed: hurdle(book, h, 0.8),
+      gaps: h.estimates.map(({ gap }) => gap),
+    }))
+  const vulnerable = models.filter((m) => m.compressed > m.assumed + 1e-9)
+  const evenOptimistic = models.filter((m) => m.gaps[2] < 0)
   const overlap = weight(holdings.filter(({ s }) => s.sector === firstSector.name && s.currency === 'USD'))
   const squares = total(holdings.map(({ s }) => (s.weight / 100) ** 2))
   return {
     growth: weight(growth),
     monitored: weight(growth.filter(watched)),
     modeled: weight(growth.filter((h) => h.estimates.length)),
-    vulnerable: weight(vulnerable),
-    lead: lead && {
-      id: lead.s.id,
-      assumed: lead.estimates[1].growth,
-      required: hurdle(book, lead, 1),
-      compressed: hurdle(book, lead, 0.8),
-    },
+    vulnerable: total(vulnerable.map((m) => m.weight)),
+    models,
+    lead: models.at(0),
+    evenOptimistic: total(evenOptimistic.map((m) => m.weight)),
+    optimisticExample: evenOptimistic.at(0),
     // Rebase to the modeled sleeve; missing valuations are not zero-return forecasts.
     gaps:
       b.coverage > 0
@@ -70,12 +75,14 @@ export function committeeContext(b: Brief, markets: Markets, symbols: boolean, d
   const base = analystContext(b, markets, symbols)
   if (e.stress === null) return base
   const lines: Record<Desk, string> = {
-    committee: `[C] Scarto positivo o nullo in base ma negativo nel prudente e, insieme, avviso o tesi senza criterio di invalidazione: ${percent(e.contested)}.`,
-    growth: `[G] Strategia Growth: ${percent(e.growth)}; Growth con tesi e monitoraggio scritti: ${percent(e.monitored)}. ${e.lead ? `Su tutti i modelli, EPS ipotizzato insufficiente a giustificare il prezzo con multiplo finale −20%: ${percent(e.vulnerable)}.` : 'Nessun modello valido.'}`,
+    committee: e.lead
+      ? `[C] Scarto positivo o nullo in base ma negativo nel prudente e, insieme, avviso o tesi senza criterio di invalidazione: ${percent(e.contested)}.`
+      : '[C] Nessuna stima valida da incrociare con gli avvisi.',
+    growth: `[G] Strategia Growth: ${percent(e.growth)}; Growth con tesi e monitoraggio scritti: ${percent(e.monitored)}. ${e.lead ? `Crescita EPS ipotizzata insufficiente a giustificare il prezzo con multiplo finale −20%: ${percent(e.vulnerable)}.` : 'Nessun modello valido.'}`,
     valuation: `[V] ${e.lead ? `Scarto da non negativo in base a negativo nel prudente (crescita EPS −5 punti, multiplo −20%, sconto invariato): ${percent(e.fragile)}.` : 'Senza stime valide. Nessun confronto col prezzo.'}`,
     risk: `[R] Primo settore: ${percent(b.sectors[0].weight)}; intersezione con USD: ${percent(e.overlap)}. Settore −15% e dollaro in euro −10% simultanei: ${pct(e.stress)} sul totale.`,
     macro: `[FX] EUR/USD +10% a prezzi locali invariati: ${pct(e.fx[3].value)} sul totale. Solo valuta di quotazione.`,
-    challenge: `[D] Senza tesi scritta o senza criterio di invalidazione: ${percent(e.blind)}; con questa lacuna e un avviso: ${percent(e.exposed)}.`,
+    challenge: `[D] Senza tesi scritta o senza criterio di invalidazione: ${percent(e.blind)}; con questa lacuna e un avviso: ${percent(e.exposed)}.${e.lead ? ` Stima inferiore al prezzo anche nell'espansivo (crescita +5 punti, multiplo +20%): ${percent(e.evenOptimistic)}.` : ''}`,
   }
   const selected = desk === 'committee' ? desks : [desk]
   return [
@@ -99,14 +106,14 @@ export type DeskBrief = {
 }
 
 export function deskBrief(desk: Desk, b: Brief, book: Book, e: Evidence): DeskBrief {
-  const { lead, counterexample } = e
+  const { lead, counterexample, optimisticExample } = e
   const sector = b.sectors[0]
   const open = !!sector
   const missing = 'Nessuna posizione aperta. Importa i titoli in Dati per calcolare le esposizioni.'
   const model = lead && book.models![lead.id]
   const source = model
     ? `Valutazioni · ${lead!.id} · ${dateLabel(model.date)} · ${model.source || 'Fonte non indicata'}`
-    : 'Valutazioni · Salva EPS normalizzato, ipotesi e fonte per confrontare gli scenari.'
+    : 'Valutazioni · Salva EPS normalizzato, ipotesi e fonte per confrontare gli scenari'
   const coverage = `Modelli validi: ${b.valued.length} su ${b.holdings.length} (${percent(b.coverage)} del totale).`
   switch (desk) {
     case 'committee':
@@ -192,7 +199,7 @@ export function deskBrief(desk: Desk, b: Brief, book: Book, e: Evidence): DeskBr
         title: 'Quante posizioni contano davvero?',
         finding: !open
           ? missing
-          : `${b.holdings.length} posizioni equivalgono per concentrazione a ${fmt(e.effective!, 1)} titoli di pari peso. Il ${percent(e.overlap)} è sia in ${sector.name} sia quotato in USD: qui gli shock si moltiplicano.`,
+          : `Posizioni aperte: ${b.holdings.length}. Numero effettivo a parità di peso: ${fmt(e.effective!, 1)}. ${e.overlap ? `Il ${percent(e.overlap)} è sia in ${sector.name} sia quotato in USD: qui gli shock si moltiplicano.` : `Nessun titolo del primo settore (${sector.name}) è quotato in USD.`}`,
         chart: 'Impatto sul totale · altre variabili ferme',
         bars: open
           ? [
@@ -237,9 +244,11 @@ export function deskBrief(desk: Desk, b: Brief, book: Book, e: Evidence): DeskBr
         title: 'Che cosa smentirebbe la tesi?',
         finding: !open
           ? missing
-          : counterexample
-            ? `${counterexample.s.id} (${percent(counterexample.s.weight)}) · ${counterexample.alert ? `${counterexample.alert}. ` : ''}${counterexample.defined ? 'Manca una condizione di invalidazione.' : 'Manca una tesi scritta.'} ${counterexample.alert ? 'Un avviso da solo non dimostra che la tesi sia falsa.' : 'Scrivi un fatto osservabile che contraddirebbe la tua lettura.'}`
-            : 'Ogni tesi ha un criterio di invalidazione scritto. Verifica se è misurabile e se potrebbe davvero cambiare la conclusione.',
+          : optimisticExample
+            ? `Il ${percent(e.evenOptimistic)} del portafoglio resta sotto il prezzo anche nello scenario espansivo. Per ${optimisticExample.id} lo scarto è ${pct(optimisticExample.gaps[2])}: quali prove giustificherebbero ipotesi ancora più favorevoli?`
+            : counterexample
+              ? `${counterexample.s.id} (${percent(counterexample.s.weight)}) · ${counterexample.alert ? `${counterexample.alert}. ` : ''}${counterexample.defined ? 'Manca una condizione di invalidazione.' : 'Manca una tesi scritta.'} ${counterexample.alert ? 'Un avviso da solo non dimostra che la tesi sia falsa.' : 'Scrivi un fatto osservabile che contraddirebbe la tua lettura.'}`
+              : 'Ogni tesi ha un criterio di invalidazione scritto. Verifica se è misurabile e se potrebbe davvero cambiare la conclusione.',
         chart: 'Lacune nei dossier · peso sul totale',
         bars: [
           { label: 'Senza tesi', value: b.undefinedWeight },
@@ -247,8 +256,9 @@ export function deskBrief(desk: Desk, b: Brief, book: Book, e: Evidence): DeskBr
           { label: 'Senza tesi o criterio', value: e.blind },
           { label: 'Quest’ultima + avviso', value: e.exposed },
         ],
-        limit:
-          'Tesi · Solo presenza dei campi e avvisi attivi, non qualità delle argomentazioni. Priorità alle lacune con avviso, poi al peso.',
+        limit: optimisticExample
+          ? `Valutazioni · Crescita +5 punti, multiplo +20%. ${coverage} Il grafico verifica solo la presenza dei campi nelle tesi.`
+          : 'Tesi · Solo presenza dei campi e avvisi attivi, non qualità delle argomentazioni. Priorità alle lacune con avviso, poi al peso.',
         checks: [
           'Scrivi la migliore spiegazione alternativa degli ultimi risultati.',
           'Indica una soglia numerica, una fonte indipendente e una scadenza.',

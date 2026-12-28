@@ -3,7 +3,7 @@ import { Globe2, Scale, ShieldCheck, TrendingUp, Users, XCircle, type LucideIcon
 import { dateLabel, pct, type Book } from './book'
 import { percent } from './brief'
 import { deskNames, desks, type Desk } from './analystModel'
-import type { DeskBrief } from './committee'
+import type { committeeEvidence, DeskBrief } from './committee'
 
 const icons: Record<Desk, LucideIcon> = {
   committee: Users,
@@ -41,6 +41,46 @@ function EvidenceChart({ chart, bars, signed }: DeskBrief) {
         )
       })}
     </figure>
+  )
+}
+
+export function ModelReferences({
+  book,
+  desk,
+  models,
+}: {
+  book: Book
+  desk: Desk
+  models: ReturnType<typeof committeeEvidence>['models']
+}) {
+  const [expanded, expand] = useState(false)
+  if (!models.length) return null
+  return (
+    <details className="cm-sources" onToggle={(event) => expand(event.currentTarget.open)}>
+      <summary>Ipotesi e fonti locali · {models.length}</summary>
+      {expanded && (
+        <div className="brief-list">
+          {models.map(({ id, weight, assumed, required, compressed, gaps }) => {
+            const model = book.models![id]
+            return (
+              <div key={id}>
+                <span>
+                  {id} · Peso {percent(weight)}
+                  <small>
+                    {desk === 'growth'
+                      ? `EPS annuo: ipotesi ${pct(assumed)} · Implicito ${pct(required)} · Con multiplo −20% ${pct(compressed)}`
+                      : `Scarto: prudente ${pct(gaps[0])} · Base ${pct(gaps[1])} · Espansivo ${pct(gaps[2])}`}
+                  </small>
+                  <small>
+                    Valutazioni · {dateLabel(model.date)} · {model.source || 'Fonte non indicata'}
+                  </small>
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </details>
   )
 }
 

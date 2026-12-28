@@ -35,7 +35,7 @@ import './analyst.css'
 import './briefMixer.css'
 import { analystModel, deskNames, type Desk } from './analystModel'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
-import { CommitteeAnswer, CommitteePanel } from './committeePanel'
+import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import './committee.css'
 
 function Topic({
@@ -708,6 +708,9 @@ export function Analyst({
     <div className="analyst">
       <CommitteePanel {...{ desk, select, book, report }}>
         {desk === 'macro' && <References markets={markets} />}
+        {desk !== 'macro' && desk !== 'risk' && (
+          <ModelReferences book={book} desk={desk} models={evidence.models} />
+        )}
       </CommitteePanel>
       {enabled ? (
         <Assistant {...{ b, markets, evidence, desk }} prompt={report.prompt} />

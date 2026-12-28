@@ -84,6 +84,11 @@
 .cm-research p {
   font-size: 14px;
 }
+.cm-sources summary {
+  color: var(--cyan);
+  padding-block: 10px;
+  font-weight: 560;
+}
 .cm-chart {
   margin: 0;
   padding-block: 12px;

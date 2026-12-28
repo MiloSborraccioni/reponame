@@ -96,6 +96,18 @@ test('la controtesi incrocia avvisi e campi mancanti; il comitato conta una sola
   assert.equal(committeeEvidence(updated, brief(updated)).contested, 0)
 })
 
+test('la controtesi evidenzia il prezzo non giustificato neppure nello scenario espansivo', () => {
+  const costly = { ...book, models: { ...book.models, 'NY:ALFA': { ...model, eps: 1 } } }
+  const local = brief(costly)
+  const metrics = committeeEvidence(costly, local)
+  assert.equal(metrics.evenOptimistic, 30)
+  assert.equal(metrics.lead?.id, 'MIL:ALFA')
+  assert.match(deskBrief('challenge', local, costly, metrics).finding, /NY:ALFA/)
+  const context = committeeContext(local, markets, false, 'challenge', metrics)
+  assert.match(context, /espansivo/)
+  assert.doesNotMatch(context, /ALFA|NY:|BETA|Fonte privata/)
+})
+
 test('contesto selettivo, riferimenti datati e nessuna sorgente privata nemmeno con i simboli abilitati', () => {
   const all = committeeContext(b, markets, false, 'committee', e)
   for (const label of ['C', 'G', 'V', 'R', 'FX', 'D', 'P', 'N1', 'M1']) assert.ok(all.includes(`[${label}]`))
