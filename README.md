@@ -71,6 +71,16 @@ Fonte: [FinanceDatabase, snapshot fissato](https://github.com/JerBouma/FinanceDa
 
 Configurare in [App Secrets](https://cursor.com/dashboard/apps/security/secrets), mai nel client, nella chat o nel repository. Le funzioni verificate in `api/` usano l'identità dell'hosting privato; in sviluppo l'identità è simulata. Non esporre il server di sviluppo. I limiti per minuto e la cache sono per istanza, non tetti di spesa: impostare anche i limiti disponibili presso i fornitori.
 
+### Abbonamenti: accesso verificato e copertura effettiva
+
+All’apertura della web app privata, **Abbonamenti** interroga il server senza inviare posizioni. `/api/subscriptions` usa le stesse credenziali delle funzioni operative; ignora valori vuoti e `demo`, accorpa solo controlli simultanei e non memorizza il risultato. Distingue credenziale rifiutata, permesso negato, quota, limite di frequenza, risposta inattesa e servizio irraggiungibile. Dopo 15 minuti o una disconnessione il risultato precedente non vale più come verifica attuale.
+
+- **EODHD**: legge il [conto](https://eodhd.com/financial-apis/user-api) e la quota inclusa, senza addebito sulla quota giornaliera. Non stima il residuo se il contatore non è di oggi (giorno del fornitore, UTC).
+- **OpenAI**: controlla l’accesso ai metadati del modello selezionato senza generare testo. Non certifica credito, permessi di generazione o riuscita di una futura analisi.
+- **Eulerpool**: **Verifica tutti ora** richiede una volta le metriche di Prysmian e controlla ISIN, valuta e capitalizzazione. La casella facoltativa abilita la prova a ogni apertura su questo dispositivo; non viene ripetuta al cambio di pagina o al ritorno in primo piano. La richiesta può consumare [quota o extra](https://eulerpool.com/developers/rate-limits). **Solo EODHD e OpenAI** evita questa chiamata.
+
+Un controllo riuscito non certifica la disponibilità di ogni titolo. **Apri Quotazioni** mostra gli scambi effettivi entro 15 minuti e gli eventuali problemi della diretta. I guasti temporanei del controllo di configurazione non interrompono un flusso funzionante. Dopo una caduta della diretta Meridian tenta di ripristinarla dopo 3 e 12 secondi, solo per i canali autorizzati e non rifiutati. Non ripete automaticamente richieste IA né prove Eulerpool.
+
 ### Mercati → Fonti: cosa attivare
 
 La versione web privata può partire senza abbonamenti. **Mercati → Fonti** mostra i collegamenti ai fornitori, lo stato delle credenziali, quattro richieste di prova copiabili in inglese (EODHD, FactSet, LSEG, Trading Economics) e l’anteprima della matrice CSV facoltativa per LSEG. Solo la matrice rivela i titoli: include ISIN, borsa e valuta delle posizioni idonee, ordinati e senza duplicati, non quantità, prezzi, nomi o pesi. Controllala prima di condividerla, oppure usa un campione di titoli pubblici. Non parte alcuna email.
