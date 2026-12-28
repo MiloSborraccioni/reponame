@@ -42,14 +42,23 @@ function PriceCheck({
   const [notice, note] = useState('')
   useEffect(() => {
     if (!local) return
-    const timer = setTimeout(
-      () => {
+    let timer: ReturnType<typeof setTimeout>
+    function recheck() {
+      const now = Date.now()
+      if (!local || !intradayQuote(local, now)) {
         set(undefined)
-        note('Prezzo scaduto. Ripeti la verifica.')
-      },
-      Math.max(1, local.timestamp + intradayLimit + 1 - Date.now()),
-    )
-    return () => clearTimeout(timer)
+        note('Prezzo scaduto o seduta conclusa.')
+        return
+      }
+      clearTimeout(timer)
+      timer = setTimeout(recheck, Math.min(60000 - (now % 60000), local.timestamp + intradayLimit + 1 - now))
+    }
+    recheck()
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', recheck)
+    }
   }, [local])
   const q = [local, feed]
     .filter((x): x is Quote => !!x && intradayQuote(x, Date.now()))

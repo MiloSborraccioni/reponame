@@ -1,12 +1,12 @@
-import { validFx } from './book.ts'
-import { intradayLimit, maxTickers, quoteDate, validCode, type Quote } from './market.ts'
+import { freshFx, maxTickers, quoteDate, validCode, type Quote, type FxTick } from './market.ts'
+import { regularTime } from './marketHours.ts'
+export { freshFx, type FxTick }
 
 export type Region = 'eu' | 'us'
 export const regionOf = (code: string): Region => (code.endsWith('.US') ? 'us' : 'eu')
 export type Channel = Region | 'forex'
 export const channelOf = (code: string): Channel => (code === 'EURUSD' ? 'forex' : regionOf(code))
 export const wireSymbol = (code: string) => (regionOf(code) === 'us' ? code.slice(0, -3) : code)
-export type FxTick = { rate: number; timestamp: number }
 export type LiveEvent =
   | { kind: 'ready'; region: Channel }
   | { kind: 'error'; region: Channel; message: string }
@@ -21,15 +21,6 @@ export function allowedCodes(codes: unknown, live = false): codes is string[] {
     codes.length <= maxTickers &&
     codes.every((code) => validCode(code) || (live && code === 'EURUSD')) &&
     new Set(codes).size === codes.length
-  )
-}
-
-export function freshFx(tick: FxTick, now: number) {
-  return (
-    validFx(tick.rate) &&
-    Number.isSafeInteger(tick.timestamp) &&
-    tick.timestamp <= now + 3000 &&
-    now - tick.timestamp <= intradayLimit
   )
 }
 
@@ -65,14 +56,19 @@ export function tradeFor(
   )
     return
   const q: Quote = { code, price: raw.p, timestamp: raw.t, session: raw.ms, source: 'Cboe', previous: null }
-  if (quoteDate(q, now)) return q
+  if (quoteDate(q, now)) return sessionTick(q)
+}
+
+// A provider flag cannot open a closed venue. Keep the print read-only.
+function sessionTick(q: Quote): Quote {
+  return q.session === 'open' && !regularTime(q.code, q.timestamp) ? { ...q, session: 'extended-hours' } : q
 }
 
 export function recentTicks(codes: string[], latest: Quote[], now: number) {
   const byCode = new Map<string, Quote>()
   for (const q of latest) {
     if (q?.source !== 'Cboe' || !codes.includes(q.code) || !quoteDate(q, now)) continue
-    if ((byCode.get(q.code)?.timestamp ?? 0) <= q.timestamp) byCode.set(q.code, q)
+    if ((byCode.get(q.code)?.timestamp ?? 0) <= q.timestamp) byCode.set(q.code, sessionTick(q))
   }
   return [...byCode.values()]
 }

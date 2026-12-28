@@ -55,7 +55,8 @@ test('una quota esaurita non nasconde le osservazioni già riuscite', async (t) 
 })
 
 test('la valorizzazione non usa scambi estesi né chiusure di un’altra azione', () => {
-  const now = Date.parse('2026-12-22T14:00:00Z')
+  const now = Date.parse('2026-12-22T15:00:00Z')
+  const fx = { rate: 1.1, timestamp: now }
   const book = makeBook(
     [
       {
@@ -82,7 +83,7 @@ test('la valorizzazione non usa scambi estesi né chiusure di un’altra azione'
     source: 'Cboe',
     session: 'extended-hours',
   }
-  assert.equal(markedBook(book, map, [q], now), null)
+  assert.equal(markedBook(book, map, [q], now, false, fx), null)
   const close: Quote = {
     code: q.code,
     price: 77,
@@ -95,9 +96,9 @@ test('la valorizzazione non usa scambi estesi né chiusure di un’altra azione'
   assert.equal(markedBook(book, map, [close], now), null)
   assert.equal(markedBook(book, map, [{ ...close, isin: book.stocks[0].isin }], now), null)
   const trade: Quote = { ...q, source: 'Eulerpool', session: 'open', isin: book.stocks[0].isin }
-  assert.equal(markedBook(book, map, [trade], now)?.stocks[0].price, 75)
-  assert.equal(markedBook(book, map, [{ ...trade, isin: close.isin }], now), null)
-  assert.equal(markedBook(book, map, [trade], now + 900001), null)
+  assert.equal(markedBook(book, map, [trade], now, false, fx)?.stocks[0].price, 75)
+  assert.equal(markedBook(book, map, [{ ...trade, isin: close.isin }], now, false, fx), null)
+  assert.equal(markedBook(book, map, [trade], now + 900001, false, { ...fx, timestamp: now + 900001 }), null)
   const raw = {
     General: { Code: 'AAPL', Exchange: 'NASDAQ', Name: 'Apple', ISIN: null },
     Financials: { Income_Statement: {} },

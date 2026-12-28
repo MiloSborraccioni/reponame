@@ -187,5 +187,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       window.removeEventListener('pagehide', pause)
     }
   }, [active, running, readConsent])
-  return { ...(running ? state : empty), running, retry: () => retry.current?.() }
+  const visible = running ? state : empty
+  const fx = active?.forex && visible.fx && freshFx(visible.fx, Date.now()) ? visible.fx : undefined
+  return { ...visible, fx, fxExpired: !!visible.fx && !fx, running, retry: () => retry.current?.() }
 }
