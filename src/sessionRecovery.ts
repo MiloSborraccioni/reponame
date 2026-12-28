@@ -5,7 +5,7 @@ import type { Position } from './book.ts'
 import { marketData, MarketError, minutes } from './marketData.ts'
 import { referenceAt, sessionDates, validPrice, type Reference, type SessionData } from './session.ts'
 
-type Provider = 'Eulerpool' | 'EODHD'
+type Provider = 'Eulerpool' | 'EODHD' | 'SIX'
 type Observation = {
   code: string
   isin?: string
@@ -18,13 +18,14 @@ type Request = {
   positions: Map<string, Position>
   eod: boolean
   euler: boolean
+  six?: boolean
   ticks: Quote[]
   needFx: boolean
   signal: AbortSignal
 }
 
 // One explicitly requested snapshot. Only send symbols, not the local holdings.
-export async function recoverSession({ positions, eod, euler, ticks, needFx, signal }: Request) {
+export async function recoverSession({ positions, eod, euler, six = false, ticks, needFx, signal }: Request) {
   const codes = [...positions.keys()]
   const now = Date.now()
   const calendar = new Map(codes.map((code) => [code, sessionDates(code, now)]))
@@ -46,7 +47,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   const received: Quote[] = []
   let fx: FxTick | undefined
   const available = (source: Provider) =>
-    !stop && !paused.has(source) && (source === 'Eulerpool' ? euler : eod)
+    !stop && !paused.has(source) && (source === 'Eulerpool' ? euler : source === 'SIX' ? six : eod)
   const warn = (code: string, reason: string) => {
     issues[code] = [issues[code], reason].filter(Boolean).join(' · ')
   }
@@ -73,10 +74,10 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
     const { live, date, prior } = calendar.get(code)!
     const { isin } = positions.get(code)!
     if (
-      source === 'Eulerpool' &&
+      (source === 'Eulerpool' || source === 'SIX') &&
       rows.some((r) => r.source !== source || !r.isin || (isin && r.isin !== isin))
     ) {
-      warn(code, 'Eulerpool · ISIN non coerente')
+      warn(code, `${source} · ISIN non coerente`)
       conflicts.add(code)
       return
     }
@@ -98,14 +99,18 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   }
   async function group(source: Provider, trade: boolean, universe: string[]) {
     const wanted = universe.filter((code) => needed(code, trade))
-    let denied = false
-    for (let i = 0; i < wanted.length && available(source) && !denied; i += 5) {
+    for (let i = 0; i < wanted.length && available(source); i += 5) {
       signal.throwIfAborted()
       const batch = wanted.slice(i, i + 5)
       try {
         const results = await marketData<Observation[]>(
           {
-            action: source === 'Eulerpool' ? 'eulerSessionGroup' : 'sessionGroup',
+            action:
+              source === 'Eulerpool'
+                ? 'eulerSessionGroup'
+                : source === 'SIX'
+                  ? 'sixSessionGroup'
+                  : 'sessionGroup',
             codes: batch,
             trade,
           },
@@ -113,9 +118,9 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
         )
         for (const code of batch) {
           const result = results.find((r) => r.code === code)
-          if (result?.status && [401, 402, 403, 429].includes(result.status)) {
-            if (result.status === 403) denied = true
-            else paused.add(source)
+          // A single exchange entitlement (403) is not an account-wide refusal.
+          if (result?.status && [401, 402, 429].includes(result.status)) {
+            paused.add(source)
             notes.add(result.issue || `${source} · richieste sospese`)
           }
           if (
@@ -227,6 +232,14 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
             source: row.source,
             isin: row.isin,
             trade: last,
+            priorTrade:
+              last &&
+              source === 'Euronext' &&
+              row.priorTrade &&
+              validPrice(row.priorTrade.price) &&
+              dated(row.priorTrade.timestamp, prior)
+                ? row.priorTrade
+                : undefined,
             book: depth,
           }
         if (live && last) {
@@ -259,6 +272,11 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
     } catch (error) {
       failure(error, 'Listini')
     }
+  }
+  // Charge SIX only for missing legs, after the existing services and delayed files.
+  if (six) {
+    await group('SIX', true, european)
+    await group('SIX', false, european)
   }
   signal.throwIfAborted()
   return {

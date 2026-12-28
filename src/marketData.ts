@@ -28,13 +28,16 @@ export class MarketError extends Error {
 }
 
 export async function marketData<T>(query: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const six = query.action === 'sixSessionGroup'
   const response = await measuredFetch(
-    query.action === 'officialSession' || query.action === 'milan'
-      ? 'Listini'
-      : String(query.action).startsWith('euler')
-        ? 'Eulerpool'
-        : 'EODHD',
-    '/api/market',
+    six
+      ? 'SIX'
+      : query.action === 'officialSession' || query.action === 'milan'
+        ? 'Listini'
+        : String(query.action).startsWith('euler')
+          ? 'Eulerpool'
+          : 'EODHD',
+    six ? '/api/research' : '/api/market',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

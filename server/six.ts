@@ -2,8 +2,12 @@ import https from 'node:https'
 import { calendarDate } from '../src/book.ts'
 import { marketDate } from '../src/market.ts'
 import { monthsBefore } from '../src/priceHistory.ts'
-import { lastSession, validPrice } from '../src/session.ts'
+import { lastSession, sessionDates, validPrice } from '../src/session.ts'
+import { eulerDirectory } from './directory.ts'
 import {
+  recentSixTrade,
+  sixListing,
+  suggestedMic,
   sessionCode,
   type SixListing,
   type SixPrice,
@@ -17,7 +21,7 @@ const pem = (value?: string) => value?.trim().replaceAll('\\n', '\n')
 export const sixConfigured = () => !!(pem(process.env.SIX_CLIENT_CERT) && pem(process.env.SIX_PRIVATE_KEY))
 const scheme = 'ISIN_MIC_CCY'
 const id = ({ isin, mic, currency }: SixListing) => `${isin}_${mic}_${currency}`
-type Module = 'snapshot' | 'history'
+type Module = 'snapshot' | 'history' | 'references'
 
 // https://web.apiportal.six-group.com/portal/bfi/catalog/intradaySnapshot/swagger
 // https://web.apiportal.six-group.com/portal/bfi/catalog/endOfDayHistory/swagger
@@ -26,9 +30,9 @@ export function sixUrl(listing: SixListing, module: Module, now: number) {
   const url = new URL(`https://api.six-group.com/web/v3/listings/marketData/${endpoint}`)
   url.searchParams.set('scheme', scheme)
   url.searchParams.set('ids', id(listing))
-  if (module === 'history') {
+  if (module !== 'snapshot') {
     const end = lastSession(sessionCode(listing.mic), now)
-    url.searchParams.set('dateFrom', monthsBefore(end, 60))
+    url.searchParams.set('dateFrom', monthsBefore(end, module === 'references' ? 1 : 60))
     url.searchParams.set('dateTo', end)
     url.searchParams.set('priceAdjustment', 'UNADJUSTED')
   }
@@ -155,7 +159,7 @@ export function parseSix(
   const history = market.endOfDayHistory
   if (!Array.isArray(history) || history.length > 2000) throw new SixError('SIX · storico non disponibile.')
   const end = lastSession(code, now)
-  const start = monthsBefore(end, 60)
+  const start = monthsBefore(end, module === 'references' ? 1 : 60)
   const dates = new Set<string>()
   const bars: SixHistory['bars'] = []
   for (const point of history) {
@@ -193,5 +197,39 @@ export async function six(listing: SixListing, module: Module) {
   } catch (e) {
     if (e instanceof SixError) throw e
     throw new SixError('SIX · connessione non riuscita. Verifica certificato, chiave PEM e rete.')
+  }
+}
+
+// Resolve on the server: a ticker alone must never pick an issuer's home venue.
+export async function sixSession(code: string, trade: boolean) {
+  const item = eulerDirectory(code.split('.')[1]).get(code)
+  const mic = item && suggestedMic(code, item.mic, item.market)
+  const listing = item && mic && sixListing(item.isin, mic, item.currency)
+  if (!listing || listing.currency !== 'EUR') return { code, issue: 'SIX · manca un segmento o ISIN univoco' }
+  const { isin } = listing
+  try {
+    if (trade && !sessionDates(code, Date.now()).live) return { code, isin, issue: 'SIX · mercato chiuso' }
+    const data = await six(listing, trade ? 'snapshot' : 'references')
+    if ('bars' in data) {
+      const bars = data.bars.slice(-10).map(({ date, close }) => ({ date, close, source: 'SIX', isin }))
+      return { code, isin, bars }
+    }
+    if (!data.last || !recentSixTrade(data, Date.now()))
+      return { code, isin, issue: 'SIX · nessuno scambio verificato entro 15 min' }
+    return {
+      code,
+      isin,
+      tick: {
+        code,
+        isin,
+        price: data.last.value,
+        timestamp: data.last.timestamp,
+        previous: null,
+        source: 'SIX',
+        session: 'open',
+      },
+    }
+  } catch (e) {
+    return { code, isin, issue: e instanceof SixError ? e.message : 'SIX · servizio non disponibile' }
   }
 }

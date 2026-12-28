@@ -322,6 +322,27 @@
 .day-line {
   width: 100%;
 }
+.day-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.day-coverage span,
+.day-context {
+  background: #102538;
+  color: #ffcb84;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.day-context {
+  display: block;
+  line-height: 1.5;
+}
+.day-coverage [data-complete='true'] {
+  color: var(--mint);
+}
 .day-line b {
   white-space: nowrap;
   text-align: right;

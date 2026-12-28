@@ -31,7 +31,7 @@ export function lastSession(code: string, now: number) {
 }
 
 export type Reference = Pick<Bar, 'date' | 'close'> & {
-  source?: 'Eulerpool' | 'Deutsche Börse'
+  source?: 'Eulerpool' | 'Deutsche Börse' | 'SIX'
   isin?: string
   indicative?: number
 }
@@ -94,6 +94,7 @@ export function sessionReport(
   const moves = new Map<string, Move>()
   const gaps = new Map<string, string>()
   const observations = new Map<string, OfficialPrice>()
+  const standalone = new Map<string, { price: number; date: string; source: string; at?: number }>()
   const provisional = new Map<string, { price: number; date: string; change?: number }>()
   const reasons = new Set<string>()
   const conversion = [fx, data.fx]
@@ -134,7 +135,14 @@ export function sessionReport(
       const current = (t: number) => t <= now && marketDate(code, t) === date
       const trade = observed.trade && current(observed.trade.timestamp) ? observed.trade : undefined
       const depth = observed.book && current(observed.book.timestamp) ? observed.book : undefined
-      if (trade || depth) observations.set(s.id, { ...observed, trade, book: depth })
+      const priorTrade =
+        trade &&
+        observed.source === 'Euronext' &&
+        validPrice(observed.priorTrade?.price) &&
+        marketDate(code, observed.priorTrade!.timestamp) === prior
+          ? observed.priorTrade
+          : undefined
+      if (trade || depth) observations.set(s.id, { ...observed, trade, priorTrade, book: depth })
     }
     const tick = data.ticks
       .filter(
@@ -182,6 +190,12 @@ export function sessionReport(
       continue
     }
     if (!validPrice(previous) || (!live && before?.source !== last?.source)) {
+      standalone.set(s.id, {
+        price,
+        date,
+        source: live ? (tick.source ?? 'EODHD') : `Chiusura ${last?.source ?? 'EODHD'}`,
+        at: live ? tick.timestamp : undefined,
+      })
       skip(`Manca la chiusura precedente del ${prior}`)
       continue
     }
@@ -238,6 +252,7 @@ export function sessionReport(
     moves,
     gaps,
     observations,
+    standalone,
     provisional,
     conversion,
     reasons: [...reasons],

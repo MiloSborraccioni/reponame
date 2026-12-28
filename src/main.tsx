@@ -353,6 +353,7 @@ function App({ first }: { first: Book }) {
     access.market && !accessIssue,
     access.eulerpool && !accessIssue,
     !accessIssue && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
+    access.six && !accessIssue,
   )
   function chart(id: string) {
     selectChart(id || undefined)
@@ -1151,6 +1152,7 @@ function App({ first }: { first: Book }) {
               hidden={hidden}
               chart={chart}
               research={research}
+              europe={() => go(7, 'Europa')}
               configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
             />
           )}

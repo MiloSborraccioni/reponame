@@ -8,6 +8,7 @@ export type OfficialPrice = {
   isin: string
   source: 'Euronext' | 'Deutsche Börse'
   trade?: Print
+  priorTrade?: Print
   book?: { bid: number; ask: number; timestamp: number }
   auctions?: Print[]
   issue?: string

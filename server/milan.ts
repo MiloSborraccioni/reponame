@@ -206,11 +206,15 @@ export async function milanPrices(codes: string[], now: number): Promise<Officia
   const batch = await milanTrades(now)
   return requested.map((code) => {
     const isin = catalog.get(code)!
-    const date = sessionDates(code, now).date
+    const { date, prior } = sessionDates(code, now)
     const quote = batch.quote(code, date)
     const result: OfficialPrice = { code, isin, source: 'Euronext' }
-    if (quote?.isin === isin) result.trade = { price: quote.price, timestamp: quote.timestamp }
-    else
+    if (quote?.isin === isin) {
+      result.trade = { price: quote.price, timestamp: quote.timestamp }
+      const previous = batch.quote(code, prior)
+      if (previous?.isin === isin && previous.segment === quote.segment)
+        result.priorTrade = { price: previous.price, timestamp: previous.timestamp }
+    } else
       result.issue = batch.unavailable
         ? 'File Euronext non disponibili'
         : `Nessuno scambio verificato per il ${date}`
