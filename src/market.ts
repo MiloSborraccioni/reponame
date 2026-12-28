@@ -104,6 +104,8 @@ export type Period = {
 }
 export type Report = {
   source?: 'Eulerpool'
+  isin?: string
+  exchange?: string
   code: string
   name: string
   asOf: string

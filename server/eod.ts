@@ -85,6 +85,8 @@ export function parseReport(data: unknown, code: string): Report {
   return {
     code,
     name: text(g.Name),
+    isin: text(g.ISIN).trim().toUpperCase(),
+    exchange: text(g.Exchange).trim().toUpperCase(),
     asOf: day(g.UpdatedAt) || day(h.MostRecentQuarter),
     pe: num(h.PERatio),
     growth: percent(h.QuarterlyRevenueGrowthYOY),

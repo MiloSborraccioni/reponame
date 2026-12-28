@@ -6,6 +6,7 @@ import { marketData, MarketError } from './marketData'
 import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
+import { conflict, type Pair } from './reconciliation'
 import './opportunities.css'
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
   busy: boolean
   children: ReactNode
   checks: Record<string, Report | string>
+  pairs?: Record<string, Pair>
   record: (code: string, result: Report | string) => void
   checking: (busy: boolean) => void
   saved: string[]
@@ -25,6 +27,7 @@ type Props = {
 }
 
 const issues = {
+  discrepancy: 'Confronto fonti da verificare',
   unsupported: 'Modello non applicabile',
   error: 'Errore di caricamento',
   incomplete: 'Dati insufficienti',
@@ -117,6 +120,7 @@ export function Opportunities({
   demo,
   children,
   checks,
+  pairs,
   record,
   checking,
   euler,
@@ -202,7 +206,9 @@ export function Opportunities({
     } else if (!result) pending.push(idea)
     else {
       const review = reviewOpportunity(idea, result, asOf)
-      if (review.status === 'qualified') selected.push({ idea, review })
+      const discrepancy = conflict(result, pairs?.[idea.code], asOf)
+      if (discrepancy) rejected.push({ idea, reason: discrepancy, issue: 'discrepancy' })
+      else if (review.status === 'qualified') selected.push({ idea, review })
       else rejected.push({ idea, reason: review.reason, issue: review.status })
     }
   }
@@ -285,6 +291,13 @@ export function Opportunities({
           screener. Anche con EPS −10% a prezzo invariato, il più alto dei due deve restare entro 16× o 35×
           secondo la fascia e, quando disponibile, entro la mediana del settore.
         </p>
+        {venue === 'MI' && !demo && (
+          <p>
+            La conferma riguarda la fonte selezionata. Se richiedi il confronto tra i bilanci, un’identità o
+            un periodo non verificabili oppure scarti superiori al 2% sospendono la conferma in questa
+            sessione. Le voci mancanti non sono zeri.
+          </p>
+        )}
         <p>
           Prima i titoli con entrambe le conferme di mercato, poi P/E più basso, data più recente e ticker.
           Soglie indicative, non raccomandazioni. Verifica classe, ADR, periodo degli utili ed eventi
@@ -402,6 +415,15 @@ export function Opportunities({
                         </small>
                       )}
                     </span>
+                    {!demo && issue && issue !== 'error' && typeof checks[idea.code] === 'object' && (
+                      <button
+                        className="text-button"
+                        disabled={actions.busy}
+                        onClick={() => actions.report(idea.code)}
+                      >
+                        Bilancio
+                      </button>
+                    )}
                     {!demo && (!issue || issue === 'error') && (
                       <button
                         className="text-button"

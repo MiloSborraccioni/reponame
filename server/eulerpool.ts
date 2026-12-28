@@ -200,6 +200,8 @@ export function eulerReport(
   return {
     code: item.symbol,
     name: item.name,
+    isin: item.isin,
+    exchange: 'MI',
     asOf: today,
     source: 'Eulerpool',
     pe: metricsFor(item, metrics).pe,

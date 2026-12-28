@@ -1,0 +1,79 @@
+import { calendarDate } from './book.ts'
+import { validIsin } from './isin.ts'
+import { validCode, type Report } from './market.ts'
+
+// Never compare EBIT to operating income or a vendor's net debt to our proxy.
+const fields = [
+  ['revenue', 'Ricavi'],
+  ['income', 'Utile netto'],
+  ['equity', 'Patrimonio netto'],
+  ['operatingCash', 'Cassa operativa'],
+  ['fcf', 'Cassa libera'],
+] as const
+export const tolerance = 2
+export type Pair = { base: Report; other: Report }
+
+export function counterpart(report: Report, pair?: Pair) {
+  if (!pair) return
+  return pair.base.source === report.source ? pair.other : pair.base
+}
+
+export function conflict(report: Report, pair: Pair | undefined, day: string) {
+  const other = counterpart(report, pair)
+  if (!other) return
+  const result = reconcile(report, other, day)
+  if (result.reason) return result.reason
+  if (result.conflicts.length)
+    return `Scarto oltre il ${tolerance}% tra EODHD ed Eulerpool: ${result.conflicts.map((v) => v.label.toLowerCase()).join(', ')}. Verifica il bilancio originale.`
+}
+
+export function reconcile(a: Report, b: Report, day: string) {
+  const [eod, euler] = a.source === 'Eulerpool' ? [b, a] : [a, b]
+  if (
+    euler.source !== 'Eulerpool' ||
+    eod.source ||
+    !validCode(eod.code) ||
+    !eod.code.endsWith('.MI') ||
+    euler.code !== eod.code
+  )
+    return { reason: 'Società, listino o fonti non confrontabili.' } as const
+  if (!eod.isin || !validIsin(eod.isin) || !euler.isin || !validIsin(euler.isin))
+    return { reason: 'Manca un ISIN valido per verificare l’identità su entrambe le fonti.' } as const
+  if (euler.isin !== eod.isin || eod.exchange !== 'MI' || euler.exchange !== 'MI')
+    return { reason: 'ISIN o sede di Milano discordanti o non verificabili.' } as const
+  if (!calendarDate(day) || [eod, euler].some((r) => !calendarDate(r.asOf) || r.asOf > day))
+    return { reason: 'Data delle fonti non verificabile.' } as const
+  const date = euler.yearly
+    .map((p) => p.date)
+    .filter((d) => calendarDate(d) && eod.yearly.some((p) => p.date === d))
+    .sort()
+    .at(-1)
+  if (!date) return { reason: 'Nessun esercizio con la stessa data di chiusura.' } as const
+  const periods = [eod, euler].map((r) => r.yearly.filter((p) => p.date === date))
+  if (periods.some((list) => list.length !== 1))
+    return { reason: 'Esercizio duplicato: confronto sospeso.' } as const
+  const [[left], [right]] = periods
+  if (left.currency !== 'EUR' || right.currency !== 'EUR')
+    return { reason: 'Per il confronto servono due bilanci in EUR.' } as const
+  if (
+    [eod, euler].some((r) => date > r.asOf) ||
+    [left, right].some((p) => p.filed !== null && (!calendarDate(p.filed) || p.filed < date || p.filed > day))
+  )
+    return { reason: 'Chiusura o data di deposito non verificabile.' } as const
+  const values = fields.map(([field, label]) => {
+    const first = left[field],
+      second = right[field]
+    if (first === null || second === null || !Number.isFinite(first) || !Number.isFinite(second))
+      return { label, first, second, gap: null }
+    const scale = Math.max(Math.abs(first), Math.abs(second))
+    const gap = scale === 0 ? 0 : (Math.abs(first - second) / scale) * 100
+    return { label, first, second, gap }
+  })
+  return {
+    date,
+    values,
+    latest: eod.yearly[0]?.date === date && euler.yearly[0]?.date === date,
+    comparable: values.filter((v) => v.gap !== null).length,
+    conflicts: values.filter((v) => v.gap !== null && v.gap > tolerance),
+  } as const
+}

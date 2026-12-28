@@ -17,6 +17,8 @@ import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
+import { ReportCheck } from './reportCheck'
+import type { Pair } from './reconciliation'
 import { emptyTrial, EulerTrial } from './eulerTrial'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
@@ -85,7 +87,17 @@ const measures: Partial<Record<keyof Period, string>> = {
   operatingCash: 'Flusso operativo',
   fcf: 'Free cash flow',
 }
-function Statements({ data, demo }: { data: Report; demo: boolean }) {
+function Statements({
+  data,
+  demo,
+  pair,
+  save,
+}: {
+  data: Report
+  demo: boolean
+  pair?: Pair
+  save?: (pair: Pair) => void
+}) {
   const [annual, setAnnual] = useState(!data.quarterly.length && !!data.yearly.length)
   const [selection, pick] = useState<Period>()
   const reading = useRef<HTMLDivElement>(null)
@@ -133,6 +145,7 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
           </div>
         ))}
       </div>
+      {save && data.code.endsWith('.MI') && <ReportCheck base={data} pair={pair} save={save} />}
       <div className="statusrow">
         <div className="tabs">
           {['Trimestri', 'Esercizi'].map((label, i) => (
@@ -264,6 +277,9 @@ function Explorer({
   const [trial, setTrial] = useState(emptyTrial)
   const [trialQuery, setTrialQuery] = useState('PRY.MI')
   const [trialReport, setTrialReport] = useState<Report>()
+  const [pairs, setPairs] = useState<Record<string, Pair>>({})
+  const savePair =
+    enabled && eulerpool ? (pair: Pair) => setPairs((old) => ({ ...old, [pair.base.code]: pair })) : undefined
   const euler = milan && !catalog && (trialMode || !enabled)
   const [coverage, setCoverage] = useState<{
     received: number
@@ -567,6 +583,7 @@ function Explorer({
               busy={busy}
               checking={wait}
               checks={trial.checks}
+              pairs={pairs}
               record={(code, result) =>
                 setTrial((old) => ({ ...old, checks: { ...old.checks, [code]: result } }))
               }
@@ -589,7 +606,12 @@ function Explorer({
               />
               {trialReport && (
                 <Modal title="Bilancio · Eulerpool" onClose={() => setTrialReport(undefined)}>
-                  <Statements data={trialReport} demo={false} />
+                  <Statements
+                    data={trialReport}
+                    demo={false}
+                    pair={pairs[trialReport.code]}
+                    save={savePair}
+                  />
                 </Modal>
               )}
             </Opportunities>
@@ -601,6 +623,7 @@ function Explorer({
               venue={venue}
               demo={examples}
               checks={checks}
+              pairs={pairs}
               record={(code, result) => setChecks((old) => ({ ...old, [code]: result }))}
               checking={wait}
               busy={busy}
@@ -707,7 +730,13 @@ function Explorer({
               >
                 Storico e notizie · {report.code} <ArrowUpRight size={16} />
               </button>
-              <Statements key={report.code} data={report} demo={examples} />
+              <Statements
+                key={report.code}
+                data={report}
+                demo={examples}
+                pair={pairs[report.code]}
+                save={savePair}
+              />
             </>
           )}
         </>
