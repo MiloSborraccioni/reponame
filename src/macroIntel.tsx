@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Activity, CalendarDays, ExternalLink, Radar, SlidersHorizontal } from 'lucide-react'
+import { AnalystNote, type Note } from './analystNote'
 import { type Analysis, dateLabel, fmt, pct, signed, today, tone } from './book'
 import type ecb from './ecb.json'
 import type releases from './news.json'
@@ -19,6 +20,39 @@ const period = (date: string) =>
       })
     : dateLabel(date)
 
+export function curveNote({ metrics }: Snapshot, lag: number, day: string): Note | null {
+  const curves = metrics.filter((m) => m.unit === 'pb')
+  const readings = curves.length ? curves : metrics.filter((m) => m.name === 'AAA euro 10A')
+  if (!readings.length) return null
+  const title = readings.map(({ name, last, base, delta, unit }) => {
+    const spread = last!.value * 100
+    const move = delta == null ? 'storico insufficiente' : `Δ ${bp(delta)}`
+    const date = period(last!.date)
+    if (unit !== 'pb') return `${name}: ${fmt(last!.value)}% al ${date}, ${move}.`
+    let shape = spread < 0 ? 'curva invertita' : spread > 0 ? 'pendenza positiva' : 'curva piatta'
+    if (base && base.value >= 0 && spread < 0) shape = 'il biennale ha superato il decennale'
+    if (base && base.value < 0 && spread >= 0) shape = 'inversione rientrata'
+    const level = spread && Math.abs(spread) < 0.5 ? 'meno di 1 pb in valore assoluto' : bp(spread)
+    return `${name}: ${shape} al ${date} (${level}, ${move}).`
+  })
+  const risks = []
+  if (readings.some((m) => daysBetween(m.last!.date, day) > 7))
+    risks.push('Almeno un rendimento risale a oltre sette giorni fa.')
+  if (!curves.length) risks.push('Il solo decennale non indica se la curva è invertita.')
+  const inverted = curves.find((m) => m.last!.value < 0)
+  return {
+    context: `Rendimenti · Δ su ${lag} osservazioni`,
+    title: title.join(' '),
+    positives: [],
+    risks,
+    watch: inverted
+      ? `${inverted.name}: il biennale rende più del decennale. Verifica se lo scarto torna almeno a zero.`
+      : curves.length
+        ? 'Se lo scarto si riduce, confronta le due scadenze: può salire il biennale o scendere il decennale.'
+        : 'Per misurare la pendenza serve il rendimento AAA euro a due anni della stessa data.',
+  }
+}
+
 function Monitor({
   snapshot,
   lag,
@@ -30,6 +64,7 @@ function Monitor({
 }) {
   const { metrics, regime, policy, decomposition } = snapshot
   const day = today()
+  const note = curveNote(snapshot, lag, day)
   return (
     <section className="panel mi-monitor">
       <div className="mi-heading">
@@ -104,6 +139,7 @@ function Monitor({
           {bp(decomposition.inflation)} di inflazione implicita.
         </p>
       )}
+      {note && <AnalystNote {...note} />}
       <details>
         <summary>Come leggere curve e percentili</summary>
         IPCA annuo rispetto al 2% e a tre mesi prima. Altri Δ su {lag} osservazioni; 100 pb = 1 punto
@@ -137,6 +173,38 @@ function Monitor({
       </details>
     </section>
   )
+}
+
+export function scenarioNote(
+  result: ReturnType<typeof transmission>,
+  duration: number,
+  context: string,
+): Note {
+  const legs = [
+    { name: 'Tassi euro', value: result.euro },
+    { name: 'Tassi USA', value: result.usa },
+    { name: 'Cambio EUR/USD', value: result.exchange },
+  ]
+  const describe = (leg: (typeof legs)[number]) => `${leg.name}: ${money(leg.value)}.`
+  const positives = legs.filter((leg) => leg.value >= 0.005).map(describe)
+  const risks = legs.filter((leg) => leg.value <= -0.005).map(describe)
+  return {
+    context,
+    title:
+      positives.length && risks.length
+        ? `I contributi si compensano ${Math.abs(result.impact) < 0.005 ? 'per intero' : 'in parte'}: saldo ${money(result.impact)}.`
+        : positives.length || risks.length
+          ? `Solo contributi ${positives.length ? 'positivi' : 'negativi'}: saldo ${money(result.impact)}.`
+          : 'Nessun effetto apprezzabile sui valori attuali.',
+    positives,
+    risks,
+    watch:
+      Math.abs(result.exchange) >= 0.005
+        ? `A cambio invariato, i soli tassi darebbero ${money(result.euro + result.usa)} con sensibilità uniforme del ${duration}% per 100 pb.`
+        : duration
+          ? `Con metà della sensibilità ipotizzata (${fmt(duration / 2, 1)}% per 100 pb), i soli tassi varrebbero ${money((result.euro + result.usa) / 2)}.`
+          : 'La sensibilità è a zero: variazioni dei tassi non incidono sul valore simulato.',
+  }
 }
 
 function Scenario({ stats, replay, lag }: { stats: Analysis; replay: Snapshot['replay']; lag: number }) {
@@ -230,6 +298,13 @@ function Scenario({ stats, replay, lag }: { stats: Analysis; replay: Snapshot['r
               ))}
             {!result.rows.some((r) => Math.abs(r.impact) >= 0.005) && ' —'}
           </small>
+          <AnalystNote
+            {...scenarioNote(
+              result,
+              duration,
+              historical ? `Simulazione · ${lag}G` : 'Simulazione · ipotesi',
+            )}
+          />
           <details>
             <summary>Ipotesi e formula</summary>
             Sui valori attuali: variazione locale = −{duration} × Δ del decennale in punti percentuali, in

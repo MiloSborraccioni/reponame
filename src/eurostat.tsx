@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChartNoAxesColumn, ExternalLink, RefreshCw } from 'lucide-react'
 import type { EurostatData } from '../server/eurostat'
+import { AnalystNote, type Note } from './analystNote'
 import './eurostat.css'
 
 const indicators = [
@@ -36,6 +37,54 @@ function periodLabel(period: string) {
     month: 'short',
     year: 'numeric',
   })
+}
+
+export function eurostatNote(data: EurostatData): Note | null {
+  if (!indicators.some(([code]) => data[code])) return null
+  const positives: string[] = []
+  const risks: string[] = []
+  let title = ''
+  let limit = ''
+  for (const [code, label] of indicators) {
+    const latest = data[code]?.latest
+    const it = latest?.IT
+    const euro = latest?.EA21
+    if (!it || !euro) {
+      limit ||= `${label}: manca almeno uno dei due dati.`
+      continue
+    }
+    if (it.period !== euro.period) {
+      limit = `${label}: periodi diversi per Italia (${periodLabel(it.period)}) e area euro (${periodLabel(euro.period)}).`
+      continue
+    }
+    if (it.flag || euro.flag) {
+      limit ||= `${label}: confronto sospeso per le segnalazioni Eurostat del periodo ${periodLabel(it.period)}.`
+      continue
+    }
+    const period = periodLabel(it.period)
+    const metric =
+      code === 'une_rt_m'
+        ? label
+        : `${label}, variazione ${code === 'namq_10_gdp' ? 'trimestrale' : 'mensile'}`
+    title ||= `${metric} (${period}): Italia ${it.value.toLocaleString('it-IT')}%, area euro ${euro.value.toLocaleString('it-IT')}%.`
+    const gap = +(it.value - euro.value).toFixed(3)
+    if (!gap) continue
+    const favorable = code === 'une_rt_m' ? gap < 0 : gap > 0
+    const points =
+      Math.abs(gap) === 1
+        ? '1 punto percentuale'
+        : `${Math.abs(gap).toLocaleString('it-IT')} punti percentuali`
+    const line = `${label} (${period}): ${points} ${gap > 0 ? 'sopra' : 'sotto'} il dato dell’area euro.`
+    if (favorable) positives.push(line)
+    else risks.push(line)
+  }
+  return {
+    context: 'Eurostat · Italia rispetto all’area euro',
+    title: title || 'Manca un confronto omogeneo tra Italia e area euro.',
+    positives,
+    risks,
+    watch: limit || 'Il divario di disoccupazione non misura la variazione sul mese precedente.',
+  }
 }
 
 export function EurostatIndicators({ data }: { data: EurostatData }) {
@@ -111,6 +160,7 @@ export function Eurostat() {
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const onlineVersion = ['https:', 'http:'].includes(globalThis.location?.protocol)
+  const note = data && eurostatNote(data)
   async function load() {
     setLoading(true)
     setFailed(false)
@@ -152,6 +202,7 @@ export function Eurostat() {
       {data && (
         <>
           <EurostatIndicators data={data} />
+          {note && <AnalystNote {...note} />}
           <p>
             Ultimo dato disponibile per area, destagionalizzato e soggetto a revisioni. Verifica i periodi
             prima del confronto. Cache del server: un’ora.
