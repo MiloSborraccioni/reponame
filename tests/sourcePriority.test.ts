@@ -82,12 +82,21 @@ test('recupero bidirezionale in Opportunità: ripete il controllo intero senza a
   calls.length = 0
   await assert.rejects(run())
   assert.deepEqual(calls, ['report'])
+  eu = { ...partial, source: 'Eulerpool' }
+  assert.equal((await run(true)).stop, true)
+  status = 422
+  const localGap = await run(true)
+  assert.equal(localGap.stop, false)
+  assert.deepEqual(localGap.report, eu)
 })
 
 test('priorità ai buchi del listino, non a P/E elevati, perdite reali o banche', () => {
   const bad = { ...row, eps: null }
   assert.deepEqual(screenPriority([bad, bad], 'PA', day, {}), { empty: true, codes: ['MC.PA'] })
   assert.deepEqual(screenPriority([], 'PA', day, {}), { empty: true, codes: [] })
+  for (const sector of ['n.d.', 'Unknown', '—', '']) {
+    assert.deepEqual(screenPriority([{ ...row, sector }], 'PA', day, {}).codes, [row.code])
+  }
   assert.deepEqual(
     screenPriority(
       [

@@ -22,9 +22,15 @@ export type Idea = Observation & {
   benchmark: { median: number; peers: number } | null
 }
 
+export function missingSector(sector: string) {
+  return ['', '-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(
+    sector.trim().toLowerCase(),
+  )
+}
+
 function sectorBenchmark(stock: Observation, sample: Observation[]) {
   const sector = stock.sector.trim().toLowerCase()
-  if (!sector || ['-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(sector)) return null
+  if (missingSector(sector)) return null
   const values = sample
     .filter(
       (s) =>

@@ -3,7 +3,7 @@ import { priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
-import { opportunities, type Idea } from './opportunities.ts'
+import { missingSector, opportunities, type Idea } from './opportunities.ts'
 import { modelLimit, reviewOpportunity } from './opportunityReview.ts'
 import type { Pair } from './reconciliation.ts'
 
@@ -20,6 +20,7 @@ export function screenPriority(
   const gaps = new Set<string>()
   for (const idea of ideas) {
     const check = checks[idea.code]
+    if (missingSector(idea.sector)) gaps.add(idea.code)
     if (modelLimit(idea)) continue
     if (typeof check === 'string' || (check && reviewOpportunity(idea, check, day).status === 'incomplete'))
       gaps.add(idea.code)
@@ -76,7 +77,7 @@ export function reportGap(report: Report, day: string) {
     return 'voci di bilancio o multiplo assenti'
 }
 
-type Result = { report: Report; note?: string; pair?: Pair }
+type Result = { report: Report; note?: string; pair?: Pair; stop?: boolean }
 
 async function loadReport(code: string, euler: boolean, signal?: AbortSignal) {
   if (!validCode(code)) throw Error('Codice non valido.')
@@ -106,7 +107,7 @@ export async function researchReport(
   try {
     first = await loadReport(code, euler, signal)
     if (!alternate) return { report: first }
-    const review = idea && reviewOpportunity(idea, first, day)
+    const review = idea && !modelLimit(idea) && reviewOpportunity(idea, first, day)
     if (review ? review.status !== 'incomplete' : !reportGap(first, day)) return { report: first }
   } catch (e) {
     if (!alternate || !(e instanceof MarketError) || ![422, 502].includes(e.status)) throw e
@@ -124,7 +125,11 @@ export async function researchReport(
     return { report: other, pair }
   } catch (e) {
     if (!first || signal.aborted) throw e
-    return { report: first, note: `Recupero non riuscito: ${(e as Error).message}` }
+    return {
+      report: first,
+      note: `Recupero non riuscito: ${(e as Error).message}`,
+      stop: !(e instanceof MarketError && [400, 422].includes(e.status)),
+    }
   }
 }
 

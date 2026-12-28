@@ -5,7 +5,7 @@ import { marketDate, validCode, venues, type Candidate, type Report } from './ma
 import { MarketError } from './marketData'
 import { incompleteScreen, researchReport } from './sourcePriority'
 import { statementNote } from './statementNote'
-import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
+import { missingSector, noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
 import { conflict, type Pair } from './reconciliation'
@@ -40,7 +40,7 @@ const issues = {
 function PartialAnalysis({ report }: { report: Report }) {
   const note = statementNote(report, !!report.yearly.length)
   return (
-    <div className="quality-note">
+    <span className="quality-note">
       <small>
         {report.source ?? 'EODHD'} · {note.context}
       </small>
@@ -54,7 +54,7 @@ function PartialAnalysis({ report }: { report: Report }) {
         </small>
       ))}
       <small>Da verificare · {note.watch}</small>
-    </div>
+    </span>
   )
 }
 
@@ -185,7 +185,7 @@ export function Opportunities({
           record(code, result.report)
           if (result.note) {
             setFailure(`${code} · ${result.note}`)
-            break
+            if (result.stop) break
           }
         } catch (e) {
           if (!queue.signal.aborted) {
@@ -245,7 +245,7 @@ export function Opportunities({
   for (const idea of picks) {
     const result = checks[idea.code]
     const unsupported = modelLimit(idea)
-    if (unsupported && !idea.sector.trim()) {
+    if (unsupported && missingSector(idea.sector)) {
       partial.push({ code: idea.code, idea, reason: unsupported })
     } else if (unsupported) {
       rejected.push({

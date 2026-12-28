@@ -97,6 +97,7 @@
   grid-column: 1 / -1;
 }
 .quality-note {
+  display: block;
   padding: 12px;
   border-left: 3px solid #b6a1ff;
   background: var(--weak);
