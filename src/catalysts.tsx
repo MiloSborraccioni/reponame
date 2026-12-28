@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, CalendarDays, Newspaper, RefreshCw } from 'lucide-react'
 import type { Catalysts } from '../server/catalysts'
 import { dateLabel, fmt, pct, tone } from './book'
-import { marketData } from './quotes'
+import { marketData } from './marketData'
 import './catalysts.css'
 
 const clock = new Intl.DateTimeFormat('it-IT', {

@@ -46,7 +46,6 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
-import { listing } from './market'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
@@ -448,6 +447,12 @@ function App({ first }: { first: Book }) {
             {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
           </details>
         )}
+        {!book.demo && access.market && !feed.active && page === 0 && (
+          <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
+            <Radar size={15} />
+            {feed.changed ? 'Codici aggiornati · Riconferma le quotazioni' : 'Verifica copertura EODHD'}
+          </button>
+        )}
         {feed.active && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
@@ -477,7 +482,7 @@ function App({ first }: { first: Book }) {
               radarDemo={book.demo && !access.market}
               radar={(selected, peer) => {
                 go(7, 'Radar')
-                const ticker = (s: Position) => feed.active?.mapping[s.id] ?? listing(s)
+                const ticker = (s: Position) => feed.mapping[s.id]
                 setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
               }}
               trade={(s) => {

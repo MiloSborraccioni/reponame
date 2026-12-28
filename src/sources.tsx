@@ -10,7 +10,7 @@ import {
 } from './procurement'
 import type { Book } from './book'
 import { dateLabel, fmt } from './book'
-import { marketData } from './quotes'
+import { marketData } from './marketData'
 import type { Usage } from './priceHistory'
 import { saveFile } from './forms'
 import './sources.css'

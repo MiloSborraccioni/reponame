@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, pct, today, tone, type Book } from './book'
 import {
-  listing,
   validCode,
   venues,
   type Candidate,
@@ -10,7 +9,8 @@ import {
   type Period,
   type Report,
 } from './market'
-import { FeedPanel, marketData, type Quotes } from './quotes'
+import { FeedPanel, type Quotes } from './quotes'
+import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'
@@ -217,8 +217,7 @@ function Explorer({
     ? [
         ...new Set(
           [
-            ...Object.values(feed.active?.mapping ?? {}),
-            ...(book.demo ? [] : book.stocks.map((s) => listing(s))),
+            ...(book.demo ? [] : Object.values(feed.mapping)),
             ...saved,
             ...rows.map((r) => r.code),
           ].filter(validCode),
