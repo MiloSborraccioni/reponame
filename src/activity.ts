@@ -12,11 +12,10 @@ type Lot = {
   cost: number
   price: number
 }
-export type OpenLot = Lot & {
-  dayEUR: number
-  change: number
-  afterHours?: { price: number; delta: number; change: number }
-}
+export type OpenLot = Lot &
+  ({ dayEUR: number; change: number } | { gainEUR: number; returnPct: number }) & {
+    afterHours?: { price: number; delta: number; change: number }
+  }
 export type ClosedLot = Lot & {
   closed: string
   exit: number
@@ -49,7 +48,14 @@ export function parseActivity(raw: unknown): Activity {
     )
   }
   for (const row of data.open) {
-    check(Number.isFinite(row.change) && Number.isFinite(row.dayEUR) && !('closed' in row))
+    check(!('closed' in row))
+    if ('gainEUR' in row)
+      check(
+        Number.isFinite(row.gainEUR) &&
+          Number.isFinite(row.returnPct) &&
+          !('dayEUR' in row || 'change' in row),
+      )
+    else check(Number.isFinite(row.change) && Number.isFinite(row.dayEUR) && !('returnPct' in row))
     const ah = row.afterHours
     if (ah !== undefined)
       check(ah && positive(ah.price) && Number.isFinite(ah.delta) && Number.isFinite(ah.change))
@@ -87,6 +93,7 @@ export function attachActivity(book: Book, activity: Activity): Book {
       opened: row.opened,
       ...(!book.asOf &&
         !book.quoteDate &&
+        'dayEUR' in row &&
         s.price === row.price && { dayEUR: row.dayEUR, change: row.change }),
     }
   })

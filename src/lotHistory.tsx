@@ -14,8 +14,8 @@ const monthName = (key: string) =>
 
 function LotCard({ lot }: { lot: OpenLot | ClosedLot }) {
   const closed = 'closed' in lot
-  const amount = closed ? lot.realized : lot.dayEUR
-  const ratio = closed ? lot.returnPct : lot.change
+  const amount = closed ? lot.realized : 'gainEUR' in lot ? lot.gainEUR : lot.dayEUR
+  const ratio = 'returnPct' in lot ? lot.returnPct : lot.change
   return (
     <details className="lot-card">
       <summary>
@@ -32,7 +32,7 @@ function LotCard({ lot }: { lot: OpenLot | ClosedLot }) {
         <span className={tone(amount)}>
           <b>{signed(amount)} €</b>
           <span>{pct(ratio)}</span>
-          <small>{closed ? 'Realizzato' : 'Seduta in foto'}</small>
+          <small>{closed ? 'Realizzato' : 'gainEUR' in lot ? 'Dal carico in foto' : 'Seduta in foto'}</small>
         </span>
         <ChevronDown size={16} aria-hidden />
       </summary>
@@ -213,7 +213,7 @@ export function HistoryJournal({
           <small>
             {isClosed
               ? 'Risultati riportati da Investing.com, non ricalcolati dai prezzi arrotondati. Il registro manuale è separato.'
-              : 'Valori della schermata originale, non aggiornati. La variazione è giornaliera, non dal carico. Per le posizioni attuali apri Portafoglio.'}
+              : 'Valori originali, non aggiornati. Ogni lotto indica se la variazione è di seduta o dal carico. Per i valori attuali apri Portafoglio.'}
           </small>
           <div>
             {rows.map((lot, i) => (
