@@ -44,7 +44,7 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
-import { startPortfolio, storageKey as webKey } from './opening'
+import { addPhotoHistory, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -226,6 +226,7 @@ function App({ first }: { first: Book }) {
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [manualJournal, setManualJournal] = useState(false)
   const [radarCodes, setRadarCodes] = useState<string[]>()
   const [shock, setShock] = useState<{ sector: string; move: number }>()
   const [valuation, setValuation] = useState<string>()
@@ -235,12 +236,29 @@ function App({ first }: { first: Book }) {
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
   const [privateOpening, allowOpening] = useState(false)
+  const [historyFailed, setHistoryFailed] = useState(false)
+  const [historyAttempt, retryHistory] = useState(0)
+  useEffect(() => {
+    if (!privateOpening || device || localSource || !book.fromPhoto || book.demo || book.activity) return
+    const controller = new AbortController()
+    setHistoryFailed(false)
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+    addPhotoHistory(book, localStorage, signal)
+      .then((next) => {
+        if (!controller.signal.aborted) setBook(next)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistoryFailed(true)
+      })
+    return () => controller.abort()
+  }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
   const visibleBook = feed.marked ?? book
   const stats = useMemo(() => analyze(visibleBook), [visibleBook])
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
+    setManualJournal(false)
     setShock(undefined)
     setValuation(undefined)
     setMacroKey(undefined)
@@ -279,7 +297,10 @@ function App({ first }: { first: Book }) {
     setBook(next)
     show(null)
     if (dialog === 'Dati') go(0)
-    if (dialog === 'Operazione') go(5)
+    if (dialog === 'Operazione') {
+      go(5)
+      setManualJournal(true)
+    }
   }
   async function refresh() {
     setStatus('Aggiornamento…')
@@ -318,9 +339,12 @@ function App({ first }: { first: Book }) {
     const update = () => {
       if (document.hidden || !navigator.onLine) return
       void fetch('/api/market', { cache: 'no-store' })
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error()
+          return r.json()
+        })
         .then((a) => {
-          allowOpening(a.privateOpening === true)
+          allowOpening(a.privateOpening === true && a.preview !== true)
           setAccess({
             market: a.market === true,
             ai: a.ai === true,
@@ -329,7 +353,10 @@ function App({ first }: { first: Book }) {
             calendar: a.calendar === true,
           })
         })
-        .catch(() => setAccess(offline))
+        .catch(() => {
+          allowOpening(false)
+          setAccess(offline)
+        })
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
         backgroundRefresh()
@@ -440,6 +467,14 @@ function App({ first }: { first: Book }) {
         {problem && (
           <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
         )}
+        {historyFailed && book.fromPhoto && !book.activity && (
+          <p role="alert" className="amber">
+            Storico delle foto non caricato. L’archivio locale è invariato.{' '}
+            <button className="text-button" onClick={() => retryHistory((n) => n + 1)}>
+              Riprova
+            </button>
+          </p>
+        )}
         {book.fromPhoto && !book.quoteDate && !feed.marked && (page === 0 || page === 1) && (
           <details className="origin-note">
             <summary>Da foto · prezzi senza data, non in tempo reale</summary>
@@ -539,6 +574,11 @@ function App({ first }: { first: Book }) {
                 }
               />
             </div>
+            {book.activity && (
+              <button className="feed-note" onClick={() => go(5)}>
+                <BookOpen size={16} /> Diario · {book.activity.closed.length} posizioni chiuse
+              </button>
+            )}
             <Positions {...view} />
           </>
         )}
@@ -553,7 +593,7 @@ function App({ first }: { first: Book }) {
             calendar={access.calendar}
           />
         )}
-        {page === 5 && <Journal book={book} trade={trade} />}
+        {page === 5 && <Journal book={book} trade={trade} manual={manualJournal} />}
         {page === 6 && <Research {...props} rows={stats.rows} initial={valuation} />}
         {page === 7 && (
           <Markets

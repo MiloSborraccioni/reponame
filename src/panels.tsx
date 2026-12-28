@@ -43,11 +43,12 @@ import { Calendar } from './calendar'
 import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
 import { cashMonths, contributions, type Driver } from './flows'
+import { HistoryJournal } from './lotHistory'
 import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
 const earnings = (s: Position) => (s.currency === 'EUR' ? '€' : '$')
-export function Instrument({ s }: { s: Position }) {
+export function Instrument({ s, showDate = false }: { s: Position; showDate?: boolean }) {
   return (
     <div className="instrument">
       <Logo s={s.symbol} />
@@ -56,6 +57,7 @@ export function Instrument({ s }: { s: Position }) {
         <small>
           {s.symbol} <em>·</em> {s.exchange}
         </small>
+        {showDate && s.opened && <small>Dal {dateLabel(s.opened)}</small>}
       </b>
     </div>
   )
@@ -303,7 +305,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
                 <tr key={s.id} onClick={() => open(s)}>
                   <td>
                     <button>
-                      <Instrument s={s} />
+                      <Instrument s={s} showDate />
                       <span className="holding-figures">
                         <span className="holding-main">
                           <span className="holding-sr">{positionLabels[metric]} </span>
@@ -652,7 +654,23 @@ export function Macro({
     </>
   )
 }
-export function Journal({ book, trade }: { book: Book; trade: () => void }) {
+type JournalProps = { book: Book; trade: () => void }
+export function Journal({ manual, ...props }: JournalProps & { manual: boolean }) {
+  const { activity } = props.book
+  const register = <ManualJournal {...props} />
+  if (!activity) return register
+  return (
+    <HistoryJournal
+      key={props.book.trades.length}
+      activity={activity}
+      manual={manual}
+      download={(data) => saveFile('storico-posizioni.json', data)}
+    >
+      {register}
+    </HistoryJournal>
+  )
+}
+function ManualJournal({ book, trade }: JournalProps) {
   const [month, setMonth] = useState(''),
     [tactical, setTactical] = useState(false)
   const scope = book.trades.filter((t) => !tactical || t.tactical)
@@ -750,7 +768,11 @@ export function Journal({ book, trade }: { book: Book; trade: () => void }) {
           <div className="empty">
             <ChartNoAxesCombined size={32} />
             <h2>Nessuna operazione registrata per la selezione</h2>
-            <p>Una fotografia delle posizioni non contiene lo storico degli eseguiti.</p>
+            <p>
+              {book.activity
+                ? 'Qui compaiono solo le operazioni inserite a mano.'
+                : 'Una fotografia delle posizioni non contiene lo storico degli eseguiti.'}
+            </p>
             <button className="secondary" onClick={trade}>
               Registra operazione
             </button>

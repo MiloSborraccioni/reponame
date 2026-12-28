@@ -23,6 +23,7 @@ import { sample } from './sample'
 import type { exchange } from './sample'
 import { device, nativeAction } from './ios'
 import { loadOpening, storageKey } from './opening'
+import { DossierHistory } from './lotHistory'
 
 export function Modal({
   title,
@@ -586,6 +587,7 @@ export function Dossier({
           <small>
             {s.id} · {s.sector}
           </small>
+          {s.opened && <small>Aperta il {dateLabel(s.opened)}</small>}
         </b>
         <button type="button" className="secondary" onClick={trade}>
           Operazione
@@ -610,6 +612,7 @@ export function Dossier({
       <button type="button" className="secondary" onClick={research}>
         {book.demo ? 'Cerca sui mercati' : 'Cerca società e listino'}
       </button>
+      {book.activity && <DossierHistory activity={book.activity} symbol={s.id} />}
       <div className="fields">
         <label>
           Strategia
