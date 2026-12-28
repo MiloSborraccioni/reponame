@@ -120,7 +120,7 @@ test('foto: la rettifica conserva il dossier, aggiorna i listini e non registra 
   )
   assert.ok(day.moves.has('BIT:1NESN'))
   assert.equal(day.moves.get('BIT:1NESN')?.amount, undefined)
-  assert.equal(before.activity.open[0].symbol, 'BIT:1ABB')
+  assert.equal(before.activity?.open[0].symbol, 'BIT:1ABB')
 })
 
 test('la foto non riapre la posizione venduta e non tocca demo o libri indipendenti', () => {
