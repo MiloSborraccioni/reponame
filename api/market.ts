@@ -14,6 +14,8 @@ import { eulerDirectory } from '../server/directory.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
+import { sixConfigured } from '../server/six.ts'
+import { capitalIqConfigured } from '../server/capitalIq.ts'
 import { calendarConfigured } from '../server/calendar.ts'
 import { eodToken, openAIKey } from '../server/credentials.ts'
 import { officialSource, type OfficialPrice } from '../src/official.ts'
@@ -89,6 +91,7 @@ async function sessionGroup(codes: unknown, euler: boolean, trade: boolean) {
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
   const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
+  const privateMarket = active && (viewer.simulated || viewer.appVisibility === 'private')
   return json({
     ...(viewer.verified && (viewer.simulated || viewer.stage === 'preview') ? { preview: true } : {}),
     ...(viewer.verified &&
@@ -98,8 +101,10 @@ export async function GET(req: Request) {
     viewer.appVisibility === 'private'
       ? { privateOpening: true }
       : {}),
-    market: active && (viewer.simulated || viewer.appVisibility === 'private') && !!eodToken(),
-    eulerpool: active && (viewer.simulated || viewer.appVisibility === 'private') && eulerConfigured(),
+    market: privateMarket && !!eodToken(),
+    eulerpool: privateMarket && eulerConfigured(),
+    six: privateMarket && sixConfigured(),
+    capitalIq: privateMarket && capitalIqConfigured(),
     ai: active && !!openAIKey(),
     institutional: active && configured(),
     lseg: active && lsegConfigured(),

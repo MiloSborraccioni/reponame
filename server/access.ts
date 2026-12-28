@@ -25,6 +25,7 @@ export async function authorizeViewer(request: Request, service: string, limit: 
   if (
     [
       'market',
+      'research',
       'live',
       'minutes',
       'thesis',

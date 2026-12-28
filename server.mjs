@@ -13,6 +13,7 @@ import { POST as minutes } from './api/minutes.ts'
 import { POST as thesis } from './api/thesis.ts'
 import { POST as instruments } from './api/instruments.ts'
 import { POST as lseg } from './api/lseg.ts'
+import { POST as research } from './api/research.ts'
 import { POST as calendar } from './api/calendar.ts'
 import { GET as eurostat } from './api/eurostat.ts'
 import { POST as directory } from './api/directory.ts'
@@ -34,6 +35,7 @@ const routes = new Map([
   ['POST /api/thesis', thesis],
   ['POST /api/instruments', instruments],
   ['POST /api/lseg', lseg],
+  ['POST /api/research', research],
   ['POST /api/calendar', calendar],
   ['GET /api/eurostat', eurostat],
   ['POST /api/directory', directory],
