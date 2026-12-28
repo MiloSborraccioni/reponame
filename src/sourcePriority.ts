@@ -57,7 +57,7 @@ export function reportGap(report: Report, day: string) {
   const periods = [current, prior]
   if (latest !== current) {
     const comparable = previous(report.quarterly)
-    if (!comparable) return 'trimestre non confrontabile'
+    if (!comparable) return 'periodo infrannuale non confrontabile'
     periods.push(latest, comparable)
   }
   if (periods.some((p) => p.currency !== currency)) return 'valuta non confrontabile'
@@ -101,6 +101,13 @@ function retain(first: Report, second: Report, day: string) {
   if (!reportIdentity(first) && reportIdentity(second) && second.yearly.length) return false
   if (!first.yearly.length) return false
   if (!second.yearly.length || second.yearly[0].date < first.yearly[0].date) return true
+  if (
+    first.statementCode &&
+    second.yearly[0].date === first.yearly[0].date &&
+    (second.quarterly[0]?.date ?? '') <= (first.quarterly[0]?.date ?? '') &&
+    first.yearly.length > second.yearly.length
+  )
+    return true
   if (!reportGap(second, day)) return false
   const coverage = (r: Report) =>
     r.yearly
@@ -171,7 +178,7 @@ export async function researchReport(
       return {
         report: first,
         pair,
-        note: `${note} Mantengo la prima fonte: ${reportGap(other, day) ?? 'esercizio meno recente'}.`,
+        note: `${note} Mantengo la prima fonte: ${reportGap(other, day) ?? (other.yearly[0].date < first.yearly[0].date ? 'esercizio meno recente' : 'storico più breve')}.`,
       }
     const gap = reportGap(other, day)
     return {

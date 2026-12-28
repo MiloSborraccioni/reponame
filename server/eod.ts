@@ -599,7 +599,12 @@ async function inspect(code: string): Promise<Coverage> {
     issues,
     history: history ? { count: history.bars.length, last: history.bars.at(-1)?.date ?? null } : null,
     report: report
-      ? { name: report.name, quarterly: count(report.quarterly), yearly: count(report.yearly) }
+      ? {
+          name: report.name,
+          quarterly: count(report.quarterly),
+          yearly: count(report.yearly),
+          ...(report.statementCode && { statementCode: report.statementCode }),
+        }
       : null,
     news: events?.news?.items.length ?? null,
     earnings: events?.earnings?.items.length ?? null,
