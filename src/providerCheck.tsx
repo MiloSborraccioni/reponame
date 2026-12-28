@@ -1,10 +1,15 @@
 import { useState } from 'react'
 import { dateLabel, fmt, type Book } from './book'
-import { listing, quoteDate, validCode, type Quote } from './market'
+import { listing, intradayQuote, validCode, type Quote } from './market'
 import { marketData } from './marketData'
 import type { Services } from './procurement'
 
-const channels = { probeEod: 'EODHD · differito', probeEuler: 'Eulerpool · chiusura' }
+const channels = {
+  minute: 'EODHD · minuto',
+  eulerTrade: 'Eulerpool · scambio',
+  probeEod: 'EODHD · differito',
+  probeEuler: 'Eulerpool · chiusura',
+}
 type Channel = keyof typeof channels
 
 function observation(code: string, q: Quote | null) {
@@ -13,7 +18,13 @@ function observation(code: string, q: Quote | null) {
   const date = q.closeDate
     ? dateLabel(q.closeDate)
     : new Date(q.timestamp).toLocaleString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma'
-  const age = quoteDate(q, Date.now()) ? '' : 'Fuori validità · '
+  const age = q.closeDate
+    ? 'Storico · '
+    : q.session === 'extended-hours'
+      ? 'Fuori seduta · '
+      : intradayQuote(q, Date.now())
+        ? 'Entro 15 min alla verifica · '
+        : 'Oltre soglia o non valido · '
   return `${age}${fmt(q.price, 3)} ${code.endsWith('.US') ? 'USD' : 'EUR'} · ${date}${q.isin ? ' · ' + q.isin : ''}`
 }
 
@@ -25,6 +36,24 @@ export function ProviderCheck({ book, services }: { book: Book; services: Servic
   async function check(action: Channel) {
     wait(action)
     try {
+      if (action === 'minute') {
+        const response = await fetch('/api/minutes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ codes: [code] }),
+        })
+        const data = await response.json()
+        set((prev) => ({
+          ...prev,
+          minute:
+            data.issue ||
+            data.error ||
+            (data.quotes?.length
+              ? observation(code, data.quotes[0])
+              : 'Nessun minuto recente. Verifica seduta e copertura Cboe.'),
+        }))
+        return
+      }
       const quote = await marketData<Quote | null>({ action, code })
       set((prev) => ({ ...prev, [action]: observation(code, quote) }))
     } catch (e) {
@@ -62,7 +91,7 @@ export function ProviderCheck({ book, services }: { book: Book; services: Servic
       </datalist>
       <div className="print-grid">
         {(Object.keys(channels) as Channel[]).map((action) => {
-          const enabled = action === 'probeEod' ? services.market : services.eulerpool
+          const enabled = action === 'probeEod' || action === 'minute' ? services.market : services.eulerpool
           return (
             <div key={action}>
               <button

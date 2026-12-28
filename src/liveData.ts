@@ -1,4 +1,4 @@
-import { quoteDate, validCode, type Quote } from './market.ts'
+import { maxTickers, quoteDate, validCode, type Quote } from './market.ts'
 
 export type Region = 'eu' | 'us'
 export const regionOf = (code: string): Region => (code.endsWith('.US') ? 'us' : 'eu')
@@ -13,7 +13,7 @@ export function allowedCodes(codes: unknown): codes is string[] {
   return (
     Array.isArray(codes) &&
     codes.length > 0 &&
-    codes.length <= 15 &&
+    codes.length <= maxTickers &&
     codes.every(validCode) &&
     new Set(codes).size === codes.length
   )

@@ -99,7 +99,8 @@ export const dateLabel = (date: string) =>
     : 'Senza data'
 export const total = (xs: number[]) => xs.reduce((s, x) => s + x, 0)
 export const stockKey = (s: Stock) => `${s.exchange}:${s.symbol}`
-export function analyze({ stocks, fx }: Book) {
+export type PriceMark = { source: string; timestamp: number }
+export function analyze({ stocks, fx }: Book, marks?: Map<string, PriceMark>) {
   const values = stocks.map((s) => (s.quantity * s.price) / (s.currency === 'USD' ? fx : 1))
   const nav = total(values)
   const rows = stocks
@@ -108,6 +109,7 @@ export function analyze({ stocks, fx }: Book) {
         basis = (s.cost * s.quantity) / (s.currency === 'USD' ? fx : 1)
       return {
         ...s,
+        ...(marks ? { marketMark: marks.get(stockKey(s)), archived: !marks.has(stockKey(s)) } : {}),
         id: stockKey(s),
         value,
         weight: nav ? (value / nav) * 100 : 0,

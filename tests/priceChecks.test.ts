@@ -93,7 +93,11 @@ test('la valorizzazione non usa scambi estesi né chiusure di un’altra azione'
     isin: 'US5949181045',
   }
   assert.equal(markedBook(book, map, [close], now), null)
-  assert.equal(markedBook(book, map, [{ ...close, isin: book.stocks[0].isin }], now)?.stocks[0].price, 77)
+  assert.equal(markedBook(book, map, [{ ...close, isin: book.stocks[0].isin }], now), null)
+  const trade: Quote = { ...q, source: 'Eulerpool', session: 'open', isin: book.stocks[0].isin }
+  assert.equal(markedBook(book, map, [trade], now)?.stocks[0].price, 75)
+  assert.equal(markedBook(book, map, [{ ...trade, isin: close.isin }], now), null)
+  assert.equal(markedBook(book, map, [trade], now + 900001), null)
   const raw = {
     General: { Code: 'AAPL', Exchange: 'NASDAQ', Name: 'Apple', ISIN: null },
     Financials: { Income_Statement: {} },

@@ -65,10 +65,8 @@ test('chiusure e totale misto non generano valori di seduta o rilevazioni', () =
   assert.deepEqual(mixed.local, ['RRU.F'])
   assert.equal(analyze(mixed).nav, 32)
   assert.equal(analyze(mixed).day, null)
-  const full = markedBook(book, mapping, [close, quote], now)!
-  assert.deepEqual(full.local, [])
-  assert.equal(analyze(full).nav, 33)
-  assert.equal(analyze(full).day, null)
+  assert.equal(markedBook(book, mapping, [close, quote], now), null)
+  assert.deepEqual(markedBook(book, mapping, [close, quote], now, true), mixed)
   assert.equal(book.snapshots[0].value, 30)
   assert.equal(book.stocks[0].price, 15)
 })

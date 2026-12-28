@@ -272,7 +272,12 @@ function App({ first }: { first: Book }) {
   }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
   const visibleBook = feed.marked ?? book
-  const stats = useMemo(() => analyze(visibleBook), [visibleBook])
+  const stats = useMemo(
+    () => analyze(visibleBook, feed.marked?.marks ?? (feed.active ? new Map() : undefined)),
+    [visibleBook, feed.active],
+  )
+  const freshRows = stats.rows.filter((row) => row.marketMark)
+  const partial = !!feed.active && freshRows.length < stats.rows.length
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
@@ -608,12 +613,34 @@ function App({ first }: { first: Book }) {
                     : feed.live.ticks.every((q) => q.session !== 'open')
                       ? ' · Scambi fuori seduta'
                       : ''
-              : ' · Avvia tempo reale'}
+              : ' · Attiva intraday automatico'}
             {feed.message ? ' · Verifica fonte' : ''}
             {!feed.marked && !feed.busy
               ? ' · Feed incompleto o non valido: controlla Mercati → Quotazioni'
               : ''}
           </button>
+        )}
+        {partial && (page === 0 || page === 1) && (
+          <section className="panel pad fresh-summary">
+            <div>
+              <b>
+                Solo prezzi entro 15 minuti · {freshRows.length}/{stats.rows.length}
+              </b>
+              <small>
+                Controvalore parziale a cambio fisso.{' '}
+                {feed.marked
+                  ? 'Il totale misto sotto include anche posizioni di archivio.'
+                  : 'I valori sotto sono di archivio, non intraday.'}
+              </small>
+            </div>
+            <strong>
+              {hidden
+                ? '••••'
+                : freshRows.length
+                  ? eur(freshRows.reduce((sum, row) => sum + row.value, 0))
+                  : '—'}
+            </strong>
+          </section>
         )}
         {page === 0 && (
           <>
@@ -692,7 +719,12 @@ function App({ first }: { first: Book }) {
           <>
             <Skyline stats={stats} open={open} />
             <div className="panel metrics">
-              <Metric name="Controvalore" value={eur(stats.nav)} />
+              <Metric
+                name={
+                  partial ? (feed.marked ? 'Controvalore misto' : 'Controvalore di archivio') : 'Controvalore'
+                }
+                value={eur(stats.nav)}
+              />
               <Metric name="Carico a cambi costanti" value={eur(stats.basis)} />
               <Metric
                 name="P/L dal carico"

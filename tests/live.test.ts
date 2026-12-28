@@ -46,7 +46,7 @@ test('scambi: controlli di sede, seduta, data, sequenza e P/L', () => {
   for (const patch of [
     { s: 'PRY' },
     { p: 0 },
-    { t: now - 61000 },
+    { t: now - 900001 },
     { t: now + 5000 },
     { ms: 'closed' },
     { ms: 'extended-hours' },
@@ -76,7 +76,9 @@ test('scambi: controlli di sede, seduta, data, sequenza e P/L', () => {
   const overlay = markedBook(book, map, [{ ...valid, previous: 34 }], now)!
   assert.equal(analyze(overlay).nav, 134)
   assert.equal(analyze(overlay).day, null)
-  assert.equal(markedBook(book, map, [valid], now + 60001), null)
+  assert.match(markedBook(book, map, [valid], now + 60001)!.marks.get('MI:PRY')!.source, /ultimo scambio/)
+  assert.ok(markedBook(book, map, [valid], now + 900000))
+  assert.equal(markedBook(book, map, [valid], now + 900001), null)
   assert.equal(book.stocks[0].price, 61)
 })
 class Socket extends EventEmitter {

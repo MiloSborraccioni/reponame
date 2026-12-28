@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { recentTicks, regionOf, type LiveEvent, type Region } from './liveData'
-import type { Feed, Quote } from './market'
+import { intradayLimit, type Feed, type Quote } from './market'
 
 type State = { ticks: Quote[]; status: Partial<Record<Region, string>>; error?: string }
 const empty: State = { ticks: [], status: {} }
@@ -35,12 +35,10 @@ async function listen(codes: string[], signal: AbortSignal, receive: (event: Liv
 // A tab may resume the same subscription when visible. It can never extend
 // consent to a changed mapping, reconnect a refused market, or run in background.
 export function useLive(active: Feed | null, readConsent: () => Feed | null) {
-  const [permission, enable] = useState<Feed | null>(null)
   const [state, set] = useState<State>(empty)
-  const running = !!active && permission === active
+  const running = active?.intraday === true
   useEffect(() => {
     if (!active || !running) {
-      enable(null)
       set(empty)
       return
     }
@@ -68,7 +66,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       try {
         while (!controller.signal.aborted) {
           if (JSON.stringify(readConsent()) !== JSON.stringify(active)) {
-            enable(null)
+            set({ ...empty, error: 'Consenso non disponibile. Riconferma i ticker.' })
             return
           }
           const selected = codes.filter((c) => !rejected[regionOf(c)])
@@ -117,7 +115,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
         set({ ...empty, error: 'Nessun segnale dal server. Verifica rete e supporto dello streaming.' })
       } else
         set((s) =>
-          s.ticks.some((q) => now - q.timestamp > 60000)
+          s.ticks.some((q) => now - q.timestamp > intradayLimit)
             ? { ...s, ticks: recentTicks(codes, s.ticks, now) }
             : s,
         )
@@ -135,5 +133,5 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       window.removeEventListener('pagehide', pause)
     }
   }, [active, running, readConsent])
-  return { ...(running ? state : empty), running, toggle: () => enable(running ? null : active) }
+  return { ...(running ? state : empty), running }
 }

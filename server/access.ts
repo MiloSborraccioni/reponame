@@ -15,7 +15,7 @@ export async function authorize(request: Request, service: string, limit: number
   )
     return error('Accedi alla versione privata di Meridian.', 401)
   if (
-    ['market', 'live', 'thesis'].includes(service) &&
+    ['market', 'live', 'minutes', 'thesis'].includes(service) &&
     !viewer.simulated &&
     viewer.appVisibility !== 'private'
   )

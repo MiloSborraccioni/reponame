@@ -112,7 +112,7 @@ test('nessuna attivazione su aggiunte, rimozioni non provate, identità cambiate
   )
 })
 
-test('solo il consenso misto ammette 1–15 codici distinti per una parte delle posizioni', () => {
+test('solo il consenso misto ammette 1–50 codici distinti per una parte delle posizioni', () => {
   const stocks = Array.from({ length: 16 }, (_, i) => ({ ...b, symbol: `S${i}` }))
   const many = makeBook([...stocks, { ...b, exchange: 'LSE' }], 1, '')
   const first15 = feedMapping({ ...many, stocks: stocks.slice(0, 15) })
@@ -120,7 +120,6 @@ test('solo il consenso misto ammette 1–15 codici distinti per una parte delle 
   assert.equal(validMapping(many, first15, true), true)
   const invalidMappings: QuoteMap[] = [
     {},
-    { ...first15, 'MI:S15': 'S15.MI' },
     { 'MI:S0': 'X.MI', 'MI:S1': 'X.MI' },
     { 'MI:S0': '' },
     { 'MI:S0': 'X.PA' },
@@ -128,6 +127,17 @@ test('solo il consenso misto ammette 1–15 codici distinti per una parte delle 
     { 'LSE:BBB': 'BBB.MI' },
   ]
   for (const invalid of invalidMappings) assert.equal(validMapping(many, invalid, true), false)
+  const fiftyOne = makeBook(
+    Array.from({ length: 51 }, (_, i) => ({ ...b, symbol: `S${i}` })),
+    1,
+    '',
+  )
+  assert.equal(validMapping(fiftyOne, feedMapping(fiftyOne)), false)
+  const top50 = feedMapping({ ...fiftyOne, stocks: fiftyOne.stocks.slice(0, 50) })
+  assert.ok(validMapping(fiftyOne, top50, true))
+  const consent = { id: feedIdentity(fiftyOne.stocks), mapping: top50, allowLocal: true, selectedOnly: true }
+  assert.ok(reconcileFeed(fiftyOne, fiftyOne, consent)?.suspended)
+  assert.ok(!reconcileFeed(fiftyOne, fiftyOne, { ...consent, intraday: true })?.suspended)
   const subset = { 'MI:S0': 'S0.MI' }
   const prices = ['S0.MI', 'S1.MI'].map((code) => ({ ...quote, code }))
   assert.equal(markedBook(many, subset, prices, now), null)
@@ -174,7 +184,7 @@ test('il pannello distingue locale, sospeso e misto senza inviare richieste al m
   assert.match(render(null), /Aggiornamento automatico non attivo/)
   assert.match(render({ ...full, id: feedIdentity([a]) }), /Automazione sospesa/)
   const html = render(mixed)
-  assert.match(html, /Selezionati: 1 \/ 15 · Solo locali: 1/)
+  assert.match(html, /Selezionati: 1 \/ 50 · Solo locali: 1/)
   assert.match(html, /Solo locale/)
   assert.match(html, /CUSTOM.MI/)
   assert.equal(fetch.mock.callCount(), 0)
