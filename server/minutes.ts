@@ -1,4 +1,4 @@
-import { regionOf, wireSymbol } from '../src/liveData.ts'
+import { regionOf, wireSymbol, type Region } from '../src/liveData.ts'
 import { intradayLimit, intradayQuote, type Quote } from '../src/market.ts'
 
 // /history returns closed one-minute bars from the same venue as the trade
@@ -55,11 +55,14 @@ export function minuteQuote(data: unknown, code: string, now: number): Quote | u
 export async function minuteBatch(codes: string[], token: string, signal: AbortSignal) {
   const quotes: Quote[] = []
   const pending = codes.filter((code) => regularTime(code, Date.now()))
+  const denied = new Set<Region>()
+  let paused = false
   let issue = ''
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(14_000)])
   async function worker() {
     while (pending.length && !deadline.aborted) {
       const code = pending.shift()!
+      if (denied.has(regionOf(code))) continue
       const url = new URL('https://ws.eodhistoricaldata.com/history')
       url.search = new URLSearchParams({
         market: regionOf(code),
@@ -70,8 +73,11 @@ export async function minuteBatch(codes: string[], token: string, signal: AbortS
         const res = await fetch(url, { redirect: 'error', cache: 'no-store', signal: deadline })
         if (!res.ok) {
           await res.body?.cancel()
-          if ([401, 402, 403, 429].includes(res.status)) {
+          if (res.status === 403) {
+            denied.add(regionOf(code))
+          } else if ([401, 402, 429].includes(res.status)) {
             pending.length = 0
+            paused = true
             issue =
               res.status === 429
                 ? 'Limite del servizio raggiunto.'
@@ -87,5 +93,8 @@ export async function minuteBatch(codes: string[], token: string, signal: AbortS
     }
   }
   await Promise.all(Array.from({ length: Math.min(pending.length, 4) }, worker))
-  return { quotes, issue }
+  const blocked = paused ? codes : codes.filter((code) => denied.has(regionOf(code)))
+  if (!paused && denied.size)
+    issue = `Accesso al minuto negato: ${[...denied].map((r) => (r === 'us' ? 'USA' : 'Europa')).join(', ')}.`
+  return { quotes, issue, blocked }
 }

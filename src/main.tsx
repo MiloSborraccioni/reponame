@@ -271,7 +271,13 @@ function App({ first }: { first: Book }) {
     return () => controller.abort()
   }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
-  const visibleBook = feed.marked ?? book
+  const visibleBook = useMemo(() => {
+    if (feed.marked) return feed.marked
+    if (!feed.active) return book
+    // The archive is still useful without any recent trades, but its daily
+    // change is not a measurement of the current session.
+    return { ...book, stocks: book.stocks.map((s) => ({ ...s, change: undefined, dayEUR: undefined })) }
+  }, [feed.marked, feed.active, book])
   const stats = useMemo(
     () => analyze(visibleBook, feed.marked?.marks ?? (feed.active ? new Map() : undefined)),
     [visibleBook, feed.active],

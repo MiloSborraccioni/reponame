@@ -4,6 +4,7 @@ import { analyze, dateLabel, fmt, stockKey, type Book } from './book'
 import {
   feedIdentity,
   feedMapping,
+  intradayLimit,
   intradayQuote,
   maxTickers,
   priceSource,
@@ -125,6 +126,8 @@ export function useQuotes(book: Book, enabled: boolean) {
       return
     }
     const controller = new AbortController()
+    const refused = new Set<string>()
+    let refusal = ''
     let loading = false,
       checked = 0
     const update = async () => {
@@ -136,20 +139,21 @@ export function useQuotes(book: Book, enabled: boolean) {
       }
       checked = Date.now()
       const codes = Object.values(active.mapping)
-      const wanted = active.intraday ? needsMinute(codes) : codes
+      const wanted = active.intraday ? needsMinute(codes).filter((code) => !refused.has(code)) : codes
       if (!wanted.length) {
-        setMessage('')
+        setMessage(refusal)
         setBusy(false)
         return
       }
       loading = true
       setBusy(true)
       try {
-        const { quotes, issue } = active.intraday
+        const { quotes, issue, blocked } = active.intraday
           ? await minutes(wanted, controller.signal)
           : {
               quotes: await marketData<Quote[]>({ action: 'quotes', codes }, controller.signal),
               issue: '',
+              blocked: undefined,
             }
         if (!controller.signal.aborted) {
           const at = Date.now()
@@ -167,7 +171,11 @@ export function useQuotes(book: Book, enabled: boolean) {
             return [...fresh.values()]
           })
           setTime(at)
-          setMessage(issue)
+          if (blocked?.length) {
+            for (const code of blocked) refused.add(code)
+            refusal = `${issue} Recupero sospeso per questi codici. Usa «Aggiorna prezzi» per riprovare.`
+          }
+          setMessage(refusal || issue)
         }
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -216,7 +224,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   useEffect(() => {
     if (!active) return
     const deadlines = quotes.flatMap((q) => [
-      q.timestamp + 900001,
+      q.timestamp + intradayLimit + 1,
       ...(q.source === 'Cboe' ? [q.timestamp + 60001] : []),
     ])
     const next = Math.min(...deadlines.filter((t) => t > now))

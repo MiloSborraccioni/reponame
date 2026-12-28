@@ -3,7 +3,7 @@ import type { Quote } from './market.ts'
 export async function minutes(
   codes: string[],
   signal?: AbortSignal,
-): Promise<{ quotes: Quote[]; issue: string }> {
+): Promise<{ quotes: Quote[]; issue: string; blocked?: string[] }> {
   const response = await fetch('/api/minutes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

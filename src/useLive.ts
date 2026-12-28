@@ -43,6 +43,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       return
     }
     const codes = Object.values(active.mapping)
+    set(empty)
     const rejected: State['status'] = {}
     let current: AbortController | undefined
     let heartbeat = 0
@@ -53,11 +54,11 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     async function run() {
       pause()
       if (document.hidden || !navigator.onLine) {
-        set({
-          ...empty,
+        set((s) => ({
+          ticks: recentTicks(codes, s.ticks, Date.now()),
           status: { ...rejected },
           error: 'In pausa · torna in primo piano con la rete attiva.',
-        })
+        }))
         return
       }
       const controller = (current = new AbortController())
@@ -101,10 +102,11 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       } catch (err) {
         if (!controller.signal.aborted) {
           pause()
-          set({
-            ...empty,
+          set((s) => ({
+            ...s,
+            status: { ...rejected },
             error: err instanceof Error && !(err instanceof TypeError) ? err.message : unavailable,
-          })
+          }))
         }
       }
     }
@@ -112,7 +114,11 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       const now = Date.now()
       if (current && now - heartbeat > 16000 && codes.some((c) => !rejected[regionOf(c)])) {
         pause()
-        set({ ...empty, error: 'Nessun segnale dal server. Verifica rete e supporto dello streaming.' })
+        set((s) => ({
+          ...s,
+          status: { ...rejected },
+          error: 'Nessun segnale dal server. Verifica rete e supporto dello streaming.',
+        }))
       } else
         set((s) =>
           s.ticks.some((q) => now - q.timestamp > intradayLimit)

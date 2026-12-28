@@ -53,5 +53,32 @@ test('recupero al minuto: canale reale configurato, nessun ripiego giornaliero e
   assert.deepEqual(calls, ['eu:PRY.MI', 'us:AAPL'])
   assert.equal(result.quotes[0].price, 76)
   assert.match(result.issue, /negato/)
+  assert.deepEqual(result.blocked, ['AAPL.US'])
   assert.doesNotMatch(JSON.stringify(result), /fixture/)
+})
+
+test('un canale negato non cancella i titoli dell’altro mercato ancora in coda', async (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const codes = ['A.US', 'B.US', 'C.US', 'D.US', 'E.US', 'PRY.MI']
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    calls.push(url.searchParams.get('symbol')!)
+    return url.searchParams.get('market') === 'us'
+      ? new Response(null, { status: 403 })
+      : Response.json([bar])
+  })
+  const result = await minuteBatch(codes, 'fixture', new AbortController().signal)
+  assert.deepEqual(calls, ['A', 'B', 'C', 'D', 'PRY.MI'])
+  assert.deepEqual(result.blocked, codes.slice(0, 5))
+  assert.equal(result.quotes[0].code, 'PRY.MI')
+})
+
+test('il limite di quota blocca la coda e sospende il recupero automatico', async (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const codes = ['A.US', 'B.US', 'C.US', 'D.US', 'PRY.MI']
+  const fetches = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 429 }))
+  const result = await minuteBatch(codes, 'fixture', new AbortController().signal)
+  assert.equal(fetches.mock.callCount(), 4)
+  assert.deepEqual(result.blocked, codes)
+  assert.match(result.issue, /Limite/)
 })
