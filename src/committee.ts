@@ -1,16 +1,10 @@
 import { dateLabel, fmt, pct, total, type Book } from './book.ts'
 import { analystContext, contextLimit, impact, percent, type Brief, type Markets } from './brief.ts'
 import { desks, type Desk } from './analystModel.ts'
+import { impliedGrowth } from './valuationPaths.ts'
 
 type Holding = Brief['holdings'][number]
 const weight = (items: Holding[]) => total(items.map(({ s }) => s.weight))
-
-// Annual EPS growth required to recover the quoted price at the model's discount rate.
-// Unlike the joint downside scenario, only the exit multiple changes in this test.
-function hurdle(book: Book, { s }: Holding, factor: number) {
-  const { eps, multiple, discount, years } = book.models![s.id]
-  return 100 * ((s.price / (eps * multiple * factor)) ** (1 / years) * (1 + discount / 100) - 1)
-}
 
 export function committeeEvidence(book: Book, b: Brief) {
   const { holdings, valued } = b
@@ -28,8 +22,8 @@ export function committeeEvidence(book: Book, b: Brief) {
       id: h.s.id,
       weight: h.s.weight,
       assumed: h.estimates[1].growth,
-      required: hurdle(book, h, 1),
-      compressed: hurdle(book, h, 0.8),
+      required: impliedGrowth(book.models![h.s.id], h.s.price),
+      compressed: impliedGrowth(book.models![h.s.id], h.s.price, 0.8),
       gaps: h.estimates.map(({ gap }) => gap),
     }))
   const vulnerable = models.filter((m) => m.compressed > m.assumed + 1e-9)
@@ -69,9 +63,16 @@ export function committeeEvidence(book: Book, b: Brief) {
 
 type Evidence = ReturnType<typeof committeeEvidence>
 
-// This projection is deliberately separate from the local copy and charts: no IDs,
-// model inputs, individual hurdles, saved sources, thesis text or checklist state.
-export function committeeContext(b: Brief, markets: Markets, symbols: boolean, desk: Desk, e: Evidence) {
+// Only an explicitly selected case adds individual ratios. Never serialize
+// model inputs, saved sources, thesis text, balances or checklist state.
+export function committeeContext(
+  b: Brief,
+  markets: Markets,
+  symbols: boolean,
+  desk: Desk,
+  e: Evidence,
+  focus = '',
+) {
   const base = analystContext(b, markets, symbols)
   if (e.stress === null) return base
   const lines: Record<Desk, string> = {
@@ -85,8 +86,19 @@ export function committeeContext(b: Brief, markets: Markets, symbols: boolean, d
     challenge: `[D] Senza tesi scritta o senza criterio di invalidazione: ${percent(e.blind)}; con questa lacuna e un avviso: ${percent(e.exposed)}.${e.lead ? ` Stima inferiore al prezzo anche nell'espansivo (crescita +5 punti, multiplo +20%): ${percent(e.evenOptimistic)}.` : ''}`,
   }
   const selected = desk === 'committee' ? desks : [desk]
+  const item = b.holdings.find((h) => h.s.id === focus)
+  const model = e.models.find((m) => m.id === focus)
+  const specific = item
+    ? [
+        `[T] Approfondisci la singola posizione ${symbols ? item.s.id : 'senza identificarla'}: peso ${percent(item.s.weight)}, quotazione ${item.s.currency}. Prezzo locale −10% a cambio fisso: ${impact(item.s.weight, -10)} sul totale.`,
+        model
+          ? `Scarti prudente/base/espansivo: ${model.gaps.map(pct).join(' / ')}. Crescita EPS annua implicita a sconto invariato ${pct(model.required)}, con P/E finale ridotto del 20% ${pct(model.compressed)}. Ipotesi locali, non consenso.`
+          : 'Modello non disponibile. Non stimare un valore.',
+      ]
+    : []
   return [
     'Calcoli locali: pesi sul totale aperto, categorie sovrapponibili. Scenari ipotetici, non previsioni.',
+    ...specific,
     ...selected.map((key) => lines[key]),
     base,
   ]

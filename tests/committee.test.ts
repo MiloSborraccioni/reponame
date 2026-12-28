@@ -128,6 +128,21 @@ test('contesto selettivo, riferimenti datati e nessuna sorgente privata nemmeno 
   }
 })
 
+test('solo una selezione esplicita aggiunge rapporti individuali, senza note o importi', () => {
+  const context = (focus: string, symbols = false) =>
+    committeeContext(b, markets, symbols, 'committee', e, focus)
+  assert.doesNotMatch(context(''), /\[T\]/)
+  assert.doesNotMatch(context('CHIUSA'), /\[T\]/)
+  const anon = context('NY:ALFA')
+  assert.match(anon, /\[T\].*30,0%.*USD/)
+  assert.match(anon, /Crescita EPS annua implicita/)
+  assert.doesNotMatch(anon, /ALFA|privat|78[.,]2468|3[.,]75|7[.,]5\b/)
+  assert.match(context('MIL:ALFA', true), /\[T\].*MIL:ALFA/)
+  assert.match(context('MIL:BETA'), /Modello non disponibile/)
+  const noSource = brief({ ...book, models: { 'MIL:ALFA': { ...model, source: ' ' } } })
+  assert.equal(noSource.coverage, 0)
+})
+
 test('le sei viste locali hanno domande, grafici e verifiche proprie e funzionano anche senza posizioni o modelli', (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', () => {
     throw Error('Accesso inatteso')

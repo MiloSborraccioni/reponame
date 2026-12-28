@@ -1,4 +1,5 @@
-import { calendarDate, scenarios, stress, total, type Analysis, type Book, type Position } from './book.ts'
+import { stress, total, type Analysis, type Book, type Position } from './book.ts'
+import { impliedGrowth, savedScenarios } from './valuationPaths.ts'
 
 // analyze() orders by value. Start with the largest holding and, if possible,
 // its largest sector peer. Keep manual choices stable across quote refreshes.
@@ -37,22 +38,11 @@ export function peerResearch(book: Book, s: Position, day: string) {
   const ratio = floor && target && floor.gap < 0 && target.gap > 0 ? target.gap / -floor.gap : null
   const model = book.models?.[s.id]
   let valuation = null
-  if (
-    model &&
-    calendarDate(model.date) &&
-    model.date <= day &&
-    typeof model.source === 'string' &&
-    model.source.trim() &&
-    [model.growth, model.discount].every(Number.isFinite)
-  ) {
-    const paths = scenarios(model, s.price)
-    if (paths.length && paths.every((p) => p.value > 0 && Number.isFinite(p.gap))) {
-      const [low, base, high] = paths
-      // Invert the base case, holding exit P/E and discount fixed.
-      const growth =
-        100 * ((s.price / (model.eps * model.multiple)) ** (1 / model.years) * (1 + model.discount / 100) - 1)
-      if (Number.isFinite(growth)) valuation = { model, low, base, high, growth }
-    }
+  const paths = savedScenarios(model, s.price, day)
+  if (model && paths.length) {
+    const [low, base, high] = paths
+    const growth = impliedGrowth(model, s.price)
+    if (Number.isFinite(growth)) valuation = { model, low, base, high, growth }
   }
   return {
     thesis,

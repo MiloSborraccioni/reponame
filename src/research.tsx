@@ -14,7 +14,7 @@ import {
 import { Instrument } from './panels'
 import { AnalystNote } from './analystNote'
 import { valuationAmount as amount, valuationNote } from './portfolioNotes'
-import { valuationPaths } from './valuationPaths'
+import { impliedGrowth, savedScenarios, sensitivity, valuationPaths } from './valuationPaths'
 import './trajectory.css'
 import './valuationPaths.css'
 
@@ -366,6 +366,82 @@ function Trajectory({ s }: { s: Position }) {
   )
 }
 
+function Sensitivity({
+  s,
+  model,
+  emptyEPS,
+  apply,
+}: {
+  s: Position
+  model: Assumptions
+  emptyEPS: boolean
+  apply: (growth: number, multiple: number) => void
+}) {
+  const [cell, select] = useState([1, 1])
+  const grid = sensitivity(model, s.price, emptyEPS)
+  if (!grid.length) return null
+  const selected = grid[cell[0]][cell[1]]
+  const format = (value: number) => (emptyEPS ? amount(value) : pct(value))
+  return (
+    <div className="sensitivity">
+      <h3>
+        {emptyEPS ? 'EPS necessario oggi' : 'Scarto dal prezzo'} · {s.currency}
+      </h3>
+      <small>
+        {emptyEPS
+          ? 'Senza EPS osservato: utile per azione che giustificherebbe il prezzo, non una stima.'
+          : `Crescita EPS annua implicita al P/E di base: ${pct(impliedGrowth(model, s.price))}.`}{' '}
+        Sconto e orizzonte fissi. Scegli una combinazione.
+      </small>
+      <div className="sensitivity-grid" role="group" aria-label="Sensibilità alla crescita e al multiplo">
+        <small>
+          EPS ↓<br />
+          P/E →
+        </small>
+        {grid[0].map(({ multiple }, i) => (
+          <b key={i}>{fmt(multiple, 1)}×</b>
+        ))}
+        {grid.map((row, i) => (
+          <div className="sensitivity-row" key={i}>
+            <b>{fmt(row[0].growth, 1)}%</b>
+            {row.map(({ value, growth, multiple }, j) => (
+              <button
+                key={j}
+                type="button"
+                disabled={value === null}
+                aria-label={`Crescita ${growth}%, P/E ${fmt(multiple, 2)}: ${value === null ? 'fuori intervallo' : format(value)}`}
+                className={emptyEPS ? '' : tone(value ?? 0)}
+                aria-pressed={cell[0] === i && cell[1] === j}
+                onClick={() => select([i, j])}
+              >
+                {value === null ? '—' : format(value)}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="statusrow">
+        <small aria-live="polite">
+          Crescita {pct(selected.growth)} · P/E {fmt(selected.multiple)}× ·{' '}
+          {selected.value === null
+            ? 'Fuori intervallo'
+            : emptyEPS
+              ? `EPS ${format(selected.value)} ${s.currency}`
+              : `Valore ${amount(s.price * (1 + selected.value / 100))} ${s.currency}`}
+        </small>
+        <button
+          type="button"
+          className="secondary"
+          disabled={selected.value === null || (cell[0] === 1 && cell[1] === 1)}
+          onClick={() => apply(selected.growth, selected.multiple)}
+        >
+          Usa nella bozza
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assumptions) => void }) {
   const saved = book.models?.[s.id]
   const [form, setForm] = useState<Record<string, string>>({
@@ -468,6 +544,15 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
           Salva valutazione
         </button>
       </div>
+      <Sensitivity
+        key={`${a.growth}:${a.multiple}`}
+        s={s}
+        model={a}
+        emptyEPS={!form.eps.trim()}
+        apply={(growth, multiple) =>
+          setForm({ ...form, growth: String(growth), multiple: String(+multiple.toPrecision(12)) })
+        }
+      />
       <details className="vp-goal">
         <summary>Traiettoria del prezzo · Simula un obiettivo</summary>
         <Trajectory s={s} />
@@ -493,7 +578,7 @@ export function Research({
   const ranked = rows
     .map((s) => {
       const model = book.models?.[s.id]
-      return { s, gap: model ? scenarios(model, s.price)[1]?.gap : null }
+      return { s, gap: savedScenarios(model, s.price)[1]?.gap ?? null }
     })
     .sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity))
   return (

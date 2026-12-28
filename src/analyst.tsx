@@ -110,7 +110,7 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
       <div className="panel-title">
         <h2>Briefing locale</h2>
         <small>
-          {book.demo ? 'Demo' : 'Prezzi'} · {dateLabel(quoteDate)}
+          {book.demo ? 'Demo' : 'Archivio'} · {dateLabel(quoteDate)}
         </small>
       </div>
       {!first ? (
@@ -500,13 +500,14 @@ function Assistant({
   const setQuestion = (text: string) => setDrafts({ ...drafts, [desk]: text })
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
+  const [focus, focusOn] = useState('')
   const [review, setReview] = useState<RequestData>()
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState<Desk>()
   const busy = !!pending
   const request = useRef<AbortController | null>(null)
-  const context = committeeContext(b, markets, symbols, desk, evidence)
+  const context = committeeContext(b, markets, symbols, desk, evidence, focus)
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(data: RequestData) {
@@ -524,6 +525,8 @@ function Assistant({
     setError('')
     setResult(undefined)
     setPending(data.desk)
+    focusOn('')
+    setSymbols(false)
     try {
       const response = await fetch('/api/analyst', {
         method: 'POST',
@@ -574,6 +577,27 @@ function Assistant({
           e titoli dei comunicati. Note, spunte, quantità e importi restano sul dispositivo: non inserirli
           nella domanda.
         </small>
+        {!!b.holdings.length && (
+          <label>
+            Approfondimento facoltativo
+            <select value={focus} disabled={busy} onChange={(event) => focusOn(event.target.value)}>
+              <option value="">Solo portafoglio</option>
+              {b.holdings.map(({ s }) => (
+                <option key={s.id} value={s.id}>
+                  {s.id} · {s.name}
+                </option>
+              ))}
+            </select>
+            {focus && (
+              <small>
+                Includi per questo titolo peso, valuta, stress e, se disponibili, scarti e crescita implicita.{' '}
+                {symbols
+                  ? 'Sarà incluso anche il codice completo.'
+                  : 'Senza codice o nome; i dati potrebbero comunque renderlo riconoscibile.'}
+              </small>
+            )}
+          </label>
+        )}
         {!question && !busy && (
           <div className="analyst-prompts" role="group" aria-label="Prepara una domanda">
             {questions.map(([name, text]) => (

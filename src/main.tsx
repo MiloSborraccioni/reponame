@@ -727,7 +727,7 @@ function App({ first }: { first: Book }) {
             clear={() => setFocus(undefined)}
           />
         )}
-        {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
+        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale

@@ -107,7 +107,13 @@ export function CommitteePanel({
           <h2>Comitato di ricerca</h2>
         </div>
         <small>
-          Prezzi · {dateLabel(book.quoteDate || book.asOf)}
+          Prezzi in archivio · {dateLabel(book.quoteDate ?? book.asOf)}
+          {'local' in book && (
+            <>
+              <br />
+              Quotazioni di sessione applicate · date in Mercati
+            </>
+          )}
           <br />
           Calcolo sul dispositivo · Nessun invio
         </small>

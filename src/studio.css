@@ -866,6 +866,49 @@ body {
     font-size: 19px;
   }
 }
+.sensitivity {
+  border-block: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  padding-block: 18px;
+  margin-block: 18px;
+  overflow-wrap: anywhere;
+}
+.sensitivity h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.sensitivity-grid {
+  display: grid;
+  grid-template-columns: 0.8fr repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  align-items: center;
+  text-align: center;
+  font: 500 clamp(11px, 1.1vw, 14px) var(--mono);
+}
+.sensitivity-row {
+  display: contents;
+}
+.sensitivity-grid button {
+  display: block;
+  font: inherit;
+  min-height: 46px;
+  background: #173147;
+  padding: 4px 2px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.sensitivity-grid button.green {
+  background: #123637;
+}
+.sensitivity-grid button.red {
+  background: #382332;
+}
+.sensitivity-grid button:hover,
+.sensitivity-grid button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--cyan);
+  color: var(--cyan);
+}
 .execution-preview {
   display: grid;
   gap: 10px;
