@@ -1,0 +1,86 @@
+.analyst-note {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 14px;
+  padding: clamp(14px, 2vw, 24px);
+  background: linear-gradient(115deg, #0c2430, #0a1724 65%);
+  border: 1px solid #224156;
+  border-radius: 12px;
+  color: #c9d9e6;
+  font:
+    14px/1.55 "Inter Variable",
+    sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.analyst-note .an-byline,
+.analyst-note .an-byline span,
+.analyst-note .an-watch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--cyan);
+}
+.analyst-note .an-byline {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 550;
+}
+.analyst-note .an-byline small {
+  color: #a9bdd0;
+  font: 11px/1.5 var(--mono);
+}
+.analyst-note h3 {
+  margin: 12px 0 0;
+  font-size: clamp(17px, 1.5vw, 21px);
+  font-weight: 570;
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+  text-wrap: balance;
+  color: var(--text);
+}
+.analyst-note .an-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 16px 28px;
+  margin-top: 17px;
+}
+.analyst-note .an-strength {
+  --accent: var(--mint);
+}
+.analyst-note .an-risk {
+  --accent: #f4ba6b;
+}
+.analyst-note .an-evidence b {
+  font-size: 13px;
+  color: var(--accent);
+}
+.analyst-note .an-evidence ul {
+  display: grid;
+  gap: 6px;
+  padding: 0 0 0 16px;
+  margin: 5px 0 0;
+  list-style: disc;
+}
+.analyst-note .an-evidence li {
+  display: list-item;
+  padding: 0;
+  border: 0;
+  font: inherit;
+}
+.analyst-note li::marker {
+  color: var(--accent);
+}
+.analyst-note .an-watch {
+  align-items: start;
+  border-top: 1px solid #264052;
+  padding-top: 12px;
+  margin-top: 16px;
+  color: #c9d9e6;
+}
+.an-watch svg {
+  margin-top: 3px;
+  color: var(--cyan);
+}
