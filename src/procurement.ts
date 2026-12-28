@@ -17,6 +17,14 @@ export const offline: Services = {
   ai: false,
 }
 
+export const quotesRequest = `Subject: Commercial Internal Use – API trial for an investment holding company
+
+Please confirm a trial and an itemised quote for a single professional user of an internal, private web and mobile app hosted in the cloud. No redistribution, public display, automated execution or external AI processing.
+
+We need Live (Delayed) REST quotes (/real-time with multiple symbols, close, previousClose and timestamp), Fundamentals, Screener and economic events. We refresh up to 15 listings every 15 minutes while the app is visible. Please confirm symbol, exchange, currency, actual delay and non-trading day behaviour per European and US listing, including secondary listings. Provide sample JSON before subscription.
+
+Please confirm whether Commercial Internal Use covers server-side calls, short-lived in-memory caching (up to one hour for statements), private display and calculated portfolio values. Does the corporate server download add-on apply? Please itemise exchange fees, professional user fees, quotas, hosting/IP restrictions, trial terms, cancellation and the total monthly price.`
+
 export const calendarRequest = `Subject: Economic Calendar REST API – internal commercial use
 
 Please quote a trial and the lowest suitable commercial license for a private web and mobile app used internally by an investment holding company. We need the Trading Economics Economic Calendar REST API (GET /calendar/country/{country}/{start}/{end}, JSON, lang=it, Authorization header) with actual, economist consensus (Forecast), previous and revised figures, importance, release time and source.
