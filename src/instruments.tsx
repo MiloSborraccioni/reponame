@@ -287,9 +287,11 @@ export function Instruments({
   search,
   clear,
   analyzeListing,
+  sources,
   returnLabel = 'Torna ai tuoi titoli',
 }: ExploreProps & {
   returnLabel?: string
+  sources?: { market: boolean; eulerpool: boolean }
   analyzeListing?: (code: string, target: 'Radar' | 'Bilanci') => void
   book: Book
   enabled: boolean
@@ -398,16 +400,23 @@ export function Instruments({
             )}
           </>
         )}
-        {analyzeListing && code && (
+        {analyzeListing && sources && code && (
           <div className="instrument-actions">
             <button className="primary" onClick={() => analyzeListing(code, 'Bilanci')}>
               Bilancio · {code}
             </button>
-            <button className="secondary" onClick={() => analyzeListing(code, 'Radar')}>
-              Radar · {code}
-            </button>
+            {sources.market && (
+              <button className="secondary" onClick={() => analyzeListing(code, 'Radar')}>
+                Radar · {code}
+              </button>
+            )}
             <small>
-              Bilancio richiede i dati a EODHD. La presenza in catalogo non garantisce la copertura.
+              Bilancio · {sources.market && '1 richiesta EODHD. '}
+              {sources.eulerpool &&
+                (sources.market
+                  ? 'Se necessario, fino a 4 richieste aggiuntive a Eulerpool. '
+                  : 'Fino a 4 richieste a Eulerpool. ')}
+              La presenza in catalogo non garantisce la copertura.
             </small>
           </div>
         )}

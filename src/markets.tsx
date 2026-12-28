@@ -486,7 +486,8 @@ function Explorer({
             lseg={lseg}
             commit={commit}
             focus={{ item: listingDetail }}
-            analyzeListing={enabled ? analyzeListing : undefined}
+            sources={services}
+            analyzeListing={enabled || eulerpool ? analyzeListing : undefined}
             search={() => {
               inspect(undefined)
               find()
@@ -503,7 +504,8 @@ function Explorer({
           lseg={lseg}
           commit={commit}
           focus={focus}
-          analyzeListing={enabled ? analyzeListing : undefined}
+          sources={services}
+          analyzeListing={enabled || eulerpool ? analyzeListing : undefined}
           search={find}
           clear={clear}
         />
