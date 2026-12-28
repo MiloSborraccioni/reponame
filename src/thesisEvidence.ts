@@ -1,5 +1,5 @@
 import { calendarDate, fmt, pct, today, type Book, type Position, type Thesis } from './book.ts'
-import { financialSeries, priorYear, type FinancialMetric } from './financialMetrics.ts'
+import { financialSeries, hasQuarterlyCadence, priorYear, type FinancialMetric } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import { listing, listingVenue, reportingCurrency, type Period, type Report } from './market.ts'
 import { validPeriodDates } from './opportunityReview.ts'
@@ -104,11 +104,9 @@ export function checkStatements(
   const annual = periodEvidence(report, true, currency, day, gaps)
   // The quarterly feed also contains six-month releases. Never run a
   // quarterly invalidation rule on an issuer's half-year figures.
-  const [latest, previous] = report.quarterly
-  const interval = latest && previous ? age(previous.date, latest.date) : NaN
-  const nonQuarterly = report.statementCode && !(interval >= 75 && interval <= 105)
+  const nonQuarterly = report.statementCode && !hasQuarterlyCadence(report.quarterly)
   const quarter = nonQuarterly ? undefined : periodEvidence(report, false, currency, day, gaps)
-  if (nonQuarterly && latest)
+  if (nonQuarterly && report.quarterly.length)
     gaps.push('Periodi infrannuali consultabili in Bilanci, esclusi dai test trimestrali.')
   if (annual && !quarter && age(annual.date, day) > 210)
     gaps.push('Nessuna chiusura utilizzabile negli ultimi 210 giorni.')

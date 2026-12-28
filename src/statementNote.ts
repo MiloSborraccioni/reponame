@@ -45,7 +45,7 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
   const amount = (n: number) => `${compact.format(n || 0)} ${currency}`
   const fact = (positive: boolean, text: string) => (positive ? positives : risks).push(text)
 
-  const point = (key: FinancialMetric) => financialSeries(periods, key).points.at(-1)!
+  const point = (key: FinancialMetric) => financialSeries([current], key, periods).points[0]
   const sales = point('revenue')
   const operatingResult = point('operating').value
   const operating = point('operatingMargin')

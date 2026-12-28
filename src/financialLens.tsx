@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import { dateLabel } from './book'
 import { financialMetrics, financialSeries, type FinancialMetric } from './financialMetrics'
@@ -7,8 +7,12 @@ import './financialLens.css'
 
 const groups: { label: string; keys: FinancialMetric[] }[] = [
   { label: 'Risultati', keys: ['revenue', 'operating', 'income', 'operatingCash', 'fcf'] },
-  { label: 'Margini e cassa', keys: ['operatingMargin', 'netMargin', 'fcfMargin', 'conversion'] },
+  {
+    label: 'Margini e cassa',
+    keys: ['operatingMargin', 'netMargin', 'operatingCashMargin', 'fcfMargin', 'conversion'],
+  },
   { label: 'Patrimonio', keys: ['assets', 'equity', 'netDebt'] },
+  { label: 'Solidità', keys: ['leverage', 'equityRatio'] },
 ]
 
 const decimal = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1, useGrouping: 'always' })
@@ -39,11 +43,13 @@ function scale(values: (number | null)[]) {
 
 export function FinancialLens({
   periods,
+  archive = periods,
   annual,
   selected,
   pick,
 }: {
   periods: Period[]
+  archive?: Period[]
   annual: boolean
   selected: Period
   pick: (period: Period) => void
@@ -51,16 +57,22 @@ export function FinancialLens({
   const [key, select] = useState<FinancialMetric>('revenue')
   const [growth, setGrowth] = useState(false)
   const [preview, hover] = useState<Period>()
-  if (!periods.length) return null
-
   const group = groups.find((g) => g.keys.includes(key))!
   const metric = financialMetrics[key]
-  const { currency, mixed, ratio, points } = financialSeries(periods, key)
+  const series = useMemo(
+    () =>
+      new Map(group.keys.map((item) => [item, financialSeries(periods, item, archive, selected)] as const)),
+    [archive, periods, selected, group],
+  )
+  if (!periods.length) return null
+  const { currency, mixed, ratio, points } = series.get(key)!
   if (!currency)
     return <small className="amber">Valuta di bilancio assente: grafico e confronti non disponibili.</small>
 
   const last = periods.length - 1
-  const index = last - Math.max(0, periods.indexOf(preview ?? selected))
+  const focused = preview && periods.includes(preview) ? preview : selected
+  const index = last - Math.max(0, periods.indexOf(focused))
+  const absolute = archive.indexOf(selected)
   const current = points[index]
   const divisor = ratio ? 1 : 1e6
   const unit = ratio ? '%' : `mln ${currency}`
@@ -68,17 +80,20 @@ export function FinancialLens({
   const amount = (v: number | null) => (v === null ? '—' : number(v / divisor))
   const change = (v: number | null) => (v === null ? '—' : `${number(v, true)}${ratio ? ' pp' : '%'}`)
   const values = points.map((p) => (growth ? p.change : p.value === null ? null : p.value / divisor))
-  const { ticks, y } = scale(values)
+  const { ticks, y } = scale(
+    growth ? values : [...values, ...points.map((p) => (p.previous ? p.previous.value / divisor : null))],
+  )
   const baseline = y(0)
-  const choose = (i: number) => {
+  const choose = (period: Period) => {
     hover(undefined)
-    pick(periods[last - i])
+    pick(period)
   }
   return (
     <section className="financial-lens" aria-label="Andamento del bilancio">
       {mixed && (
         <small className="amber">
-          Valute diverse o mancanti: solo i periodi in {currency} sono rappresentati, senza conversioni.
+          Grafico in {currency}. Seleziona un’altra valuta nella tabella per cambiare scala, senza
+          conversioni.
         </small>
       )}
       <div className="fl-layout">
@@ -87,8 +102,8 @@ export function FinancialLens({
             <div className="fl-step">
               <button
                 aria-label="Periodo precedente"
-                disabled={index === 0}
-                onClick={() => choose(index - 1)}
+                disabled={absolute === archive.length - 1}
+                onClick={() => choose(archive[absolute + 1])}
               >
                 <ChevronLeft size={16} />
               </button>
@@ -97,8 +112,8 @@ export function FinancialLens({
               </time>
               <button
                 aria-label="Periodo successivo"
-                disabled={index === last}
-                onClick={() => choose(index + 1)}
+                disabled={absolute === 0}
+                onClick={() => choose(archive[absolute - 1])}
               >
                 <ChevronRight size={16} />
               </button>
@@ -148,7 +163,7 @@ export function FinancialLens({
                     onPointerEnter={(e) => {
                       if (e.pointerType === 'mouse') hover(periods[last - i])
                     }}
-                    onClick={() => choose(i)}
+                    onClick={() => choose(periods[last - i])}
                   >
                     {value === null ? (
                       <span className="fl-gap">—</span>
@@ -209,7 +224,7 @@ export function FinancialLens({
               <span>Var. a/a</span>
             </div>
             {group.keys.map((item) => {
-              const p = financialSeries(periods, item).points[index]
+              const p = series.get(item)!.points[index]
               return (
                 <button key={item} aria-pressed={item === key} onClick={() => select(item)} title={p.warning}>
                   <span>{financialMetrics[item].label}</span>

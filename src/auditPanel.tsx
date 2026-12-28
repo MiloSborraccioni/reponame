@@ -129,7 +129,7 @@ export function AuditPanel({
                   <small key={source}>
                     {source} ·{' '}
                     {report &&
-                      `${report.isin || 'ISIN assente'} · esercizio ${dateLabel(report.yearly[0]?.date ?? '')} · trimestre ${dateLabel(report.quarterly[0]?.date ?? '')} · `}
+                      `${report.isin || 'ISIN assente'} · esercizio ${dateLabel(report.yearly[0]?.date ?? '')} · infrannuale ${dateLabel(report.quarterly[0]?.date ?? '')} · `}
                     {issue || 'controlli di base superati'}
                   </small>
                 ))}

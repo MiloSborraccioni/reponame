@@ -10,6 +10,9 @@ export const financialMetrics = {
   netMargin: { label: 'Margine netto', field: 'income', base: 'revenue' },
   fcfMargin: { label: 'Margine FCF', field: 'fcf', base: 'revenue' },
   conversion: { label: 'Conversione in cassa', field: 'fcf', base: 'income' },
+  operatingCashMargin: { label: 'Cassa operativa / ricavi', field: 'operatingCash', base: 'revenue' },
+  leverage: { label: 'Debito netto / patrimonio', field: 'netDebt', base: 'equity' },
+  equityRatio: { label: 'Patrimonio / attivo', field: 'equity', base: 'assets' },
   assets: { label: 'Attivo', field: 'assets' },
   equity: { label: 'Patrimonio netto', field: 'equity' },
   netDebt: { label: 'Debito netto', field: 'netDebt' },
@@ -34,7 +37,7 @@ function read(period: Period, key: FinancialMetric): Reading {
       warning:
         metric.base === 'income'
           ? 'Conversione non significativa con utile nullo o negativo.'
-          : 'Margine non significativo con ricavi nulli o negativi.',
+          : `Rapporto non significativo: ${financialMetrics[metric.base].label.toLowerCase()} non positivo.`,
     }
   return finite((value / base) * 100)
 }
@@ -53,16 +56,24 @@ function validEnd(date: string) {
   return Number.isFinite(+end) && end.toISOString().slice(0, 10) === date
 }
 
+// A vendor's "quarterly" container can also include half-year releases.
+export function hasQuarterlyCadence([latest, previous]: readonly Period[]) {
+  if (!latest || !previous) return false
+  const days = (Date.parse(latest.date) - Date.parse(previous.date)) / 86400000
+  return days >= 75 && days <= 105
+}
+
 // Periods can be missing. Match fiscal end dates, allowing one week for 52/53-week calendars.
 export function priorYear(date: string, periods: readonly Period[]) {
   const end = new Date(date)
   end.setUTCFullYear(end.getUTCFullYear() - 1)
-  return periods.filter((p) => validEnd(p.date) && Math.abs(Date.parse(p.date) - +end) <= 7 * 86400000)
+  return periods.filter((p) => Math.abs(Date.parse(p.date) - +end) <= 7 * 86400000 && validEnd(p.date))
 }
 
 // Use consecutive, unique annual observations only. Do not interpolate a
 // missing year or compare amounts across a reporting-currency change.
-export function annualGrowth(periods: readonly Period[], key: 'revenue' | 'income' | 'fcf', years: 3 | 5) {
+export function annualGrowth(periods: readonly Period[], key: 'revenue' | 'income' | 'fcf', years: number) {
+  if (!Number.isInteger(years) || years < 1 || years >= periods.length) return null
   let period = periods[0]
   if (!period || !validEnd(period.date) || periods.filter((p) => p.date === period.date).length !== 1)
     return null
@@ -80,9 +91,14 @@ export function annualGrowth(periods: readonly Period[], key: 'revenue' | 'incom
   return finite(100 * ((end / start) ** (1 / years) - 1)).value
 }
 
-/** Latest-first statements in, chronological series out. No currency conversion or gap filling. */
-export function financialSeries(periods: readonly Period[], key: FinancialMetric) {
-  const currency = periods.map(currencyOf).find(Boolean) ?? null
+/** Compare the visible rows with their actual prior year, even across a page boundary. */
+export function financialSeries(
+  periods: readonly Period[],
+  key: FinancialMetric,
+  archive: readonly Period[] = periods,
+  anchor?: Period,
+) {
+  const currency = anchor ? currencyOf(anchor) : (periods.map(currencyOf).find(Boolean) ?? null)
   const mixed = periods.some((p) => currencyOf(p) !== currency)
   const ratio = 'base' in financialMetrics[key]
   const points = periods.map((p) => {
@@ -94,7 +110,7 @@ export function financialSeries(periods: readonly Period[], key: FinancialMetric
     const { value, warning } = read(p, key)
     if (value === null) return { ...missing, warning }
     const current = { ...missing, value }
-    const matches = priorYear(date, periods)
+    const matches = priorYear(date, archive)
     if (matches.length !== 1)
       return {
         ...current,
