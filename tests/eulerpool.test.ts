@@ -46,8 +46,8 @@ test('Milano: prezzi definitivi, dividendo già percentuale, capitale e flussi r
   const candidate = eulerCandidate(
     item,
     metrics,
-    [...prices.toReversed(), { ...prices[0], final: false, adjusted_close: 1 }],
-    day,
+    [...prices.toReversed(), { ...prices[0], date: '2026-05-19', final: false, adjusted_close: 1 }],
+    '2026-05-19',
   )
   assert.equal(candidate.price, 12.5)
   assert.equal(candidate.yieldPct, 3.5)
@@ -70,17 +70,41 @@ test('Milano: prezzi definitivi, dividendo già percentuale, capitale e flussi r
   assert.equal(opportunities([candidate], 'MI', '2026-05-26').excluded.stale, 1)
 })
 
+test('Milano: il campione Eulerpool distingue la mancanza di confronti dalle esclusioni per titolo', () => {
+  const candidate = eulerCandidate(item, metrics, prices, day)
+  const growth = { ...candidate, eps: 0.5 }
+  const loss = { ...candidate, code: 'LOSS.MI', eps: -2 }
+  const peers = Array.from({ length: 5 }, (_, i) => ({ ...candidate, code: `P${i}.MI`, eps: 0.4 }))
+  const first = opportunities([growth, loss, ...peers.slice(0, 4)], 'MI', day)
+  assert.equal(first.rejected.get(growth.code), 'peers')
+  assert.equal(first.rejected.get(loss.code), 'valuation')
+  assert.equal(first.ideas.length, 0)
+  const next = opportunities([growth, loss, ...peers], 'MI', day)
+  assert.equal(next.ideas[0].code, growth.code)
+  assert.equal(next.rejected.has(growth.code), false)
+  assert.equal(next.rejected.get(peers[0].code), undefined)
+})
+
 test('Milano: dati non verificabili, sedute parziali o doppie e stime non diventano opportunità', () => {
   for (const patch of [{ isin: 'IT0003128367' }, { currency: 'USD' }, { ticker: 'PRY.F' }])
     assert.throws(() => eulerCandidate(item, { ...metrics, ...patch }, prices, day))
   for (const patch of [
     { date: prices[1].date },
+    { date: '2026-04-30' },
     { date: '2026-06-01' },
     { adjusted_close: null },
     { currency: 'CHF' },
     { final: false },
   ])
     assert.throws(() => eulerCandidate(item, metrics, [{ ...prices[0], ...patch }, ...prices.slice(1)], day))
+  assert.throws(() =>
+    eulerCandidate(
+      item,
+      metrics,
+      [{ ...prices[0], date: '2026-05-08' }, ...prices.map((p, i) => ({ ...p, final: i !== 3 }))],
+      day,
+    ),
+  )
   assert.throws(() => eulerReport(item, metrics, { ...bundle, isin: 'X' }, cash, quarters, day))
   assert.throws(() => eulerReport(item, metrics, bundle, cash, [{ ...quarters[0], ticker: 'OTHER' }], day))
   const report = eulerReport(

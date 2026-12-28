@@ -258,11 +258,13 @@ export function Opportunities({
               return (
                 <li key={r.code}>
                   <span>
-                    <b>{r.code}</b> · {r.name}
+                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'}
                     <small>
                       {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
                       {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}
-                      {r.week !== null ? pct(r.week) : 'n.d.'}
+                      {r.week !== null ? pct(r.week) : 'n.d.'} · EPS{' '}
+                      {r.eps !== null ? `${fmt(r.eps)} €` : 'n.d.'} · Dividendo{' '}
+                      {r.yieldPct !== null ? `${fmt(r.yieldPct)}%` : 'n.d.'}
                     </small>
                     <small>
                       {reason ? reasons[reason] : 'Supera la preselezione'}
@@ -290,6 +292,14 @@ export function Opportunities({
       )}
       <details>
         <summary>Metodo{total > 0 && ` · ${ideas.length} candidati su ${total} titoli`}</summary>
+        {euler && (
+          <p>
+            Il confronto usa soltanto i titoli esaminati in questa prova, non tutto il listino. Il P/E
+            calcolato da prezzo ed EPS e il P/E dichiarato provengono entrambi da Eulerpool. La variazione usa
+            le ultime sei chiusure definitive disponibili in un massimo di dieci giorni, senza ricostruire
+            eventuali sedute mancanti.
+          </p>
+        )}
         <p>
           <b>Multiplo contenuto.</b> P/E da {rules.minPE} a {rules.valuePE}× con rialzo di almeno +
           {rules.momentum}% in 5 sedute o rendimento da dividendo da {rules.income}%.

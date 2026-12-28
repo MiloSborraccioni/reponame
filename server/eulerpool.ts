@@ -84,18 +84,18 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   const { cap, eps, yieldPct } = metricsFor(item, metrics)
   if (!cap || cap < 0) throw new EulerError('Capitalizzazione non disponibile.')
   if (!Array.isArray(candles)) throw new EulerError('Serie giornaliera non disponibile.')
-  // Do not skip a gap in the last six completed observations or substitute an unadjusted price.
-  const sessions = candles
-    .map(row)
-    .filter((r) => r.final === true)
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-    .slice(0, 6)
+  // Ignore a provisional latest bar but never skip an unfinished session inside
+  // the comparison. Allow holiday weeks, not a month of sporadic trades.
+  const sorted = candles.map(row).sort((a, b) => String(b.date).localeCompare(String(a.date)))
+  const start = sorted[0]?.final === false ? 1 : 0
+  const sessions = sorted.slice(start, start + 6)
   const last = sessions[0]
   if (
     sessions.length !== 6 ||
     !calendarDate(last.date) ||
     sessions.some(
       (r) =>
+        r.final !== true ||
         !calendarDate(r.date) ||
         r.date > today ||
         [0, 6].includes(new Date(r.date).getUTCDay()) ||
@@ -103,7 +103,9 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
         !matches(r, item) ||
         !positive(r.adjusted_close),
     ) ||
-    new Set(sessions.map((r) => r.date)).size !== 6
+    new Set(sessions.map((r) => r.date)).size !== 6 ||
+    sorted[start + 6]?.date === sessions[5].date ||
+    Date.parse(last.date) - Date.parse(String(sessions[5].date)) > 10 * 86400000
   )
     throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR su Milano.')
   const price = Number(last.adjusted_close)

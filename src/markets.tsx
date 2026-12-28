@@ -9,6 +9,7 @@ import { Sources } from './sources'
 import { MarketRadar } from './radar'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
+import { financialSeries } from './financialMetrics'
 import { AnalystNote } from './analystNote'
 import { statementNote } from './statementNote'
 import { eventNote } from './marketNotes'
@@ -91,6 +92,27 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
   const periods = annual ? data.yearly : data.quarterly
   const selected = selection && periods.includes(selection) ? selection : periods[0]
   const note = statementNote(data, annual, selected?.date)
+  const highlights =
+    data.source === 'Eulerpool'
+      ? [
+          [
+            'Ricavi trim. a/a',
+            value(financialSeries(data.quarterly, 'revenue').points.at(-1)?.change ?? null, '%'),
+          ],
+          [
+            'Margine op. annuo',
+            value(financialSeries(data.yearly, 'operatingMargin').points.at(-1)?.value ?? null, '%'),
+          ],
+          [
+            'FCF/utile annuo',
+            value(financialSeries(data.yearly, 'conversion').points.at(-1)?.value ?? null, '%'),
+          ],
+        ]
+      : [
+          ['Ricavi trim. a/a', value(data.growth, '%')],
+          ['Margine op. TTM', value(data.margin, '%')],
+          ['ROE TTM', value(data.roe, '%')],
+        ]
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -104,12 +126,7 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
         </small>
       </div>
       <div className="market-stats">
-        {[
-          ['Ricavi trim. a/a', value(data.growth, '%')],
-          ['Margine op. TTM', value(data.margin, '%')],
-          ['ROE TTM', value(data.roe, '%')],
-          ['P/E', value(data.pe, '×')],
-        ].map(([k, v]) => (
+        {[...highlights, ['P/E', value(data.pe, '×')]].map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>
             <strong>{v}</strong>
@@ -183,8 +200,11 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
         </div>
       )}
       <small>
-        TTM = ultimi dodici mesi. Il trattino indica dati assenti, non zero. Verifica valuta, periodo e
-        perimetro nel bilancio dell’emittente.
+        {data.source === 'Eulerpool'
+          ? 'Indicatori sugli ultimi periodi disponibili. EBIT usato come utile operativo. Debito netto = debiti finanziari meno liquidità e investimenti a breve. La data di consultazione non indica la data di deposito.'
+          : 'TTM = ultimi dodici mesi.'}{' '}
+        Il trattino indica dati assenti, non zero. Verifica valuta, periodo e perimetro nel bilancio
+        dell’emittente.
       </small>
       {selected && (
         <div ref={reading} tabIndex={-1}>
