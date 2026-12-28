@@ -30,7 +30,9 @@ export function ControlDeck({ book, stats, feed, go, vault, showVault, hidden }:
       complete: feed.freshCount,
       text: book.demo
         ? 'Dati illustrativi · nessun flusso attivo'
-        : feed.coverage?.fxIssue || 'Prezzo di seduta e cambio entro 15 minuti',
+        : !feed.active
+          ? 'Flusso non attivo · valori di archivio'
+          : feed.coverage?.fxIssue || 'Prezzo di seduta e cambio entro 15 minuti',
       action: 'Quotazioni',
       run: () => go(7, 'Quotazioni'),
     },

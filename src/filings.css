@@ -68,12 +68,24 @@
   cursor: pointer;
 }
 .filing-review {
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   padding: 14px;
   max-height: 22rem;
   overflow: auto;
   background: var(--bg);
   border-radius: 10px;
+}
+.filing-dossier {
+  padding-block: 12px;
+}
+.filing-dossier summary {
+  cursor: pointer;
+  color: var(--cyan);
+}
+.filing-dossier small {
+  display: block;
+  margin: 10px 0;
 }
 .filing-review a {
   color: var(--mint);

@@ -18,10 +18,11 @@ type Props = {
   stats?: Analysis
   open: (p: Position) => void
   go: (page: number) => void
+  online?: boolean
   children?: ReactNode
 }
 
-export function Intelligence({ book, stats = analyze(book), open, go, children }: Props) {
+export function Intelligence({ book, stats = analyze(book), open, go, online, children }: Props) {
   const [evening, setEvening] = useState(
     () =>
       Number(
@@ -182,7 +183,17 @@ export function Intelligence({ book, stats = analyze(book), open, go, children }
           {!book.demo && <LocalBell active={active.map((x) => x.s.id + ':' + x.label)} />}
           {children}
         </div>
-        <Watch rows={stats.rows} open={open} evening={evening} />
+        {online && !book.demo ? (
+          <Watch rows={stats.rows} open={open} evening={evening} />
+        ) : (
+          <div className="intel-box">
+            <h2>Radar · EODHD</h2>
+            <p>
+              Per autorizzare i controlli apri il tuo portafoglio nella web app privata. Il briefing locale
+              resta disponibile.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

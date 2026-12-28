@@ -209,7 +209,7 @@ function Fred({ cite, id }: { cite: Cite; id: keyof typeof series }) {
   )
 }
 
-function Review({ text }: { text: string }) {
+export function EvidenceReview({ text }: { text: string }) {
   return (
     <div className="filing-review">
       {text.split('\n').map((line, i) => {
@@ -232,10 +232,15 @@ function Review({ text }: { text: string }) {
 }
 
 type Draft = { value: string; base: string }
-type Props = { book: EvidenceBook; onChange: (next: Book) => void }
+type Props = {
+  book: EvidenceBook
+  onChange: (next: Book) => void
+  initial?: string
+  openDossier?: (id: string) => void
+}
 
-export function FilingsDesk({ book, onChange }: Props) {
-  const [key, select] = useState('')
+export function FilingsDesk({ book, onChange, initial, openDossier }: Props) {
+  const [key, select] = useState(initial ?? '')
   const stock = book.stocks.find((s) => stockKey(s) === key) ?? book.stocks[0]
   const token = stock ? stockKey(stock) : ''
   const scope = stock ? evidenceKey(stock) : ''
@@ -372,7 +377,7 @@ export function FilingsDesk({ book, onChange }: Props) {
       {thesis?.watch && <small>Indicatori: {thesis.watch}</small>}
       {thesis?.invalid && <small>Invalidazione: {thesis.invalid}</small>}
       {review && note ? (
-        <Review text={note} />
+        <EvidenceReview text={note} />
       ) : (
         <textarea
           rows={5}
@@ -386,7 +391,7 @@ export function FilingsDesk({ book, onChange }: Props) {
       {conflict && (
         <div role="alert">
           La nota in archivio è cambiata. Copia la bozza prima di ricaricare.
-          <Review text={archived || 'Nota rimossa'} />
+          <EvidenceReview text={archived || 'Nota rimossa'} />
         </div>
       )}
       <div className="filing-line">
@@ -412,6 +417,11 @@ export function FilingsDesk({ book, onChange }: Props) {
         >
           Salva in archivio
         </button>
+        {stock && openDossier && (
+          <button className="secondary" disabled={pending || dirty} onClick={() => openDossier(token)}>
+            Apri tesi · {stock.symbol}
+          </button>
+        )}
       </div>
       <small>
         Le bozze restano nel pannello fino alla chiusura. Solo le note salvate seguono l’archivio e la sua

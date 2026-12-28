@@ -27,6 +27,8 @@ import { device, nativeAction } from './ios'
 import { loadOpening, storageKey } from './opening'
 import { DossierHistory } from './lotHistory'
 import { ThesisLab } from './thesisLab'
+import { evidenceKey } from './filings'
+import { EvidenceReview } from './filingsDesk'
 import type { Services } from './procurement'
 
 export function Modal({
@@ -620,6 +622,7 @@ export function Dossier({
   commit,
   trade,
   research,
+  documents,
   dirty,
 }: Props & {
   s: Position
@@ -627,11 +630,13 @@ export function Dossier({
   expanded: boolean
   trade: () => void
   research: () => void
+  documents: () => void
   dirty: { current: boolean }
 }) {
   // Streaming prices can change every second. The consent preview and saved
   // valuation assumptions must refer to the dated, archived position.
   const originalPosition = useMemo(() => analyze(book).rows.find((row) => row.id === s.id), [book, s.id])
+  const note = book.evidence?.[evidenceKey(s)]
   const [th, setTh] = useState(book.theses[s.id] ?? blank)
   const original = book.theses[s.id] ?? blank
   function edit(next: Thesis) {
@@ -689,6 +694,14 @@ export function Dossier({
           Dal carico<b>{pct(s.ret)}</b>
         </div>
       </div>
+      <details className="filing-dossier">
+        <summary>Fonti primarie · {note ? 'nota salvata' : 'aggiungi documenti'}</summary>
+        {note && <EvidenceReview text={note} />}
+        <small>Questi appunti restano separati dalla tesi e non vengono inviati al comitato AI.</small>
+        <button type="button" className="secondary" onClick={documents}>
+          Documenti di {s.symbol}
+        </button>
+      </details>
       {originalPosition && (
         <ThesisLab
           book={book}

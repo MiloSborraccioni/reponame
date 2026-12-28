@@ -62,7 +62,10 @@ test('Dossier: fonte del prezzo in testata separata dal prezzo archiviato della 
   t.mock.method(Date, 'now', () => marketMark.timestamp + 60_000)
   const html = renderToStaticMarkup(
     createElement(Dossier, {
-      book,
+      book: {
+        ...book,
+        evidence: { [`${current.id}:`]: 'Fonte esaminata', [`${fallback.id}:`]: 'Altra fonte' },
+      },
       s: { ...current, price: 14 },
       services: offline,
       expanded: false,
@@ -70,8 +73,11 @@ test('Dossier: fonte del prezzo in testata separata dal prezzo archiviato della 
       commit: unexpected,
       trade: unexpected,
       research: unexpected,
+      documents: unexpected,
     }),
   )
   assert.match(html, /Ultimo · EUR<b>14,00<\/b>.*?Intraday · EODHD · 11:42:13 Roma/)
   assert.match(html, /Prezzo archiviato: 12,000 EUR · 2026-03-02/)
+  assert.match(html, /Fonte esaminata/)
+  assert.doesNotMatch(html, /Altra fonte/)
 })

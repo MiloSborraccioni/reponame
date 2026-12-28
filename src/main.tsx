@@ -762,12 +762,13 @@ function App({ first }: { first: Book }) {
           <section className="panel pad fresh-summary">
             <div>
               <b>
-                Valorizzabili entro 15 minuti · {feed.freshCount}/{stats.rows.length}
+                Valore coperto entro 15 min · {feed.freshCount}/{stats.rows.length}
+                {feed.coverage && !hidden && ` · ${fmt(feed.coverage.weight, 1)}% del valore di archivio`}
               </b>
               <small>
                 Controvalore parziale.{' '}
                 {feed.marked
-                  ? 'Il totale misto sotto include anche posizioni di archivio.'
+                  ? 'La stima mista include anche posizioni di archivio.'
                   : 'I valori sotto sono di archivio, non intraday.'}
               </small>
             </div>
@@ -924,12 +925,22 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
         {page === 9 && (
-          <Intelligence {...view} go={go}>
+          <Intelligence {...view} go={go} online={vault.available}>
             {vault.available && !book.demo && <PushDesk />}
           </Intelligence>
         )}
         {page === 10 && <AccountingDesk book={book} onChange={commit} />}
-        {page === 11 && <FilingsDesk book={book} onChange={commit} />}
+        {page === 11 && (
+          <FilingsDesk
+            book={book}
+            onChange={commit}
+            initial={symbol}
+            openDossier={(id) => {
+              const row = stats.rows.find((s) => s.id === id)
+              if (row) open(row)
+            }}
+          />
+        )}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
@@ -966,6 +977,9 @@ function App({ first }: { first: Book }) {
               expanded={page === 8}
               s={chosen}
               dirty={dirtyThesis}
+              documents={() => {
+                if (leaveDossier()) go(11)
+              }}
               trade={() => {
                 if (leaveDossier()) show('Operazione')
               }}
