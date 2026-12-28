@@ -1,4 +1,3 @@
-import { getIdentity } from '../cursor/identity.ts'
 import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/openai.ts'
 import { analystModel } from '../src/analystModel.ts'
@@ -19,21 +18,10 @@ Solo testo breve, massimo quattrocento caratteri per campo. Nessuna cifra, nemme
 
 export async function POST(req: Request) {
   if (req.method !== 'POST') return error('Metodo non consentito.', 405)
-  const origin = req.headers.get('origin')
-  const url = new URL(req.url)
-  // The local HTTP adapter builds Request URLs with a fixed localhost origin.
-  const local = url.hostname === 'localhost' && req.headers.get('sec-fetch-site') === 'same-origin'
-  if (origin && origin !== url.origin && !(local && `${url.protocol}//${req.headers.get('host')}` === origin))
-    return error('Origine non autorizzata.', 403)
+  // The private host forwards an internal URL. Use the shared identity and
+  // browser Fetch Metadata checks, not a comparison to that upstream URL.
   const denied = await authorize(req, 'thesis', 4)
   if (denied) return denied
-  const viewer = await getIdentity(req)
-  if (
-    !viewer.verified ||
-    viewer.kind !== 'person' ||
-    (!viewer.simulated && viewer.appVisibility !== 'private')
-  )
-    return error('Revisione disponibile solo nella versione privata.', 403)
   const body = await payload(req, 40_000)
   const ctx = validateRequest(body)
   if (!ctx) return error('Controlla anteprima, opzioni e consenso.', 400)

@@ -147,12 +147,17 @@ test('endpoint privato: stesso sito, limiti, consenso e un solo invio esatto sen
     }),
   )
   assert.equal((await call(request, { 'sec-fetch-site': 'cross-site' })).status, 403)
-  assert.equal((await call(request, { origin: 'https://example.org' })).status, 403)
+  assert.equal(
+    (await call(request, { 'sec-fetch-site': 'same-site', origin: 'https://example.org' })).status,
+    403,
+  )
+  assert.equal((await call(request, { 'sec-fetch-site': '', origin: 'null' })).status, 403)
   assert.equal((await call(request, { 'Content-Type': 'text/plain' })).status, 415)
   assert.equal((await call({ ...request, consent: false })).status, 400)
   assert.equal((await call({ ...request, input: 'x'.repeat(41_000) })).status, 400)
   assert.equal(fetch.mock.callCount(), 0)
-  const response = await call(request)
+  // A same-origin POST reaches the private handler via an internal host.
+  const response = await call(request, { origin: 'https://private.example.org' })
   assert.equal(response.status, 200)
   assert.match(response.headers.get('Cache-Control')!, /private, no-store/)
   assert.deepEqual(await response.json(), { review, model: analystModel.id })
