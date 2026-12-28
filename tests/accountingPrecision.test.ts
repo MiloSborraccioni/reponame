@@ -15,6 +15,7 @@ import {
   type Stock,
   type Trade,
 } from '../src/book.ts'
+import { formats, parseStatement, reconcileStatement } from '../src/accountingCsv.ts'
 import { portfolioBrief } from '../src/brief.ts'
 import { committeeEvidence } from '../src/committee.ts'
 import { feedMapping, markedBook } from '../src/market.ts'
@@ -45,6 +46,17 @@ const sale: Trade = {
   date,
 }
 const start = makeBook([stock], 1, date, date)
+
+test('CSV posizioni: intestazioni ambigue bloccate, colonne extra distinte ammesse', () => {
+  const header = 'symbol;name;exchange;sector;currency;quantity;cost;price;dayEUR'
+  const row = 'A;Alpha;MI;X;EUR;1;10;10,01;-0,25'
+  for (const field of ['price', '"quantity"', ' cost ', 'DAYEUR']) {
+    assert.throws(() => readCSV(`${header};${field}\n${row};99`), /intestazioni duplicate/i)
+  }
+  const [parsed] = readCSV(`${header};price_1\n${row};99`)
+  assert.equal(parsed.price, 10.01)
+  assert.equal(parsed.dayEUR, -0.25)
+})
 
 test('CSV: la nuova quantità limita solo la stima della seduta interessata, non i dati riportati', () => {
   const before = makeBook([{ ...stock, quantity: 10, cost: 100, price: 100 }], 1, previous, previous)
@@ -114,6 +126,24 @@ test('i mezzi centesimi restano nel registro fino alla formattazione, anche con 
   const usd = makeBook([{ ...stock, currency: 'USD' }], 1.1, date)
   const net = execute(usd, { ...sale, qty: 0.5, price: 10.031, fee: 0.01, fx: 1.1 }).trades[0]
   assert.equal(net.realized, 0.005)
+})
+
+test('riconciliazione: il centesimo coincide col Diario per incassi e addebiti, senza arrotondare il registro', () => {
+  for (const type of ['Vendita', 'Acquisto'] as const) {
+    const sign = type === 'Vendita' ? '' : '-'
+    const book = execute(start, { ...sale, type, qty: 0.5 })
+    const compare = (cash: string) =>
+      reconcileStatement(
+        book,
+        parseStatement(`${formats.movimenti}\n${date};MI:A;EUR;0,5;${type};${sign}${cash}`),
+      ).map((r) => r.status)
+    assert.equal(eur(book.trades[0].cash), `${sign}5,01 €`)
+    assert.deepEqual(compare('5,01'), ['Coincide'])
+    assert.deepEqual(compare('5,005'), ['Coincide'])
+    assert.deepEqual(compare('5,0049999999'), ['Solo CSV', 'Solo Meridian'])
+    assert.deepEqual(compare('5,00'), ['Solo CSV', 'Solo Meridian'])
+    assert.equal(book.trades[0].cash, type === 'Vendita' ? 5.005 : -5.005)
+  }
 })
 
 test('il rischio e la simulazione concordano anche al mezzo centesimo e a righe riordinate', () => {

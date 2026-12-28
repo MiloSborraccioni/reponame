@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import { calendarDate, stockKey, today, type Book } from './book.ts'
+import { calendarDate, fmt, stockKey, today, type Book } from './book.ts'
 import { validIsin } from './isin.ts'
 import { validAccounting, type Closing } from './accounting.ts'
 
@@ -171,8 +171,9 @@ export function reconcileStatement(book: Book, { positions, rows }: Statement) {
           kind: t.type,
           cash: t.cash,
         }))
+  // Match the journal's displayed cents on both sides without rounding stored cash or quantities.
   const identity = (r: StatementRow) =>
-    positions ? r.symbol : [r.date, r.symbol, r.kind, r.currency, r.quantity, r.cash!.toFixed(2)].join('|')
+    positions ? r.symbol : [r.date, r.symbol, r.kind, r.currency, r.quantity, fmt(r.cash!)].join('|')
   const normalized = rows.map((row) => {
     if (!positions || row.symbol.includes(':')) return row
     const candidates = book.stocks.filter((s) => s.isin === row.symbol)

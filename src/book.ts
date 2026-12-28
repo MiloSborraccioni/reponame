@@ -183,6 +183,10 @@ export function readCSV(text: string): Stock[] {
     skipEmptyLines: 'greedy',
     transform: (v) => v.trim(),
   })
+  // Papa renames exact duplicates before exposing fields. Also reject ambiguous spelling variants.
+  const headers = meta.fields?.map((field) => field.trim().toLowerCase()) ?? []
+  if (meta.renamedHeaders || new Set(headers).size !== headers.length)
+    throw Error('Intestazioni duplicate nel CSV. Usa una sola colonna per ciascun campo.')
   if (
     errors.length ||
     !data.length ||
