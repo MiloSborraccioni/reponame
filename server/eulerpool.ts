@@ -22,12 +22,31 @@ export class EulerError extends Error {
   }
 }
 
+class Unavailable extends EulerError {}
+class IdentityMismatch extends EulerError {}
+
 const errors: Record<number, string> = {
   401: 'Chiave non riconosciuta. Verifica la chiave Eulerpool in App Secrets.',
   402: 'Quota o piano insufficiente.',
   403: 'Il piano non consente questa richiesta.',
   404: 'Dati non disponibili per questo titolo.',
   429: 'Limite di richieste raggiunto. Controlla la quota prima di riprovare.',
+}
+
+// Some plans signal exhausted credits in a 403 or in a JSON error envelope.
+// Classify the failure locally; never forward provider text or the request URL.
+function blockingStatus(detail: string) {
+  if (/quota|credits?|rate[\s_-]*limit|too many requests|limit exceeded|\b429\b/i.test(detail)) return 429
+  if (/unauthori[sz]ed|\b401\b/i.test(detail)) return 401
+  if (/payment required|\b402\b/i.test(detail)) return 402
+}
+
+function providerError(resource: Resource, status: number) {
+  const Failure = [401, 402, 429].includes(status) ? EulerError : Unavailable
+  return new Failure(
+    `${resource}: ${errors[status] ?? 'Servizio non disponibile.'}`,
+    status === 404 ? 422 : status === 429 ? 429 : 502,
+  )
 }
 
 // Only the five documented read endpoints, never a URL or an identifier supplied by the browser.
@@ -43,38 +62,59 @@ async function load(resource: Resource, item: Equity) {
     cache: 'no-store',
   })
     .then(async (res) => {
-      if (!res.ok)
-        throw new EulerError(
-          `${resource}: ${errors[res.status] ?? 'Servizio non disponibile.'}`,
-          res.status === 404 ? 422 : res.status === 429 ? 429 : 502,
-        )
+      if (!res.ok) {
+        if ([401, 402, 429].includes(res.status)) throw providerError(resource, res.status)
+        const detail = await res.text().catch(() => '')
+        throw providerError(resource, blockingStatus(detail) ?? res.status)
+      }
       const value: unknown = await res.json()
-      if (!value || typeof value !== 'object' || row(value).error)
-        throw new EulerError(`${resource}: risposta non valida.`, 502)
+      const { error, message, status, statusCode, code, success } = row(value)
+      const blocked = blockingStatus(JSON.stringify({ error, message, status, statusCode, code }))
+      if (blocked) throw providerError(resource, blocked)
+      if (!value || typeof value !== 'object' || error || status === 'error' || success === false)
+        throw new Unavailable(`${resource}: risposta non valida.`, 502)
       return value
     })
     .catch((e) => {
       cache.delete(path)
       if (e instanceof EulerError) throw e
-      throw new EulerError(`${resource}: servizio non raggiungibile o risposta non valida.`, 502)
+      throw new Unavailable(`${resource}: servizio non raggiungibile o risposta non valida.`, 502)
     })
   if (cache.size >= 128) cache.delete(cache.keys().next().value!)
   cache.set(path, { data, expires: Date.now() + 900000 })
   return data
 }
 
-function matches(r: Row, item: Equity) {
-  return (
-    (!r.isin || r.isin === item.isin) &&
-    (!r.ticker || r.ticker === item.symbol || r.ticker === item.symbol.split('.')[0]) &&
-    (!r.currency || r.currency === item.currency)
+async function supplement(
+  resource: 'metrics' | 'cashflowstatement' | 'fundamentals-quarterly',
+  item: Equity,
+) {
+  try {
+    return await load(resource, item)
+  } catch (e) {
+    if (e instanceof Unavailable) return null
+    throw e
+  }
+}
+
+function verifyIdentity(r: Row, item: Equity) {
+  const conflicts = (value: unknown, ...valid: string[]) =>
+    value != null && value !== '' && !valid.some((v) => v === value)
+  const ticker = item.symbol.split('.')[0]
+  if (
+    conflicts(r.isin, item.isin) ||
+    conflicts(r.ticker, item.symbol, ticker) ||
+    conflicts(r.symbol, item.symbol, ticker) ||
+    conflicts(r.mic, item.mic) ||
+    conflicts(r.currency, item.currency)
   )
+    throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
 }
 
 function metricsFor(item: Equity, raw: unknown) {
   const metrics = row(raw)
-  if (metrics.isin !== item.isin || metrics.currency !== item.currency || !matches(metrics, item))
-    throw new EulerError('ISIN, ticker o valuta non coerenti con il listino selezionato.')
+  verifyIdentity(metrics, item)
+  if (metrics.isin !== item.isin || metrics.currency !== item.currency) return null
   return {
     pe: number(row(metrics.valuation).pe),
     cap: million(row(metrics.valuation).marketCap),
@@ -84,12 +124,15 @@ function metricsFor(item: Equity, raw: unknown) {
 }
 
 export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown, today: string): Candidate {
-  const { cap, eps, yieldPct } = metricsFor(item, metrics)
+  const verified = metricsFor(item, metrics)
+  if (!verified) throw new EulerError('ISIN o valuta delle metriche non verificabili.')
+  const { cap, eps, yieldPct } = verified
   if (!cap || cap < 0) throw new EulerError('Capitalizzazione non disponibile.')
   if (!Array.isArray(candles)) throw new EulerError('Serie giornaliera non disponibile.')
   // Ignore a provisional latest bar but never skip an unfinished session inside
   // the comparison. Allow holiday weeks, not a month of sporadic trades.
   const sorted = candles.map(row).sort((a, b) => String(b.date).localeCompare(String(a.date)))
+  for (const r of sorted) verifyIdentity(r, item)
   const start = sorted[0]?.final === false ? 1 : 0
   const sessions = sorted.slice(start, start + 6)
   const last = sessions[0]
@@ -103,7 +146,6 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
         r.date > today ||
         [0, 6].includes(new Date(r.date).getUTCDay()) ||
         r.currency !== 'EUR' ||
-        !matches(r, item) ||
         !positive(r.adjusted_close),
     ) ||
     new Set(sessions.map((r) => r.date)).size !== 6 ||
@@ -126,18 +168,47 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   }
 }
 
-function periods(raw: unknown, item: Equity, today: string) {
-  if (!Array.isArray(raw)) throw new EulerError('Serie contabile non disponibile.')
-  return raw
-    .map(row)
-    .filter(
-      (r) => calendarDate(r.period) && r.period <= today && r.estimated !== true && r.isEstimate !== true,
+function estimated(r: Row) {
+  const flags = [
+    r.estimated,
+    r.estimate,
+    r.isEstimate,
+    r.isEstimated,
+    r.forecast,
+    r.isForecast,
+    r.is_estimate,
+    r.is_estimated,
+    r.is_forecast,
+  ]
+  return (
+    flags.some((v) => v === true || v === 1 || (typeof v === 'string' && /^(true|1|yes)$/i.test(v))) ||
+    [r.type, r.status, r.periodType].some(
+      (v) => typeof v === 'string' && /estimate|forecast|projection/i.test(v),
     )
-    .sort((a, b) => String(b.period).localeCompare(String(a.period)))
-    .map((r) => {
-      if (!matches(r, item)) throw new EulerError('Valuta o identità discordante tra i prospetti.')
-      return { ...r, period: String(r.period) } as Row & { period: string }
-    })
+  )
+}
+
+type Statement = Row & { period: string }
+function periods(raw: unknown, item: Equity, today: string): Statement[] {
+  const history: Statement[] = []
+  for (const value of Array.isArray(raw) ? raw : [raw]) {
+    const r = row(value)
+    if (estimated(r)) continue
+    verifyIdentity(r, item)
+    if (calendarDate(r.period) && r.period <= today) history.push({ ...r, period: r.period })
+  }
+  return history.sort((a, b) => b.period.localeCompare(a.period))
+}
+
+function annualPeriods(bundle: unknown, item: Equity, today: string) {
+  const data = row(bundle)
+  verifyIdentity(data, item)
+  if (data.isin !== item.isin) throw new EulerError('ISIN del bilancio non verificato.')
+  const history = estimated(data) ? [] : periods(data.kpi, item, today)
+  if (!history.length) throw new EulerError('Nessun esercizio storico disponibile.')
+  const annual = history.filter((r) => r.currency === item.currency || data.currency === item.currency)
+  if (!annual.length) throw new EulerError('Valuta di bilancio non verificabile.')
+  return annual.slice(0, 8)
 }
 
 // KPI uses currency units, while the statement series uses millions. Reconcile
@@ -156,14 +227,25 @@ export function eulerReport(
   quarters: unknown,
   today: string,
 ): Report {
-  const data = row(bundle)
-  if (data.isin !== item.isin || !matches(data, item))
-    throw new EulerError('ISIN del bilancio non verificato.')
-  const flows = periods(cash, item, today)
-  const annual = periods(data.kpi, item, today).slice(0, 8)
+  return buildReport(
+    item,
+    metricsFor(item, metrics)?.pe ?? null,
+    annualPeriods(bundle, item, today),
+    periods(cash, item, today),
+    periods(quarters, item, today),
+    today,
+  )
+}
+
+function buildReport(
+  item: Equity,
+  pe: number | null,
+  annual: Statement[],
+  flows: Statement[],
+  quarters: Statement[],
+  today: string,
+): Report {
   const yearly = annual.map((r): Period => {
-    if (r.currency !== item.currency)
-      throw new EulerError(`Valuta di bilancio non verificabile in ${item.currency}.`)
     const income = number(r.netIncome)
     const matches = flows.filter((f) => f.period === r.period)
     const flow = matches.length === 1 ? matches[0] : undefined
@@ -185,22 +267,25 @@ export function eulerReport(
       fcf: amount(flow?.fcf),
     }
   })
-  if (!yearly.length) throw new EulerError('Nessun esercizio storico disponibile.')
-  const quarterly = periods(quarters, item, today)
-    .slice(0, 8)
-    .map((r): Period => ({
-      date: r.period,
-      currency: item.currency,
-      filed: null,
-      revenue: million(r.revenue),
-      operating: million(r.ebit),
-      income: million(r.earnings),
-      assets: null,
-      equity: null,
-      netDebt: null,
-      operatingCash: null,
-      fcf: null,
-    }))
+  const quarterly = quarters.slice(0, 8).map((r): Period => ({
+    date: r.period,
+    currency: item.currency,
+    filed: null,
+    revenue: million(r.revenue),
+    operating: million(r.ebit),
+    income: million(r.earnings),
+    assets: null,
+    equity: null,
+    netDebt: null,
+    operatingCash: null,
+    fcf: null,
+  }))
+  const warnings: string[] = []
+  if (yearly.length === 1) warnings.push('Un solo esercizio storico: confronto annuale non disponibile.')
+  if (pe === null) warnings.push('P/E non disponibile o non verificabile.')
+  if (yearly.some((p) => p.operatingCash === null || p.fcf === null))
+    warnings.push('Flussi di cassa incompleti o non riconciliabili con gli esercizi.')
+  if (!quarterly.length) warnings.push('Trimestri storici non disponibili.')
   return {
     code: directoryCode(item),
     name: item.name,
@@ -208,12 +293,13 @@ export function eulerReport(
     exchange: directoryCode(item).split('.')[1],
     asOf: today,
     source: 'Eulerpool',
-    pe: metrics === null ? null : metricsFor(item, metrics).pe,
+    pe,
     growth: null,
     roe: null,
     margin: null,
     yearly,
     quarterly,
+    ...(warnings.length ? { warnings } : {}),
   }
 }
 
@@ -244,12 +330,12 @@ export async function eulerQuery(input: unknown) {
     let failure: EulerError | undefined
     try {
       const metrics = await load('metrics', item)
-      metricsFor(item, metrics)
+      if (!metricsFor(item, metrics)) throw new EulerError('ISIN o valuta delle metriche non verificabili.')
       candidate = eulerCandidate(item, metrics, await load('candles', item), today)
       const { excluded } = opportunities([candidate], code.split('.')[1], today)
       if (!excluded.stale && !excluded.missing && !excluded.invalid) return candidate
     } catch (e) {
-      if (!(e instanceof EulerError) || e.status !== 422) throw e
+      if (!(e instanceof EulerError) || e instanceof IdentityMismatch || e.status !== 422) throw e
       failure = e
     }
     if (process.env.EODHD_API_TOKEN?.trim()) {
@@ -264,22 +350,11 @@ export async function eulerQuery(input: unknown) {
     if (candidate) return candidate
     throw failure
   }
-  const metrics = await load('metrics', item).catch((e) => {
-    if (e instanceof EulerError && e.status === 422) return null
-    throw e
-  })
-  if (metrics !== null) metricsFor(item, metrics)
-  const bundle = await load('kpi', item)
-  // A missing supplementary series must not erase the issuer's annual accounts.
-  // Preserve quota, authorization and identity failures as errors.
-  const optional = (resource: Resource) =>
-    load(resource, item).catch((e) => {
-      if (e instanceof EulerError && e.status === 422) return []
-      throw e
-    })
-  const [cash, quarters] = await Promise.all([
-    optional('cashflowstatement'),
-    optional('fundamentals-quarterly'),
-  ])
-  return eulerReport(item, metrics, bundle, cash, quarters, today)
+  // Validate each response before spending another request. Only the annual
+  // accounts are required; quota, authentication and identity errors must stop here.
+  const pe = metricsFor(item, await supplement('metrics', item))?.pe ?? null
+  const annual = annualPeriods(await load('kpi', item), item, today)
+  const flows = periods(await supplement('cashflowstatement', item), item, today)
+  const quarters = periods(await supplement('fundamentals-quarterly', item), item, today)
+  return buildReport(item, pe, annual, flows, quarters, today)
 }
