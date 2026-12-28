@@ -41,24 +41,16 @@ import releases from './news.json'
 import { Research } from './research'
 import { Analyst } from './analyst'
 import { Markets } from './markets'
+import { Finder } from './finder'
+import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
 import { Modal, TradeForm, Dossier, DataForm } from './forms'
-import {
-  Drivers,
-  Positions,
-  ThesisList,
-  Journal,
-  Macro,
-  Risk,
-  Instrument,
-  Alerts,
-  Metric,
-  flag,
-} from './panels'
+import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Alerts, Metric, flag } from './panels'
+import './cockpit.css'
 
 const pages = [
   'Panoramica',
@@ -139,7 +131,8 @@ function App() {
     [page, setPage] = useState(0)
   const [dialog, show] = useState<Dialog>(null),
     [symbol, setSymbol] = useState(''),
-    [term, setTerm] = useState('')
+    [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
+    [link, setLink] = useState<string>()
   const [hidden, setHidden] = useState(false),
     [problem, setProblem] = useState(failed)
   const [period, setPeriod] = useState('6M')
@@ -163,8 +156,8 @@ function App() {
     setSymbol('')
     show('Operazione')
   }
-  function search() {
-    setTerm('')
+  function search(position?: Position) {
+    setLink(position?.id)
     show('Cerca')
   }
   function commit(next: Book) {
@@ -258,8 +251,6 @@ function App() {
   const count = stats.rows.filter((s) => flag(s, book.theses[s.id])).length
   const view = { book, stats, open },
     props = { book, commit }
-  const matches = (q: string) => q.toLowerCase().includes(term.trim().toLowerCase())
-  const results = stats.rows.filter((s) => matches(`${s.id} ${s.name} ${s.sector}`))
   return (
     <>
       <header>
@@ -289,9 +280,9 @@ function App() {
             </button>
           </nav>
           <div className="tools">
-            <button className="search" onClick={search} aria-label="Cerca">
+            <button className="search" onClick={() => search()} aria-label="Cerca">
               <Search size={16} />
-              <span>Cerca</span>
+              <span>Cerca titoli</span>
               <kbd>⌘ K</kbd>
             </button>
             <button className="icon" aria-label="Avvisi" onClick={() => show('Avvisi')}>
@@ -305,7 +296,7 @@ function App() {
         </div>
       </header>
       <Tape series={series} go={() => go(4)} />
-      <main className="wrap">
+      <main className="wrap" key={page}>
         <div className="page-heading">
           <div className="title">
             <h1>{pages[page]}</h1>
@@ -347,9 +338,10 @@ function App() {
                 period={period}
                 setPeriod={setPeriod}
                 hidden={hidden}
+                open={open}
                 toggle={() => setHidden(!hidden)}
               />
-              <Allocation rows={stats.rows} />
+              <Allocation rows={stats.rows} open={open} />
             </div>
             <div className="dashboard lower">
               <Positions {...view} more={() => go(1)} />
@@ -387,7 +379,17 @@ function App() {
         )}
         {page === 5 && <Journal book={book} trade={trade} />}
         {page === 6 && <Research {...props} rows={stats.rows} />}
-        {page === 7 && <Markets book={book} feed={feed} services={access} commit={commit} />}
+        {page === 7 && (
+          <Markets
+            book={book}
+            feed={feed}
+            services={access}
+            commit={commit}
+            focus={focus}
+            search={search}
+            clear={() => setFocus(undefined)}
+          />
+        )}
         {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
@@ -415,7 +417,12 @@ function App() {
           onClose={() => show(null)}
         >
           {dialog === 'Dossier' && chosen && (
-            <Dossier {...props} s={chosen} trade={() => show('Operazione')} />
+            <Dossier
+              {...props}
+              s={chosen}
+              trade={() => show('Operazione')}
+              research={() => search(book.demo ? undefined : chosen)}
+            />
           )}
           {dialog === 'Dati' && <DataForm {...props} fx={series[0].points.at(-1)!} />}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
@@ -435,40 +442,17 @@ function App() {
             </div>
           )}
           {dialog === 'Cerca' && (
-            <>
-              <input
-                autoFocus
-                value={term}
-                placeholder="Titolo, ticker, settore o pagina…"
-                aria-label="Cerca nel terminale"
-                onChange={(e) => setTerm(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (results[0]) open(results[0])
-                    else if (pages.some(matches)) go(pages.findIndex(matches))
-                  }
-                }}
-              />
-              <div className="results">
-                {pages.map(
-                  (p, i) =>
-                    matches(p) && (
-                      <button key={p} onClick={() => go(i)}>
-                        <ChartNoAxesCombined size={16} />
-                        {p}
-                        <ChevronRight size={15} />
-                      </button>
-                    ),
-                )}
-                {results.map((s) => (
-                  <button key={s.id} onClick={() => open(s)}>
-                    <Instrument s={s} />
-                    <ChevronRight size={15} />
-                  </button>
-                ))}
-                {!results.length && !pages.some(matches) && <p>Nessun risultato.</p>}
-              </div>
-            </>
+            <Finder
+              rows={stats.rows}
+              pages={pages}
+              go={go}
+              open={open}
+              linkTo={stats.rows.find((s) => s.id === link)}
+              choose={(item) => {
+                setFocus({ item, link })
+                go(7)
+              }}
+            />
           )}
           {dialog === 'Metodo' && (
             <div className="method">
