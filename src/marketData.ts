@@ -32,9 +32,15 @@ export async function marketData<T>(query: Record<string, unknown>, signal?: Abo
     body: JSON.stringify(query),
     signal,
   })
-  if (!response.headers.get('Content-Type')?.includes('application/json'))
-    throw Error('Riapri Meridian online e verifica l’accesso.')
-  const data = await response.json()
-  if (!response.ok) throw new MarketError(data.error || 'Dati non disponibili.', response.status)
-  return data
+  const json = response.headers.get('Content-Type')?.includes('application/json')
+  if (!response.ok) {
+    // Gateways may return HTML, an empty body or truncated JSON. A parsing
+    // failure must never turn an access denial into a retryable network error.
+    const data = json ? await response.json().catch(() => null) : null
+    signal?.throwIfAborted()
+    const message = typeof data?.error === 'string' && data.error ? data.error : 'Dati non disponibili.'
+    throw new MarketError(message, response.status)
+  }
+  if (!json) throw Error('Riapri Meridian online e verifica l’accesso.')
+  return response.json()
 }

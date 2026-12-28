@@ -69,7 +69,8 @@ export async function POST(req: Request) {
     return json(await pending)
   } catch (e) {
     if (e instanceof ProviderError) {
-      if (e.status === 429) return error(e.message, 429)
+      // Preserve hard stops and temporary failures for the client's alternate-source policy.
+      if ([401, 402, 403, 429, 503, 504].includes(e.status)) return error(e.message, e.status)
       if (input?.action === 'report' && [404, 422].includes(e.status)) return error(e.message, 422)
       return error(e.message, 502)
     }

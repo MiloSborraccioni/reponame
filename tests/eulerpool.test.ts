@@ -207,7 +207,7 @@ test('Eulerpool: il token ha precedenza, la chiave precedente funziona anche con
     assert.equal(flags.eulerpool, true)
     assert.doesNotMatch(JSON.stringify(flags), /fixture-/)
     const res = await POST(request({ action: 'eulerScreen', code: 'ENEL.MI' }))
-    assert.equal(res.status, 502)
+    assert.equal(res.status, 401)
     assert.doesNotMatch(await res.text(), /fixture-/)
   }
   assert.deepEqual(headers, ['Bearer fixture-token', 'Bearer fixture-key', 'Bearer fixture-key'])

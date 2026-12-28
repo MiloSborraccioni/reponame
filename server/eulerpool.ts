@@ -57,13 +57,19 @@ export function blockingStatus(detail: string) {
   if (/limit exceeded|\b429\b/i.test(detail)) return 429
   if (/unauthori[sz]ed|invalid[_ -]?(?:api[_ -]?)?key|\b401\b/i.test(detail)) return 401
   if (/payment required|\b402\b/i.test(detail)) return 402
+  if (/forbidden|access[_ -]denied|\b403\b/i.test(detail)) return 403
 }
 
+const denial = (status: number) => [401, 402, 403, 429].includes(status)
+
 function providerError(resource: Endpoint, status: number, httpStatus = status) {
-  const Failure = [401, 402, 429].includes(status) ? EulerError : Unavailable
+  // The body can distinguish a quota issue from an entitlement failure.
+  // Preserve the actual HTTP denial for callers, and the diagnosis separately.
+  const Failure = denial(status) ? EulerError : Unavailable
+  const code = denial(httpStatus) ? httpStatus : status
   return new Failure(
     `${resource}: ${errors[status] ?? 'Servizio non disponibile.'}`,
-    status === 404 ? 422 : status === 429 || (status === 402 && httpStatus !== 402) ? 429 : 502,
+    code === 404 ? 422 : denial(code) || code === 503 || code === 504 ? code : 502,
     status,
   )
 }
@@ -485,21 +491,19 @@ function buildReport(
       fcf: amount(flow?.fcf),
     }
   })
-  const quarterly = quarters
-    .slice(0, 8)
-    .map((r): Period => ({
-      date: r.period,
-      currency: item.currency,
-      filed: null,
-      revenue: million(r.revenue),
-      operating: million(r.ebit),
-      income: million(r.earnings),
-      assets: null,
-      equity: null,
-      netDebt: null,
-      operatingCash: null,
-      fcf: null,
-    }))
+  const quarterly = quarters.slice(0, 8).map((r): Period => ({
+    date: r.period,
+    currency: item.currency,
+    filed: null,
+    revenue: million(r.revenue),
+    operating: million(r.ebit),
+    income: million(r.earnings),
+    assets: null,
+    equity: null,
+    netDebt: null,
+    operatingCash: null,
+    fcf: null,
+  }))
   const warnings: string[] = []
   if (yearly.length === 1) warnings.push('Un solo esercizio storico: confronto annuale non disponibile.')
   if (pe === null) warnings.push('P/E non disponibile o non verificabile.')
@@ -554,7 +558,12 @@ export async function eulerQuery(input: unknown) {
       const { excluded } = opportunities([candidate], code.split('.')[1], today)
       if (!excluded.stale && !excluded.missing && !excluded.invalid) return candidate
     } catch (e) {
-      if (!(e instanceof EulerError) || e instanceof IdentityMismatch || e.status !== 422) throw e
+      if (
+        !(e instanceof EulerError) ||
+        e instanceof IdentityMismatch ||
+        ![422, 502, 503, 504].includes(e.status)
+      )
+        throw e
       failure = e
     }
     if (eodToken()) {
@@ -562,8 +571,8 @@ export async function eulerQuery(input: unknown) {
         const observation = await recoverObservation(code)
         if (observation) return observation
       } catch (e) {
-        if (e instanceof ProviderError && [401, 402, 403, 429].includes(e.status))
-          throw new EulerError(`Recupero interrotto. ${e.message}`, e.status === 429 ? 429 : 502)
+        if (e instanceof ProviderError && denial(e.status))
+          throw new EulerError(`Recupero interrotto. ${e.message}`, e.status)
       }
     }
     if (candidate) return candidate
