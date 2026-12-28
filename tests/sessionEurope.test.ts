@@ -78,6 +78,20 @@ test('Seduta · SIX integra solo le gambe mancanti e non sostituisce la chiusura
   assert.equal(result.moves.get('F:RR')?.source, 'SIX · rif. SIX')
   assert.equal(result.moves.get('BIT:PRY')?.source, 'Chiusura EODHD')
   assert.equal(result.observations.get('BIT:1NESN')?.priorTrade?.price, 93)
+  assert.equal(result.tradeComparisons.get('BIT:1NESN'), (95 / 93 - 1) * 100)
+  const live = Date.parse(date + 'T15:30Z')
+  assert.equal(sessionReport(book, stats, mapping, data, live).tradeComparisons.size, 0)
+  const confirmed = {
+    ...data,
+    bars: {
+      ...data.bars,
+      '1NESN.MI': [
+        { date: prior, close: 93 },
+        { date, close: 96 },
+      ],
+    },
+  }
+  assert.equal(sessionReport(book, stats, mapping, confirmed, now).tradeComparisons.size, 0)
   assert.equal(result.amount, null)
   assert.equal(result.moves.size, 2)
   assert.equal(sessionReport(book, stats, mapping, data, now + 900001).moves.size, 1)
@@ -89,14 +103,19 @@ test('Seduta · prezzo singolo visibile fuori totale; nessun confronto tra scamb
     const { action } = JSON.parse(String(init.body))
     if (action === 'officialSession')
       return Response.json({ prices: [{ ...nestle, priorTrade: nestle.trade }], issues: [] })
+    if (action === 'eulerSessionGroup')
+      return Response.json([
+        { code: 'PRY.MI', bars: [{ date: prior, close: 99, source: 'Eulerpool', isin: 'IT0004176001' }] },
+      ])
     if (action === 'sessionGroup') return Response.json([{ code: 'PRY.MI', bars: [{ date, close: 104 }] }])
     return Response.json({ quotes: [] })
   })
-  const data = await recoverSession({ ...request, six: false })
+  const data = await recoverSession({ ...request, euler: true, six: false })
   const result = sessionReport(book, stats, mapping, data, now)
   assert.equal(result.moves.size, 0)
   assert.equal(result.standalone.get('BIT:PRY')?.price, 104)
   assert.equal(result.observations.get('BIT:1NESN')?.priorTrade, undefined)
+  assert.equal(result.tradeComparisons.size, 0)
 })
 
 test('SIX · gruppo limitato alle sole sedi europee e senza quantità o costi', async () => {

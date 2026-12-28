@@ -94,6 +94,7 @@ export function sessionReport(
   const moves = new Map<string, Move>()
   const gaps = new Map<string, string>()
   const observations = new Map<string, OfficialPrice>()
+  const tradeComparisons = new Map<string, number>()
   const standalone = new Map<string, { price: number; date: string; source: string; at?: number }>()
   const provisional = new Map<string, { price: number; date: string; change?: number }>()
   const reasons = new Set<string>()
@@ -133,7 +134,10 @@ export function sessionReport(
     ) {
       // Even the context-only prices must expire when a new session starts.
       const current = (t: number) => t <= now && marketDate(code, t) === date
-      const trade = observed.trade && current(observed.trade.timestamp) ? observed.trade : undefined
+      const trade =
+        observed.trade && validPrice(observed.trade.price) && current(observed.trade.timestamp)
+          ? observed.trade
+          : undefined
       const depth = observed.book && current(observed.book.timestamp) ? observed.book : undefined
       const priorTrade =
         trade &&
@@ -143,6 +147,8 @@ export function sessionReport(
           ? observed.priorTrade
           : undefined
       if (trade || depth) observations.set(s.id, { ...observed, trade, priorTrade, book: depth })
+      // Only compare completed days. These are not official closes or portfolio moves.
+      if (!live && trade && priorTrade) tradeComparisons.set(s.id, (trade.price / priorTrade.price - 1) * 100)
     }
     const tick = data.ticks
       .filter(
@@ -222,6 +228,7 @@ export function sessionReport(
     })
   }
   const values = [...moves.values()]
+  for (const id of moves.keys()) tradeComparisons.delete(id)
   const dates = new Set(values.map((v) => v.date))
   const complete =
     values.length > 0 && !gaps.size && dates.size === 1 && values.every((v) => v.amount != null)
@@ -250,6 +257,7 @@ export function sessionReport(
   const known = dates.size === 1 ? values.flatMap((v) => (v.amount == null ? [] : [v.amount])) : []
   return {
     moves,
+    tradeComparisons,
     gaps,
     observations,
     standalone,

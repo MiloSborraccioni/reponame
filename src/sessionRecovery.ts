@@ -88,7 +88,14 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
       bars[code] = rows
       complete.add(code)
     } else {
-      if (!bars[code] || validPrice(current?.indicative)) bars[code] = rows
+      // Preserve the best standalone observation even if no source has a pair.
+      const previousChoice = referenceAt(bars[code] ?? [], date, isin)
+      if (
+        !bars[code] ||
+        (!validPrice(previousChoice?.close) &&
+          (validPrice(current?.close) || validPrice(current?.indicative)))
+      )
+        bars[code] = rows
       const latest = rows
         .filter((r) => validPrice(r.close))
         .map((r) => r.date)

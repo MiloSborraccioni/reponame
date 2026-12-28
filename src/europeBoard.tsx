@@ -17,7 +17,7 @@ function comparison(row: EuropeanRow) {
   return { last, previous, change }
 }
 type Loaded = { data: EuropeanBoard; free: boolean }
-type Props = { active: boolean; enabled: boolean; radar: (code: string) => void }
+type Props = { active: boolean; enabled: boolean; radar?: (code: string) => void }
 
 export function EuropeBoard({ active, enabled, radar }: Props) {
   const [exchange, select] = useState<Exchange>('MI')
@@ -240,7 +240,7 @@ export function EuropeBoard({ active, enabled, radar }: Props) {
                       .join(' · ')}
                   </small>
                 )}
-                {row.currency === 'EUR' && validCode(row.code) && (
+                {radar && row.currency === 'EUR' && validCode(row.code) && (
                   <button className="text-button" onClick={() => radar(row.code)}>
                     Storico e bilanci <ArrowUpRight size={14} />
                   </button>

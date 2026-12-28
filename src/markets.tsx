@@ -575,7 +575,7 @@ function Explorer({
       <EuropeBoard
         active={tab === 'Europa'}
         enabled={enabled}
-        radar={(code) => analyzeListing(code, 'Radar')}
+        radar={enabled || eulerpool ? (code) => analyzeListing(code, 'Radar') : undefined}
       />
       {listingDetail && (
         <Modal title="Scheda del listino" onClose={() => inspect(undefined)}>
