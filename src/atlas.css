@@ -1,15 +1,3 @@
-.world-entry {
-  min-height: 40px;
-  font-size: 13px;
-  padding: 0 12px;
-  border: 1px solid #237b99;
-  color: var(--cyan);
-  background: linear-gradient(120deg, #12354c, #041e32);
-  border-radius: 9px;
-}
-.world-entry svg {
-  filter: drop-shadow(0 0 5px #50dbff88);
-}
 .atlas {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(380px, 1fr);
@@ -277,25 +265,6 @@ dialog .explore-search {
   }
 }
 @media (max-width: 650px) {
-  .actions .world-entry {
-    padding: 0 8px;
-    font-size: 12px;
-  }
-  .actions .world-entry svg {
-    display: block;
-    width: 17px;
-    height: 17px;
-  }
-  main:has(.desk) .actions .primary {
-    font-size: 0;
-    gap: 0;
-    width: 40px;
-  }
-  main:has(.desk) .actions .primary svg {
-    display: block;
-    width: 19px;
-    height: 19px;
-  }
   body:has(.atlas) .tape,
   main:has(.atlas) .page-heading {
     display: none;
