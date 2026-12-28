@@ -108,7 +108,8 @@ export function MilanList({
         >
           Euronext <ArrowUpRight size={13} aria-hidden />
         </a>
-        . Ritardo di almeno 15 minuti · ora di Roma. Non sono chiusure ufficiali.
+        . <b>Ritardo di almeno 15 minuti · ora di Roma.</b> Sono scambi storici, non prezzi correnti né
+        chiusure ufficiali.
       </p>
       <div role="status">
         {busy && <p>{board ? 'Ricerca degli ultimi scambi…' : 'Caricamento del listino di Milano…'}</p>}
@@ -124,7 +125,7 @@ export function MilanList({
             {board.status === 'catalog'
               ? `${items.length} titoli in catalogo${request.prices ? '' : ' · prezzi non richiesti'}`
               : `${priced} su ${items.length} titoli con prezzo`}
-            {board.checkedAt !== undefined && ` · Verifica: ${rome.format(board.checkedAt)}`}
+            {board.checkedAt !== undefined && ` · Verifica dei file: ${rome.format(board.checkedAt)} Roma`}
           </small>
         )}
       </div>
@@ -178,8 +179,10 @@ export function MilanList({
                     {quote ? (
                       <span className="milan-price">
                         <b>{euros.format(quote.price)}</b>
-                        <small>{rome.format(quote.timestamp)}</small>
-                        <small>{quote.segment}</small>
+                        <small>Euronext · scambio differito</small>
+                        <small>
+                          {rome.format(quote.timestamp)} Roma{quote.segment && ` · ${quote.segment}`}
+                        </small>
                       </span>
                     ) : board.status !== 'catalog' ? (
                       <small className="milan-price">Prezzo assente</small>
