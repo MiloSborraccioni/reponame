@@ -105,12 +105,15 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
   const last = b.tactical[0]
   const fx = markets.indicators.find((m) => m.unit === 'USD')
   const quoteDate = book.quoteDate ?? book.asOf
+  const live = b.holdings.filter(({ s }) => s.marketMark).length
   return (
     <section className="panel">
       <div className="panel-title">
         <h2>Briefing locale</h2>
         <small>
-          {book.demo ? 'Demo' : 'Archivio'} · {dateLabel(quoteDate)}
+          {live
+            ? `${live === b.holdings.length ? 'Intraday' : 'Misto'} · ${live}/${b.holdings.length} entro 15 min`
+            : `${book.demo ? 'Demo' : 'Archivio'} · ${dateLabel(quoteDate)}`}
         </small>
       </div>
       {!first ? (

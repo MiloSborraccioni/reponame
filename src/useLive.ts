@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { channelOf, freshFx, recentTicks, type FxTick, type LiveEvent, type Channel } from './liveData'
 import { intradayLimit, type Feed, type Quote } from './market'
 
 type State = { ticks: Quote[]; fx?: FxTick; status: Partial<Record<Channel, string>>; error?: string }
 const empty: State = { ticks: [], status: {} }
 const unavailable = 'Diretta interrotta. Controlla la rete e riprova.'
+class Refused extends Error {}
 
 async function listen(codes: string[], signal: AbortSignal, receive: (event: LiveEvent) => void) {
   const response = await fetch('/api/live', {
@@ -13,7 +14,12 @@ async function listen(codes: string[], signal: AbortSignal, receive: (event: Liv
     body: JSON.stringify({ codes }),
     signal,
   })
-  if (!response.ok) throw Error((await response.json()).error || unavailable)
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    const message = typeof data?.error === 'string' ? data.error : unavailable
+    if ([401, 403, 429].includes(response.status)) throw new Refused(message)
+    throw Error(message)
+  }
   if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
     throw Error('Diretta non disponibile. Riapri la versione web privata.')
   const reader = response.body.getReader()
@@ -36,6 +42,7 @@ async function listen(codes: string[], signal: AbortSignal, receive: (event: Liv
 // consent to a changed mapping, reconnect a refused market, or run in background.
 export function useLive(active: Feed | null, readConsent: () => Feed | null) {
   const [state, set] = useState<State>(empty)
+  const retry = useRef<(() => void) | null>(null)
   const running = active?.intraday === true
   useEffect(() => {
     if (!active || !running) {
@@ -45,7 +52,8 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     const codes = Object.values(active.mapping)
     if (active.forex === true) codes.push('EURUSD')
     set(empty)
-    const rejected: State['status'] = {}
+    let rejected: State['status'] = {}
+    let refused = false
     let current: AbortController | undefined
     let heartbeat = 0
     function pause() {
@@ -54,6 +62,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     }
     async function run() {
       pause()
+      if (refused) return
       if (document.hidden || !navigator.onLine) {
         set((s) => ({
           ...s,
@@ -65,7 +74,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       }
       const controller = (current = new AbortController())
       const healthy = new Set<Channel>()
-      set((s) => ({ ...s, error: undefined }))
+      set((s) => ({ ...s, status: { ...rejected }, error: undefined }))
       try {
         while (!controller.signal.aborted) {
           if (JSON.stringify(readConsent()) !== JSON.stringify(active)) {
@@ -92,14 +101,23 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
                 fx: rejected.forex ? undefined : s.fx,
               }))
             }
-            if (event.kind === 'fx' && selected.includes('EURUSD') && freshFx(event.tick, Date.now())) {
+            if (
+              event.kind === 'fx' &&
+              !rejected.forex &&
+              selected.includes('EURUSD') &&
+              freshFx(event.tick, Date.now())
+            ) {
               healthy.add('forex')
               set((s) => (s.fx && s.fx.timestamp > event.tick.timestamp ? s : { ...s, fx: event.tick }))
             }
             if (event.kind === 'ticks') {
               const now = Date.now()
-              for (const q of event.quotes) healthy.add(channelOf(q.code))
-              set((s) => ({ ...s, ticks: recentTicks(selected, [...s.ticks, ...event.quotes], now) }))
+              const ticks = recentTicks(selected, event.quotes, now).filter(
+                (q) => !rejected[channelOf(q.code)],
+              )
+              for (const q of ticks) healthy.add(channelOf(q.code))
+              if (ticks.length)
+                set((s) => ({ ...s, ticks: recentTicks(selected, [...s.ticks, ...ticks], now) }))
             }
           })
           if (controller.signal.aborted || selected.every((c) => rejected[channelOf(c)])) return
@@ -109,6 +127,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       } catch (err) {
         if (!controller.signal.aborted) {
           pause()
+          refused = err instanceof Refused
           set((s) => ({
             ...s,
             status: { ...rejected },
@@ -116,6 +135,14 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
           }))
         }
       }
+    }
+    // Only a deliberate refresh can retry refused channels. Keep each last
+    // valid observation until its own expiry during a transport interruption.
+    retry.current = () => {
+      if (current && !Object.keys(rejected).length) return
+      refused = false
+      rejected = {}
+      void run()
     }
     const timer = setInterval(() => {
       const now = Date.now()
@@ -139,6 +166,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     window.addEventListener('pagehide', pause)
     void run()
     return () => {
+      retry.current = null
       pause()
       clearInterval(timer)
       for (const event of events) window.removeEventListener(event, run)
@@ -146,5 +174,5 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       window.removeEventListener('pagehide', pause)
     }
   }, [active, running, readConsent])
-  return { ...(running ? state : empty), running }
+  return { ...(running ? state : empty), running, retry: () => retry.current?.() }
 }

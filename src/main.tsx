@@ -283,17 +283,16 @@ function App({ first }: { first: Book }) {
   const feed = useQuotes(book, access.market)
   const visibleBook = useMemo(() => {
     if (feed.marked) return feed.marked
-    if (!feed.active) return book
+    if (!feed.requested) return book
     // The archive is still useful without any recent trades, but its daily
     // change is not a measurement of the current session.
     return { ...book, stocks: book.stocks.map((s) => ({ ...s, change: undefined, dayEUR: undefined })) }
-  }, [feed.marked, feed.active, book])
+  }, [feed.marked, feed.requested, book])
   const stats = useMemo(
-    () => analyze(visibleBook, feed.marked?.marks ?? (feed.active ? new Map() : undefined)),
-    [visibleBook, feed.active],
+    () => analyze(visibleBook, feed.marked?.marks ?? (feed.requested ? new Map() : undefined)),
+    [visibleBook, feed.requested],
   )
-  const freshRows = stats.rows.filter((row) => row.marketMark)
-  const partial = !!feed.active && freshRows.length < stats.rows.length
+  const partial = feed.requested && feed.freshCount < stats.rows.length
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
@@ -640,7 +639,7 @@ function App({ first }: { first: Book }) {
           <section className="panel pad fresh-summary">
             <div>
               <b>
-                Solo prezzi entro 15 minuti · {freshRows.length}/{stats.rows.length}
+                Solo prezzi entro 15 minuti · {feed.freshCount}/{stats.rows.length}
               </b>
               <small>
                 Controvalore parziale.{' '}
@@ -649,13 +648,7 @@ function App({ first }: { first: Book }) {
                   : 'I valori sotto sono di archivio, non intraday.'}
               </small>
             </div>
-            <strong>
-              {hidden
-                ? '••••'
-                : freshRows.length
-                  ? eur(freshRows.reduce((sum, row) => sum + row.value, 0))
-                  : '—'}
-            </strong>
+            <strong>{hidden ? '••••' : feed.subtotal !== null ? eur(feed.subtotal) : '—'}</strong>
           </section>
         )}
         {page === 0 && (
@@ -685,6 +678,7 @@ function App({ first }: { first: Book }) {
             />
             {!charts && (
               <Desk
+                book={book}
                 stats={stats}
                 hidden={hidden}
                 toggle={() => setHidden(!hidden)}
