@@ -1,10 +1,13 @@
 import { createServer } from 'node:http'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { GET as macro } from './api/macro.js'
 import { GET as signals } from './api/signals.js'
 import { GET as status, POST as market } from './api/market.ts'
 import { POST as analyst } from './api/analyst.ts'
+import { POST as live } from './api/live.ts'
 import { POST as instruments } from './api/instruments.ts'
 import { POST as lseg } from './api/lseg.ts'
 import { POST as calendar } from './api/calendar.ts'
@@ -18,6 +21,7 @@ const routes = new Map([
   ['GET /api/market', status],
   ['POST /api/market', market],
   ['POST /api/analyst', analyst],
+  ['POST /api/live', live],
   ['POST /api/instruments', instruments],
   ['POST /api/lseg', lseg],
   ['POST /api/calendar', calendar],
@@ -28,16 +32,21 @@ export async function api(req, res, next) {
   const handler = routes.get(`${req.method} ${req.url}`)
   if (!handler) return next()
   try {
+    const controller = new AbortController()
+    res.on('close', () => controller.abort())
     const request = new Request('http://localhost' + req.url, {
+      signal: controller.signal,
       method: req.method,
       headers: req.headers,
       ...(req.method === 'POST' ? { body: req, duplex: 'half' } : {}),
     })
     const response = await handler(request)
     res.writeHead(response.status, Object.fromEntries(response.headers))
-    res.end(await response.text())
+    if (response.body) await pipeline(Readable.fromWeb(response.body), res)
+    else res.end()
   } catch {
-    res.writeHead(500).end()
+    if (!res.headersSent && !res.destroyed) res.writeHead(500).end()
+    else res.destroy()
   }
 }
 

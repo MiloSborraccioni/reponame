@@ -1,0 +1,129 @@
+import { EventEmitter } from 'node:events'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import type WebSocket from 'ws'
+import { POST } from '../api/live.ts'
+import { liveResponse } from '../server/live.ts'
+import { recentTicks, tradeFor, wireSymbol } from '../src/liveData.ts'
+import { analyze, makeBook } from '../src/book.ts'
+import { markedBook } from '../src/market.ts'
+
+test('diretta privata: consenso limitato ai codici, richieste non valide non aprono socket', async (t) => {
+  const old = process.env
+  process.env = { ...old, EODHD_API_TOKEN: 'fixture' }
+  t.after(() => {
+    process.env = old
+  })
+  const send = (body: unknown, site = 'same-origin') =>
+    POST(
+      new Request('http://localhost/api/live', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', 'sec-fetch-site': site },
+      }),
+    )
+  assert.equal((await send({ codes: ['ABC.MI'] }, 'cross-site')).status, 403)
+  for (const input of [
+    { codes: ['ABC.MI'], amount: 1 },
+    { codes: ['ABC.MI', 'ABC.MI'] },
+    { codes: ['/'] },
+    { codes: [] },
+  ])
+    assert.equal((await send(input)).status, 400)
+  delete process.env.EODHD_API_TOKEN
+  assert.equal((await send({ codes: ['ABC.MI'] })).status, 503)
+})
+test('scambi: controlli di sede, seduta, data, sequenza e P/L', () => {
+  const now = Date.now()
+  const symbols = new Map([
+    ['PRY.MI', 'PRY.MI'],
+    ['AAPL', 'AAPL.US'],
+  ])
+  const row = { s: 'PRY.MI', p: 67, t: now, ms: 'open' }
+  const valid = tradeFor(symbols, row, now)!
+  assert.equal(wireSymbol('AAPL.US'), 'AAPL')
+  assert.equal(wireSymbol('PRY.MI'), 'PRY.MI')
+  for (const patch of [
+    { s: 'PRY' },
+    { p: 0 },
+    { t: now - 61000 },
+    { t: now + 5000 },
+    { ms: 'closed' },
+    { ms: 'extended-hours' },
+  ])
+    assert.equal(tradeFor(symbols, { ...row, ...patch }, now), undefined)
+  assert.equal(tradeFor(symbols, { ...row, s: 'AAPL', ms: 'extended-hours' }, now)?.code, 'AAPL.US')
+  assert.deepEqual(recentTicks(['PRY.MI'], [valid, { ...valid, timestamp: now - 1, price: 12 }], now), [
+    valid,
+  ])
+  const book = makeBook(
+    [
+      {
+        name: 'Esempio',
+        exchange: 'MI',
+        symbol: 'PRY',
+        currency: 'EUR',
+        quantity: 2,
+        cost: 60,
+        price: 61,
+        sector: 'Industria',
+      },
+    ],
+    1.1,
+    '',
+  )
+  const map = { 'MI:PRY': 'PRY.MI' }
+  const overlay = markedBook(book, map, [{ ...valid, previous: 34 }], now)!
+  assert.equal(analyze(overlay).nav, 134)
+  assert.equal(analyze(overlay).day, null)
+  assert.equal(markedBook(book, map, [valid], now + 60001), null)
+  assert.equal(book.stocks[0].price, 61)
+})
+class Socket extends EventEmitter {
+  sent = ''
+  closed = false
+  send(text: string) {
+    this.sent = text
+  }
+  terminate() {
+    this.closed = true
+  }
+}
+test('canali indipendenti, simboli canonici, errori sanitizzati, cancellazione a monte', async () => {
+  const eu = new Socket(),
+    us = new Socket()
+  const signal = new AbortController()
+  const response = liveResponse(
+    ['PRY.MI', 'ASML.AS', 'AAPL.US'],
+    'fixture',
+    signal.signal,
+    (url) => (url.pathname === '/ws/eu' ? eu : us) as unknown as WebSocket,
+  )
+  eu.emit('open')
+  us.emit('open')
+  assert.equal(JSON.parse(eu.sent).symbols, 'PRY.MI,ASML.AS')
+  assert.equal(JSON.parse(us.sent).symbols, 'AAPL')
+  eu.emit('message', '{"status_code":422,"message":"fixture"}')
+  assert.ok(eu.closed && !us.closed)
+  us.emit('message', JSON.stringify({ s: 'AAPL', p: 22, t: Date.now(), ms: 'open', extra: 'fixture' }))
+  const reader = response.body!.getReader()
+  let text = ''
+  for (let i = 0; i < 3; i++) text += new TextDecoder().decode((await reader.read()).value)
+  await reader.cancel()
+  assert.ok(us.closed)
+  assert.match(text, /AAPL.US/)
+  assert.match(text, /rifiutato/)
+  assert.doesNotMatch(text, /fixture/)
+})
+test('il rifiuto di abilitazione è distinto dalla semplice assenza di scambi', async () => {
+  const socket = new Socket()
+  const response = liveResponse(
+    ['PRY.MI'],
+    'fixture',
+    new AbortController().signal,
+    () => socket as unknown as WebSocket,
+  )
+  socket.emit('unexpected-response', {}, { statusCode: 403, destroy: () => {} })
+  assert.match(await response.text(), /Accesso negato/)
+  assert.equal(socket.closed, true)
+})

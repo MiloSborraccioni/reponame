@@ -75,7 +75,8 @@ export type Quote = {
   previous: number | null
   timestamp: number
   closeDate?: string
-  source?: 'Euronext'
+  source?: 'Euronext' | 'Cboe' | 'Eulerpool'
+  session?: 'open' | 'extended-hours'
   segment?: 'MTAA' | 'BGEM' | 'EXGM'
   isin?: string
 }
@@ -110,6 +111,7 @@ export type Period = {
 }
 export type Report = {
   source?: 'Eulerpool'
+  warnings?: string[]
   isin?: string
   exchange?: string
   code: string
@@ -220,6 +222,11 @@ export function marketDate(code: string, now: number) {
 
 export function quoteDate(q: Quote, now: number) {
   if (!Number.isFinite(q.price) || q.price <= 0 || q.price > 1e12) return ''
+  if (
+    q.source === 'Cboe' &&
+    (q.closeDate !== undefined || !q.session || q.timestamp > now + 3000 || now - q.timestamp > 60000)
+  )
+    return ''
   if (q.closeDate !== undefined) {
     const date = q.closeDate
     const time = Date.parse(date)
@@ -237,6 +244,7 @@ export function quoteDate(q: Quote, now: number) {
 }
 
 export function matchesPosition(q: Quote, stock: Stock) {
+  if (q.source === 'Eulerpool') return !!q.closeDate && !!q.isin && (!stock.isin || stock.isin === q.isin)
   if (q.source !== 'Euronext') return true
   return (
     q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)
@@ -265,7 +273,7 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
       return { ...s, change: undefined, dayEUR: undefined }
     }
     dates.add(date)
-    const prev = q.closeDate || q.source === 'Euronext' ? null : q.previous
+    const prev = q.closeDate || q.source ? null : q.previous
     return {
       ...s,
       price: q.price,
@@ -281,7 +289,8 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
   const traded =
     stocks.some((s) => s.opened && dates.has(s.opened)) ||
     book.trades.some((t) => t.type !== 'Dividendo' && t.date >= firstDate)
-  const sameSession = !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate)
+  const sameSession =
+    !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate || q.source === 'Cboe')
   return {
     ...book,
     local,
