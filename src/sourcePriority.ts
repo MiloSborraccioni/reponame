@@ -1,6 +1,7 @@
 import { calendarDate } from './book.ts'
+import { priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
-import { marketDate, validCode, type Candidate, type Report } from './market.ts'
+import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
 import { opportunities } from './opportunities.ts'
 import { modelLimit, reviewOpportunity } from './opportunityReview.ts'
@@ -33,24 +34,39 @@ export function screenPriority(
   return { codes: [...gaps], empty }
 }
 
+function previous(periods: Period[]) {
+  const matches = priorYear(periods[0].date, periods)
+  if (matches.length === 1 && periods[1]?.date !== periods[0].date) return matches[0]
+}
+
 export function reportGap(report: Report, day: string) {
   const venue = report.code.split('.')[1]
   if (!report.isin || !validIsin(report.isin) || report.exchange !== venue) return 'identità non verificabile'
-  const [current, prior] = report.yearly
+  const current = report.yearly[0]
   const quarter = report.quarterly[0]
-  if (!current || !prior) return 'meno di due esercizi disponibili'
+  const prior = current && previous(report.yearly)
+  if (!current || !prior) return 'esercizi insufficienti o non confrontabili'
   const currency = venue === 'US' ? 'USD' : 'EUR'
   const latest = quarter && quarter.date > current.date ? quarter : current
-  const periods = latest === current ? [current, prior] : [current, prior, latest]
+  const periods = [current, prior]
+  if (latest !== current) {
+    const comparable = previous(report.quarterly)
+    if (!comparable) return 'trimestre non confrontabile'
+    periods.push(latest, comparable)
+  }
   if (periods.some((p) => p.currency !== currency)) return 'valuta non confrontabile'
   const age = (date: string) => (Date.parse(day) - Date.parse(date)) / 86400000
   if (
     !calendarDate(report.asOf) ||
     report.asOf > day ||
-    periods.some((p) => !calendarDate(p.date) || p.date > report.asOf) ||
+    periods.some(
+      (p) =>
+        !calendarDate(p.date) ||
+        p.date > report.asOf ||
+        (p.filed !== null && (!calendarDate(p.filed) || p.filed < p.date || p.filed > day)),
+    ) ||
     age(current.date) > 550 ||
-    age(latest.date) > 210 ||
-    Math.abs(age(prior.date) - age(current.date) - 365) > 8
+    age(latest.date) > 210
   )
     return 'periodi datati o non confrontabili'
   if (
@@ -58,7 +74,7 @@ export function reportGap(report: Report, day: string) {
     ![current.equity, current.netDebt, current.operatingCash, current.fcf, prior.fcf].every(
       Number.isFinite,
     ) ||
-    (current.income! > 0 && !Number.isFinite(report.pe))
+    (current.income !== null && current.income > 0 && !Number.isFinite(report.pe))
   )
     return 'voci di bilancio o multiplo assenti'
 }
@@ -110,7 +126,13 @@ export async function prioritizedReport(
     const pair = first ? { base: first, other: second } : undefined
     if (first && first.isin && validIsin(first.isin) && first.isin !== second.isin)
       return { report: first, pair, note: `${note} ISIN discordanti: sostituzione sospesa.` }
-    if (gap && first && first.yearly.length)
+    if (
+      gap &&
+      first &&
+      first.yearly.length &&
+      (second.yearly.length < Math.min(2, first.yearly.length) ||
+        second.yearly[0].date < first.yearly[0].date)
+    )
       return { report: first, pair, note: `${note} Anche Eulerpool ha dati parziali: ${gap}.` }
     return {
       report: second,

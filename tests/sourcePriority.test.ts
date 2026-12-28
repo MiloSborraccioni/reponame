@@ -73,6 +73,15 @@ test('priorità ai buchi del listino, non a P/E elevati, perdite reali o banche'
   assert.ok(reportGap(base, '2027-05-18'))
 })
 
+test('esercizi e trimestri devono avere un unico periodo omologo e date di deposito plausibili', () => {
+  const quarter = { ...period, date: '2026-03-31' }
+  const prior = { ...period, date: '2025-03-30' }
+  assert.equal(reportGap({ ...base, quarterly: [quarter, prior] }, day), undefined)
+  for (const quarterly of [[quarter], [quarter, prior, prior], [{ ...quarter, filed: '2026-06-01' }, prior]])
+    assert.ok(reportGap({ ...base, quarterly }, day))
+  assert.ok(reportGap({ ...base, yearly: [...base.yearly, base.yearly[1]] }, day))
+})
+
 test('bilanci: nessuna doppia richiesta su un dato chiaro e recupero senza mescolare le serie', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse(day))
   let first = base
@@ -93,6 +102,10 @@ test('bilanci: nessuna doppia richiesta su un dato chiaro e recupero senza mesco
   assert.deepEqual(result.report, second)
   assert.equal(result.pair?.base.yearly[0].fcf, null)
   assert.equal(reconcile(first, second, day).comparable, 4)
+  second = { ...euler, pe: null }
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, second)
+  second = { ...euler, yearly: euler.yearly.slice(1) }
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, first)
   second = { ...euler, isin: 'IT0003128367' }
   const clash = await prioritizedReport(base.code, both)
   assert.match(clash.note!, /ISIN discordanti/)

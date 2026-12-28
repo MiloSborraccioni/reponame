@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SetStateAction } from 'react'
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, today, type Book } from './book'
 import { validCode, venues, type Candidate, type EconomicEvent, type Period, type Report } from './market'
@@ -303,7 +303,12 @@ function Explorer({
     examples ? Object.fromEntries(demo.map((s) => [s.code, exampleReport(s)])) : {},
   )
   const rows = screenResults ?? []
-  const gaps = europe && eulerpool ? screenPriority(rows, venue, today(), checks).codes : []
+  const day = today()
+  const gaps = useMemo(
+    () =>
+      europe && eulerpool && screenResults ? screenPriority(screenResults, venue, day, checks).codes : [],
+    [europe, eulerpool, screenResults, venue, day, checks],
+  )
   const pendingReport = useRef<AbortController | null>(null)
   useEffect(() => () => pendingReport.current?.abort(), [])
   const [busy, wait] = useState(false),
@@ -407,6 +412,7 @@ function Explorer({
     setCatalog((current) => (current === undefined ? undefined : false))
     setTrialMode(true)
     warn('')
+    window.scrollTo(0, 0)
   }
   const marketSelect = (
     <select
