@@ -874,9 +874,11 @@ function App({ first }: { first: Book }) {
         {!book.demo && access.market && !feed.active && (page === 0 || page === 1 || feed.changed) && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
-            {feed.changed
-              ? 'Codici aggiornati · Riconferma le quotazioni'
-              : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
+            {feed.blocked.length
+              ? `Flusso sospeso · verifica ISIN e valuta in Quotazioni: ${feed.blocked.join(', ')}`
+              : feed.changed
+                ? 'Codici aggiornati · Riconferma le quotazioni'
+                : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
           </button>
         )}
         {feed.active && (
