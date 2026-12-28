@@ -88,6 +88,9 @@ import { DeskLinks } from './deskLinks'
 import { useForeground } from './foreground'
 import { SessionPanel, SessionSummary, useSession } from './sessionDesk'
 import './meridian.css'
+import { ChartCandlestick } from 'lucide-react'
+import { ChartDesk } from './chartDesk'
+import './studio03.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -110,9 +113,10 @@ const sections = [
   },
   { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
   { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
+  { name: 'Grafici', icon: ChartCandlestick, hint: 'TradingView e analisi tecnica' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 10, 5, 7, 9, 4, 11, 8, 2, 6, 3]
+const navigation = [0, 1, 10, 5, 7, 12, 9, 4, 11, 8, 2, 6, 3]
 const groups: Record<number, string> = {
   0: 'Gestione',
   7: 'Ricerca',
@@ -373,8 +377,8 @@ function App({ first }: { first: Book }) {
   const partial = feed.requested && feed.freshCount < stats.rows.length
   const session = useSession(book, stats, feed, access.market && !accessIssue)
   function chart(id: string) {
-    go(7, 'Radar')
-    setRadarCodes([feed.mapping[id]])
+    setSymbol(id)
+    go(12)
   }
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
@@ -1053,6 +1057,16 @@ function App({ first }: { first: Book }) {
             }}
           />
         )}
+        {page === 12 && (
+          <ChartDesk
+            key={chosen?.id}
+            rows={stats.rows}
+            mapping={feed.mapping}
+            initial={chosen?.id}
+            market={!book.demo && access.market && !accessIssue}
+            ai={access.ai && !accessIssue}
+          />
+        )}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
@@ -1089,6 +1103,17 @@ function App({ first }: { first: Book }) {
               chart={chart}
               configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
             />
+          )}
+          {dialog === 'Dossier' && chosen && (
+            <button
+              className="secondary vault-link"
+              onClick={() => {
+                if (leaveDossier()) chart(chosen.id)
+              }}
+            >
+              <ChartCandlestick size={17} />
+              Grafico e analisi tecnica · {chosen.symbol}
+            </button>
           )}
           {dialog === 'Dossier' && chosen && (
             <Dossier
