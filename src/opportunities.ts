@@ -1,7 +1,6 @@
-import { calendarDate } from './book.ts'
-import { validCode, type Candidate } from './market.ts'
+import { calendarDate } from "./book.ts";
+import { validCode, type Candidate } from "./market.ts";
 
-export const limit = 3
 export const rules = {
   days: 5,
   minPE: 4,
@@ -13,27 +12,39 @@ export const rules = {
   maxWeek: 8,
   income: 3,
   maxYield: 8,
-}
+};
 
-type Observation = Candidate & { pe: number; week: number }
+type Observation = Candidate & { pe: number; week: number };
 export type Idea = Observation & {
-  momentum: boolean
-  income: boolean
-  benchmark: { median: number; peers: number } | null
-}
+  momentum: boolean;
+  income: boolean;
+  benchmark: { median: number; peers: number } | null;
+};
 
 function sectorBenchmark(stock: Observation, sample: Observation[]) {
-  const sector = stock.sector.trim().toLowerCase()
-  if (!sector || ['-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(sector)) return null
+  const sector = stock.sector.trim().toLowerCase();
+  if (
+    !sector ||
+    ["-", "—", "n/a", "n.d.", "unknown", "other", "null", "none"].includes(
+      sector,
+    )
+  )
+    return null;
   const values = sample
-    .filter((s) => s !== stock && s.date === stock.date && s.sector.trim().toLowerCase() === sector)
+    .filter(
+      (s) =>
+        s !== stock &&
+        s.date === stock.date &&
+        s.sector.trim().toLowerCase() === sector,
+    )
     .map((s) => s.pe)
-    .sort((a, b) => a - b)
-  const peers = values.length
-  if (peers < rules.minPeers) return null
-  const mid = Math.floor(peers / 2)
-  const median = peers % 2 ? values[mid] : values[mid - 1] / 2 + values[mid] / 2
-  return { median, peers }
+    .sort((a, b) => a - b);
+  const peers = values.length;
+  if (peers < rules.minPeers) return null;
+  const mid = Math.floor(peers / 2);
+  const median =
+    peers % 2 ? values[mid] : values[mid - 1] / 2 + values[mid] / 2;
+  return { median, peers };
 }
 
 // One exclusion per row, in the order checked. Never choose between conflicting quotes.
@@ -48,20 +59,21 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
     weak: 0,
     peers: 0,
     expensive: 0,
-  }
-  const sample: Observation[] = []
-  const ideas: Idea[] = []
-  const counts = new Map<string, number>()
+  };
+  const sample: Observation[] = [];
+  const ideas: Idea[] = [];
+  const counts = new Map<string, number>();
   for (const row of rows) {
-    if (validCode(row?.code)) counts.set(row.code, (counts.get(row.code) ?? 0) + 1)
+    if (validCode(row?.code))
+      counts.set(row.code, (counts.get(row.code) ?? 0) + 1);
   }
   for (const row of rows) {
     if (
       !validCode(row?.code) ||
       !row.code.endsWith(`.${venue}`) ||
-      typeof row.name !== 'string' ||
+      typeof row.name !== "string" ||
       !row.name.trim() ||
-      typeof row.sector !== 'string' ||
+      typeof row.sector !== "string" ||
       !Number.isFinite(row.price) ||
       row.price <= 0 ||
       row.price > 1e12 ||
@@ -72,64 +84,69 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       row.date > asOf ||
       [0, 6].includes(new Date(row.date).getUTCDay())
     ) {
-      excluded.invalid++
-      continue
+      excluded.invalid++;
+      continue;
     }
     if (counts.get(row.code) !== 1) {
-      excluded.duplicate++
-      continue
+      excluded.duplicate++;
+      continue;
     }
     if (Date.parse(asOf) - Date.parse(row.date) > rules.days * 86400000) {
-      excluded.stale++
-      continue
+      excluded.stale++;
+      continue;
     }
-    const { eps, week, yieldPct } = row
+    const { eps, week, yieldPct } = row;
     if (
       eps === null ||
       !Number.isFinite(eps) ||
       week === null ||
       !Number.isFinite(week) ||
       week <= -100 ||
-      (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
+      (yieldPct !== null &&
+        (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
     ) {
-      excluded.missing++
-      continue
+      excluded.missing++;
+      continue;
     }
-    const pe = row.price / eps
+    const pe = row.price / eps;
     if (eps <= 0 || !Number.isFinite(pe) || pe <= 0) {
-      excluded.valuation++
-      continue
+      excluded.valuation++;
+      continue;
     }
-    sample.push({ ...row, pe, week })
+    sample.push({ ...row, pe, week });
   }
   // Benchmark against the validated sample, not just winners or the user's filtered subset.
   for (const stock of sample) {
-    const { pe, week, yieldPct } = stock
+    const { pe, week, yieldPct } = stock;
     if (pe < rules.minPE || pe > rules.maxPE) {
-      excluded.valuation++
-      continue
+      excluded.valuation++;
+      continue;
     }
-    if (week < rules.minWeek || week > rules.maxWeek || (yieldPct !== null && yieldPct > rules.maxYield)) {
-      excluded.extremes++
-      continue
+    if (
+      week < rules.minWeek ||
+      week > rules.maxWeek ||
+      (yieldPct !== null && yieldPct > rules.maxYield)
+    ) {
+      excluded.extremes++;
+      continue;
     }
-    const momentum = week >= rules.momentum
-    const income = yieldPct !== null && yieldPct >= rules.income
-    const relative = pe > rules.valuePE
+    const momentum = week >= rules.momentum;
+    const income = yieldPct !== null && yieldPct >= rules.income;
+    const relative = pe > rules.valuePE;
     if (!momentum && (!income || relative)) {
-      excluded.weak++
-      continue
+      excluded.weak++;
+      continue;
     }
-    const benchmark = relative ? sectorBenchmark(stock, sample) : null
+    const benchmark = sectorBenchmark(stock, sample);
     if (relative && !benchmark) {
-      excluded.peers++
-      continue
+      excluded.peers++;
+      continue;
     }
-    if (benchmark && pe > benchmark.median) {
-      excluded.expensive++
-      continue
+    if (relative && benchmark && pe > benchmark.median) {
+      excluded.expensive++;
+      continue;
     }
-    ideas.push({ ...stock, momentum, income, benchmark })
+    ideas.push({ ...stock, momentum, income, benchmark });
   }
   ideas.sort(
     (a, b) =>
@@ -137,27 +154,36 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       a.pe - b.pe ||
       b.date.localeCompare(a.date) ||
       a.code.localeCompare(b.code),
-  )
-  return { ideas, excluded }
+  );
+  return { ideas, excluded };
 }
 
-export const noFilters = { search: '', maxPE: '', minYield: '' }
+export const noFilters = { search: "", maxPE: "", minYield: "" };
 function decimal(value: string) {
-  return /^\d+(?:[.,]\d+)?$/.test(value.trim()) ? Number(value.trim().replace(',', '.')) : NaN
+  return /^\d+(?:[.,]\d+)?$/.test(value.trim())
+    ? Number(value.trim().replace(",", "."))
+    : NaN;
 }
 
 export function shortlist(ideas: Idea[], filters = noFilters) {
-  const query = filters.search.trim().toLowerCase()
-  const maxPE = filters.maxPE.trim() ? decimal(filters.maxPE) : rules.maxPE
-  const minYield = filters.minYield.trim() ? decimal(filters.minYield) : null
-  const invalid = !Number.isFinite(maxPE) || maxPE <= 0 || (minYield !== null && !Number.isFinite(minYield))
+  const query = filters.search.trim().toLowerCase();
+  const maxPE = filters.maxPE.trim() ? decimal(filters.maxPE) : rules.maxPE;
+  const minYield = filters.minYield.trim() ? decimal(filters.minYield) : null;
+  const invalid =
+    !Number.isFinite(maxPE) ||
+    maxPE <= 0 ||
+    (minYield !== null && !Number.isFinite(minYield));
   const matches = invalid
     ? []
     : ideas.filter(
         (idea) =>
-          [idea.code, idea.name, idea.sector].join(' ').toLowerCase().includes(query) &&
+          [idea.code, idea.name, idea.sector]
+            .join(" ")
+            .toLowerCase()
+            .includes(query) &&
           idea.pe <= maxPE &&
-          (minYield === null || (idea.yieldPct !== null && idea.yieldPct >= minYield)),
-      )
-  return { picks: matches.slice(0, limit), matched: matches.length, invalid }
+          (minYield === null ||
+            (idea.yieldPct !== null && idea.yieldPct >= minYield)),
+      );
+  return { picks: matches, matched: matches.length, invalid };
 }
