@@ -19,7 +19,6 @@ import {
   Radar,
   Sparkles,
 } from 'lucide-react'
-import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import './mobile.css'
@@ -44,6 +43,7 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
+import { loadOpening } from './opening'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -74,6 +74,7 @@ const icons = [
   Radar,
   Sparkles,
 ]
+const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
 type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : 'meridian.v1'
@@ -140,6 +141,10 @@ function App() {
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
+  const [privateOpening, allowOpening] = useState(false)
+  const [opening, setOpening] = useState<Book>()
+  const [openingFailed, setOpeningFailed] = useState(false)
+  const [attempt, retry] = useState(0)
   const feed = useQuotes(book, access.market)
   const stats = analyze(feed.marked ?? book)
   const chosen = stats.rows.find((s) => s.id === symbol)
@@ -207,21 +212,46 @@ function App() {
     if (status !== 'Aggiornamento…') void refresh()
   })
   useEffect(() => {
+    if (!privateOpening || !book.demo || device || localSource) return
+    const controller = new AbortController()
+    setOpeningFailed(false)
+    void loadOpening(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then((next) => {
+        if (!controller.signal.aborted) setOpening(next)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOpeningFailed(true)
+      })
+    return () => controller.abort()
+  }, [privateOpening, book.demo, attempt])
+  // Never replace an existing archive, including an edited demo, or a form in progress.
+  useEffect(() => {
+    if (!opening || dialog || !book.demo || problem) return
+    try {
+      if (localStorage.getItem(storageKey) !== null) return
+      localStorage.setItem(storageKey, JSON.stringify(opening))
+      setBook(opening)
+    } catch {
+      setProblem(true)
+    }
+  }, [opening, book.demo, dialog, problem])
+  useEffect(() => {
     if (location.protocol === 'file:') return
     let checked = 0
     const update = () => {
       if (document.hidden || !navigator.onLine) return
       void fetch('/api/market', { cache: 'no-store' })
         .then((r) => r.json())
-        .then((a) =>
+        .then((a) => {
+          allowOpening(a.privateOpening === true)
           setAccess({
             market: a.market === true,
             ai: a.ai === true,
             institutional: a.institutional === true,
             lseg: a.lseg === true,
             calendar: a.calendar === true,
-          }),
-        )
+          })
+        })
         .catch(() => setAccess(offline))
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
@@ -265,16 +295,19 @@ function App() {
             Meridian
           </button>
           <nav>
-            {pages.map((name, i) => {
+            {navigation.map((i) => {
               const Icon = icons[i]
               return (
                 <button key={i} className={page === i ? 'active' : ''} onClick={() => go(i)}>
                   <Icon size={16} />
-                  {name}
+                  {pages[i]}
                 </button>
               )
             })}
-            <button className={'more ' + (page >= 4 ? 'active' : '')} onClick={() => show('Menu')}>
+            <button
+              className={'more ' + (navigation.indexOf(page) >= 4 ? 'active' : '')}
+              onClick={() => show('Menu')}
+            >
               <LayoutDashboard />
               Altro
             </button>
@@ -302,7 +335,7 @@ function App() {
             <h1>{pages[page]}</h1>
             <button className={'book ' + (book.demo ? 'demo' : '')} onClick={() => show('Dati')}>
               <span />
-              {book.demo ? 'Portafoglio demo' : 'Portafoglio locale'}
+              {book.demo ? 'Portafoglio demo' : 'Il mio portafoglio'}
               <ChevronDown size={13} />
             </button>
           </div>
@@ -318,6 +351,33 @@ function App() {
         </div>
         {problem && (
           <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
+        )}
+        {book.demo && opening && (
+          <button
+            className="secondary origin-note"
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Sostituire la demo e le eventuali modifiche locali alla demo con le posizioni delle foto?',
+                )
+              )
+                commit(opening)
+            }}
+          >
+            Carica le {opening.stocks.length} posizioni dalle foto
+          </button>
+        )}
+        {book.demo && openingFailed && (
+          <button className="secondary origin-note" onClick={() => retry(attempt + 1)}>
+            Foto non caricate · Riprova
+          </button>
+        )}
+        {book.fromPhoto && !book.quoteDate && (page === 0 || page === 1) && (
+          <details className="origin-note">
+            <summary>Da foto · prezzi senza data, non in tempo reale</summary>
+            Verifica sedi e valute: le due quotazioni in USD sono presunte. Cambio BCE del{' '}
+            {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
+          </details>
         )}
         {feed.active && (
           <button className="feed-note" onClick={() => go(7)}>
@@ -481,6 +541,8 @@ function App() {
                   ? 'I dati restano nel contenitore dell’app, protetti dal blocco del dispositivo. Aggiorna contatta soltanto le fonti pubbliche BCE e Fed.'
                   : 'I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali.'}{' '}
                 Le registrazioni non vengono inviate a intermediari.
+                {privateOpening &&
+                  ' La copia iniziale delle foto è conservata tra i file riservati dell’app. Prima di condividere Meridian o renderla pubblica, rimuovi la copia dal servizio.'}
               </p>
               {location.protocol !== 'file:' && (
                 <>

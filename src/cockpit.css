@@ -1,3 +1,19 @@
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
+.origin-note {
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.origin-note summary {
+  color: #ffc57c;
+  padding: 5px 0;
+}
 :root {
   --bg: #060e17;
   --card: #0b1a28;

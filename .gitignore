@@ -1,5 +1,6 @@
 node_modules/
 dist/
+public/__cursor/assets/
 *.local
 *.csv
 *.xlsx
