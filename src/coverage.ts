@@ -6,6 +6,8 @@ export type Coverage = {
   checkedAt: number
   listing: ListingMatch | null
   quote: Quote | null
+  // Independent of the six EODHD checks, even when EODHD returns no matches.
+  milan?: ListingMatch & { quote?: Quote; unavailable: boolean }
   history: { count: number; last: string | null } | null
   report: { name: string; quarterly: number; yearly: number } | null
   news: number | null

@@ -58,9 +58,12 @@ const sectors: Record<string, string> = {
 }
 
 function build() {
-  return gunzipSync(Buffer.from(snapshot.data, 'base64'))
-    .toString()
-    .split('\n')
+  const lines = gunzipSync(Buffer.from(snapshot.data, 'base64')).toString().split('\n')
+  // Milan's Global Equity Market is missing this EUR listing from the snapshot.
+  // https://www.borsaitaliana.it/borsa/azioni/global-equity-market/scheda/CH0012221716-BGEM.html
+  if (!lines.some((line) => line.startsWith('1ABB.MI\t')))
+    lines.push('1ABB.MI\tABB Ltd\tXMIL\tEuronext GEM\tEUR\tCH0012221716\tSwitzerland\tIndustrials\t')
+  return lines
     .map((line) => {
       const [symbol, name, mic, market, currency, id, country, sector, cap] = line.split('\t')
       const isin = validIsin(id) ? id : ''
@@ -86,6 +89,14 @@ function build() {
 type Index = ReturnType<typeof build>
 export type Equity = Index[number]['item']
 let index: Index | undefined
+let milan: Equity[] | undefined
+
+export function milanDirectory() {
+  index ??= build()
+  return (milan ??= index
+    .map(({ item }) => item)
+    .filter((item) => item.mic === 'XMIL' && item.currency === 'EUR' && item.symbol.endsWith('.MI')))
+}
 
 // Rank exact symbols before prefixes, and prefixes before words within a company name.
 // Keep each listing distinct: identical names do not guarantee an identical share class.
