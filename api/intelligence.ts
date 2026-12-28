@@ -2,7 +2,14 @@ import { getIdentity } from '../cursor/identity.ts'
 import { authorize, error, json, payload } from '../server/access.ts'
 import { eodToken } from '../server/credentials.ts'
 import { sql } from '../server/db.ts'
-import { advance, check, runnerOwner, supported, type Checkpoints } from '../server/intelligence.ts'
+import {
+  advance,
+  check,
+  runnerOwner,
+  personOwner,
+  supported,
+  type Checkpoints,
+} from '../server/intelligence.ts'
 import { notifyOwner } from '../server/push.ts'
 import type { Monitor } from '../src/intelligenceData.ts'
 
@@ -14,18 +21,13 @@ export async function POST(req: Request) {
   if (!runner) {
     const denied = await authorize(req, 'intelligence', 12)
     if (denied) return denied
-    if (
-      !viewer.verified ||
-      viewer.kind !== 'person' ||
-      (!viewer.simulated && viewer.appVisibility !== 'private')
-    )
-      return error('Accesso privato richiesto.', 403)
   }
-  if (!viewer.verified || !req.headers.get('content-type')?.startsWith('application/json'))
+  const owner = runner ?? personOwner(viewer)
+  if (!owner) return error('Accesso privato richiesto.', 403)
+  if (!req.headers.get('content-type')?.startsWith('application/json'))
     return error('Richiesta non valida.', 415)
   const data = await payload(req, 512)
   const action = data?.action
-  const owner = runner ?? viewer.sub
   if (!!runner !== (action === 'run')) return error('Operazione non autorizzata.', 403)
   if (!action || Object.keys(data).length !== (action === 'enable' ? 2 : 1))
     return error('Richiesta non valida.', 400)
@@ -43,7 +45,8 @@ export async function POST(req: Request) {
       )
       return json({ codes: [] })
     }
-    if (!eodToken()) return error('EODHD non configurato.', 503)
+    const token = eodToken()
+    if (!token) return error('EODHD non configurato.', 503)
     if (action === 'enable' && supported(data.codes)) {
       const monitor = { codes: data.codes }
       await sql(
@@ -66,7 +69,7 @@ export async function POST(req: Request) {
       [owner],
     )
     if (!row) return error('Verifica i codici attivi o attendi 15 minuti dall’ultimo avvio.', 429)
-    const edition = await check(row.monitor.codes)
+    const edition = await check(row.monitor.codes, token, req.signal)
     const { next, notified, push } = advance(row.monitor, row.notified, edition)
     const saved = await sql(
       `UPDATE meridian_intelligence SET monitor=$3::jsonb, notified=$4::jsonb

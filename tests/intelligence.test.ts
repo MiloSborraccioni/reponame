@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Identity } from '../cursor/identity.ts'
-import { advance, runnerOwner, supported } from '../server/intelligence.ts'
-import { changes, alerts, type Reading } from '../src/intelligenceData.ts'
+import { advance, runnerOwner, personOwner, alerts, supported } from '../server/intelligence.ts'
+import { changes, type Reading } from '../src/intelligenceData.ts'
 import { POST } from '../api/intelligence.ts'
 
 test('only private production personal keys map to their own subject', () => {
@@ -15,6 +15,18 @@ test('only private production personal keys map to their own subject', () => {
     simulated: false,
   }
   assert.equal(runnerOwner(key as Identity), 'user:22')
+  const person = {
+    verified: true,
+    kind: 'person',
+    userId: 37,
+    sub: 'opaque',
+    appVisibility: 'private',
+    stage: 'production',
+    simulated: false,
+  } as const
+  assert.equal(personOwner(person as Identity), 'user:37')
+  assert.equal(personOwner({ ...person, userId: 0 } as Identity), null)
+  assert.equal(personOwner({ ...person, simulated: true } as Identity), 'opaque')
   for (const patch of [
     { verified: false },
     { stage: 'preview' },
@@ -28,6 +40,39 @@ test('only private production personal keys map to their own subject', () => {
     assert.equal(runnerOwner({ ...key, ...patch } as Identity), null)
   for (const codes of [[], ['ABC.US', 'ABC.US'], ['X'], ['A.US', 'B.US', 'C.US', 'D.US']])
     assert.equal(supported(codes), false)
+})
+
+test('price alerts require two fresh minute checks in one regular session', () => {
+  const at = Date.parse('2026-05-11T15:00Z')
+  const code = 'ABC.US'
+  const quote = {
+    code,
+    source: 'Cboe 1m' as const,
+    session: 'open' as const,
+    price: 105,
+    previous: null,
+    timestamp: at - 60000,
+  }
+  const item = { code, quote, earnings: null, news: null }
+  const prior = {
+    at: at - 1800000,
+    readings: [{ ...item, quote: { ...quote, timestamp: at - 1860000, price: 100 } }],
+  }
+  const latest = { at, readings: [item] }
+  assert.deepEqual(alerts(latest), [])
+  assert.deepEqual(alerts(latest, prior), ['2026-05-11:ABC.US:up'])
+  for (const override of [
+    { timestamp: at - 900001 },
+    { session: 'extended-hours' as const },
+    { source: undefined },
+    { timestamp: at },
+  ])
+    assert.deepEqual(alerts({ at, readings: [{ ...item, quote: { ...quote, ...override } }] }, prior), [])
+  const close = Date.parse('2026-05-11T20:00Z')
+  assert.deepEqual(
+    alerts({ at: close, readings: [{ ...item, quote: { ...quote, timestamp: close - 60000 } }] }, prior),
+    [],
+  )
 })
 
 test('checkpoints deduplicate moves and earnings per exchange day, missing data is not a delta', () => {
@@ -68,14 +113,12 @@ test('opt-in, database lease and erasure; no provider calls from status or on be
   })
   delete process.env.DATABASE_URL
   process.env.EODHD_API_TOKEN = 'fixture'
-  const mock = t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url.includes('real-time/'))
-      return Response.json({
-        code: 'XYZ.US',
-        close: 101,
-        previousClose: 100,
-        timestamp: Math.floor(Date.now() / 1000),
-      })
+  const at = Date.parse('2026-05-11T15:00Z')
+  t.mock.method(Date, 'now', () => at)
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+    if (url instanceof URL && url.pathname === '/history')
+      return Response.json([{ s: 'XYZ', i: '1m', t: at - 60000, v: 20, c: 101 }])
+    if (typeof url !== 'string') throw Error()
     return Response.json(url.includes('news') ? [] : { earnings: [] })
   })
   const call = (action: string, extra = {}, site = 'same-origin') =>

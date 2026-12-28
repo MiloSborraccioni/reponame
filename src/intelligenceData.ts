@@ -1,12 +1,21 @@
 import type { Catalysts } from '../server/catalysts.ts'
-import { marketDate, quoteDate, type Quote } from './market.ts'
+import { intradayLimit, listing, type Quote } from './market.ts'
+import type { Position } from './book.ts'
+import { regularTime } from '../server/minutes.ts'
 
 export type Reading = Catalysts & { quote: Quote | null }
 export type Edition = { at: number; readings: Reading[] }
 export type Monitor = { codes: string[]; latest?: Edition; prior?: Edition }
 
-export const dailyMove = (q: Quote) =>
-  q.previous && q.previous > 0 ? 100 * (q.price / q.previous - 1) : null
+// Display marks have already passed the feed's session and intradayQuote checks.
+// Never use archived prices for a priority or local notification.
+export function freshForAgenda(s: Position, now: number) {
+  const t = s.marketMark?.timestamp
+  const code = listing(s)
+  return (
+    !!code && !!t && t <= now && now - t <= intradayLimit && regularTime(code, t) && regularTime(code, now)
+  )
+}
 
 export function changes(current: Reading, prior?: Reading) {
   const quote = current.quote
@@ -29,20 +38,4 @@ export function changes(current: Reading, prior?: Reading) {
         ).length
       : null
   return { delta, headlines, results }
-}
-
-// One checkpoint per listing, direction/event and local trading date.
-export function alerts(edition: Edition) {
-  const keys: string[] = []
-  for (const { code, quote, earnings } of edition.readings) {
-    const day = marketDate(code, edition.at)
-    if (quote && quote.timestamp <= edition.at && quoteDate(quote, edition.at) === day) {
-      const move = dailyMove(quote)
-      if (move !== null && Math.abs(move) >= 3) keys.push(`${day}:${code}:${move > 0 ? 'up' : 'down'}`)
-    }
-    for (const item of earnings?.items ?? []) {
-      if (item.reportDate === day) keys.push(`${day}:${code}:${item.actual === null ? 'due' : 'out'}`)
-    }
-  }
-  return [...new Set(keys)]
 }

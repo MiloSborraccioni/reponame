@@ -1,19 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bell, ChevronLeft, ChevronRight, MoonStar, Sunrise } from 'lucide-react'
-import {
-  analyze,
-  dateLabel,
-  fmt,
-  pct,
-  signed,
-  today,
-  type Analysis,
-  type Position,
-  type Book,
-} from './book.ts'
+import { analyze, dateLabel, fmt, pct, signed, type Analysis, type Position, type Book } from './book.ts'
 import { agenda, pulse } from './priorities.ts'
 import { listing } from './market.ts'
-import { changes, dailyMove, type Monitor, type Reading } from './intelligenceData.ts'
+import { changes, freshForAgenda, type Monitor, type Reading } from './intelligenceData.ts'
 import './intelligence.css'
 
 const rome = { timeZone: 'Europe/Rome' }
@@ -43,12 +33,17 @@ export function Intelligence({ book, stats = analyze(book), open, go, children }
       ) >= 17,
   )
   const [focus, setFocus] = useState('')
-  const [day, setDay] = useState(today)
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const timer = setInterval(() => setDay(today()), 60000)
+    const timer = setInterval(() => setNow(Date.now()), 15000)
     return () => clearInterval(timer)
   }, [])
-  const queue = agenda(stats.rows, book.theses, day)
+  const day = new Date(now).toLocaleDateString('sv-SE', rome)
+  const queue = agenda(
+    stats.rows.map((s) => (freshForAgenda(s, Date.now()) ? s : { ...s, archived: true })),
+    book.theses,
+    day,
+  )
   const moves = pulse(stats)
   const order = evening
     ? moves.ranked.map((x) => x.s)
@@ -336,7 +331,8 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
             Verifica ticker e listino. Il server salva la selezione e due controlli. Autorizzi l’invio dei
             soli codici a EODHD anche ad app chiusa, fino alla disattivazione. Massimo 3 richieste per codice
             ogni 15 minuti, possibili costi. Il controllo automatico richiede il Mac configurato; vendere non
-            cancella la selezione. Push separati per movimenti di almeno ±3% o utili del giorno.
+            cancella la selezione. Push separati per movimenti di almeno ±3% tra due controlli nella stessa
+            seduta o utili del giorno.
           </small>
           <div className="intel-options">
             {options.map((code) => (
@@ -366,17 +362,16 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
 
 function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading; evening: boolean }) {
   const { quote, news, earnings, code } = item
-  const move = quote && dailyMove(quote)
   const { delta, headlines, results } = changes(item, prior)
   return (
     <>
       <b>
-        {code} · {quote ? `${fmt(quote.price)} ${code.endsWith('.US') ? 'USD' : 'EUR'}` : 'Prezzo assente'}{' '}
-        {move !== null && pct(move)}
+        {code} ·{' '}
+        {quote ? `${fmt(quote.price)} ${code.endsWith('.US') ? 'USD' : 'EUR'}` : 'Prezzo assente'}{' '}
       </b>
       {quote && (
         <small>
-          Differito · {stamp(quote.timestamp)} Roma
+          Minuto Cboe salvato · {stamp(quote.timestamp)} Roma
           {delta !== null && ` · dal controllo precedente ${pct(delta)}`}
         </small>
       )}
@@ -403,7 +398,7 @@ function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading;
       <small>
         {results
           ? 'Verifica lo scarto dal consenso e aggiorna le ipotesi sugli utili.'
-          : move !== null && Math.abs(move) >= 3
+          : delta !== null && Math.abs(delta) >= 3
             ? 'Controlla eventuali stacchi e frazionamenti prima di rivedere le soglie.'
             : headlines
               ? 'Controlla la fonte: una notizia può citare più società.'
