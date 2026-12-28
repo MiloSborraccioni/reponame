@@ -21,6 +21,7 @@ import {
   type QuoteMap,
 } from './market'
 import { CoveragePanel } from './coveragePanel'
+import { AuditPanel } from './auditPanel'
 import { marketData, minutes } from './marketData'
 import { useLive } from './useLive'
 import { quoteCoverage } from './quoteCoverage'
@@ -551,6 +552,9 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
         >
           Preseleziona fino a 50 titoli per peso
         </button>
+      )}
+      {!book.demo && enabled && eulerpool && ready && (
+        <AuditPanel key={JSON.stringify(items)} items={items} feed={feed} disabled={!!conflicts.length} />
       )}
       {!book.demo &&
         enabled &&

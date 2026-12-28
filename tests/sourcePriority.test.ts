@@ -5,6 +5,7 @@ import { opportunities } from '../src/opportunities.ts'
 import { reviewOpportunity } from '../src/opportunityReview.ts'
 import { conflict, reconcile } from '../src/reconciliation.ts'
 import type { Report } from '../src/market.ts'
+import { auditInstrument } from '../src/portfolioAudit.ts'
 
 const day = '2026-05-18'
 const period = {
@@ -46,6 +47,42 @@ const row = {
   yieldPct: null,
 }
 const both = { market: true, eulerpool: true }
+
+test('confronto del portafoglio: sede, priorità, riscontro parziale e blocco su errore definitivo', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(day))
+  const calls: string[] = []
+  const item = { code: base.code, currency: 'EUR', isin: base.isin, name: base.name }
+  const signal = new AbortController().signal
+  let reply = () => Response.json(euler)
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    assert.deepEqual(Object.keys(body).sort(), ['action', 'code'])
+    calls.push(body.action)
+    return body.action === 'eulerReport' ? reply() : Response.json(base)
+  })
+  const good = await auditInstrument(item, signal)
+  assert.equal(good.comparison?.comparable, 5)
+  assert.match(good.verdict, /^Eulerpool/)
+  assert.deepEqual(calls.splice(0), ['eulerReport', 'report'])
+  reply = () => Response.json({ ...euler, exchange: undefined })
+  const partial = await auditInstrument(item, signal)
+  assert.equal(partial.conflict, false)
+  assert.match(partial.verdict, /^EODHD/)
+  reply = () => Response.json({ ...euler, yearly: [{ ...euler.yearly[0], income: 8 }, euler.yearly[1]] })
+  assert.match((await auditInstrument(item, signal)).verdict, /Divergenza/)
+  reply = () => Response.json({}, { status: 404 })
+  assert.match((await auditInstrument(item, signal)).verdict, /^EODHD/)
+  calls.length = 0
+  reply = () => Response.json({ ...euler, isin: 'US0378331005' })
+  assert.equal((await auditInstrument(item, signal)).conflict, true)
+  assert.deepEqual(calls.splice(0), ['eulerReport'])
+  reply = () => Response.json({}, { status: 403 })
+  assert.equal((await auditInstrument(item, signal)).stop, true)
+  assert.deepEqual(calls.splice(0), ['eulerReport'])
+  await assert.rejects(auditInstrument({ ...item, currency: 'USD' }, signal))
+  await assert.rejects(auditInstrument(item, AbortSignal.abort()))
+  assert.equal(calls.length, 0)
+})
 
 test('errori temporanei: una sola alternativa; dinieghi e limiti non si aggirano', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse(day))
