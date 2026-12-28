@@ -29,6 +29,31 @@ export function chartSymbol(s: Stock, code = listing(s)) {
 export const validSymbol = (symbol: string) =>
   /^(XETR|FWB|MIL|EURONEXT|BME|NASDAQ|NYSE):[A-Z0-9][A-Z0-9.-]{0,15}$/.test(symbol)
 
+// The analyst may highlight measured levels, never provide drawing coordinates.
+export const studyLevels = {
+  high20: 'Massimo 20',
+  low20: 'Minimo 20',
+  sma20: 'MM20',
+  sma50: 'MM50',
+  close: 'Chiusura',
+} as const
+export type StudyLevel = keyof typeof studyLevels
+export function readStudyAnswer(raw: string) {
+  try {
+    const { analysis, levels } = JSON.parse(raw)
+    if (
+      typeof analysis === 'string' &&
+      analysis.trim() &&
+      Array.isArray(levels) &&
+      levels.every((k) => typeof k === 'string' && Object.hasOwn(studyLevels, k))
+    )
+      return { analysis, levels: [...new Set<StudyLevel>(levels)].slice(0, 3) }
+  } catch {
+    // A failed structured response must not produce a chart annotation.
+  }
+  throw Error('Analisi non leggibile. Gli indicatori locali restano disponibili.')
+}
+
 // Use the hosted iframe, not a third-party script running in Meridian's origin.
 export function widgetUrl(symbol: string, interval: string) {
   if (!validSymbol(symbol) || !['15', '60', 'D', 'W'].includes(interval)) return ''

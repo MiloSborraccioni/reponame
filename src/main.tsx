@@ -307,6 +307,7 @@ function App({ first }: { first: Book }) {
   const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(true)
+  const [chartId, selectChart] = useState<string>()
   const [compact, setCompact] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
   const [marketVisit, setMarketVisit] = useState(0)
@@ -379,7 +380,7 @@ function App({ first }: { first: Book }) {
   const partial = feed.requested && feed.freshCount < stats.rows.length
   const session = useSession(book, stats, feed, access.market && !accessIssue)
   function chart(id: string) {
-    setSymbol(id)
+    selectChart(id || undefined)
     go(12)
   }
   function visit(dest: Destination, row?: Position) {
@@ -1106,10 +1107,13 @@ function App({ first }: { first: Book }) {
         )}
         {page === 12 && (
           <ChartDesk
-            key={chosen?.id}
+            key={chartId}
             rows={stats.rows}
-            mapping={feed.mapping}
-            initial={chosen?.id}
+            mapping={Object.fromEntries(
+              Object.entries(feed.mapping).map(([id, code]) => [id, feed.blocked.includes(code) ? '' : code]),
+            )}
+            id={chartId ?? stats.rows[0]?.id ?? ''}
+            select={selectChart}
             market={!book.demo && access.market && !accessIssue}
             ai={access.ai && !accessIssue}
           />

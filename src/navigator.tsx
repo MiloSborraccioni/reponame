@@ -50,7 +50,7 @@ export function Navigator({
     setBusy(true)
     report('')
     try {
-      const result = await askOnline(question, 'navigation', controller.signal, true)
+      const result = await askOnline(question, 'navigation', controller.signal, 'route')
       if (!controller.signal.aborted) navigate(parseDestination(result))
     } catch (e) {
       if (!controller.signal.aborted) report((e as Error).message)

@@ -2,19 +2,36 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChartCandlestick, Maximize2, Minimize2, Sparkles } from 'lucide-react'
 import { dateLabel, fmt, type Position } from './book'
 import { validCode, type QuoteMap } from './market'
-import { chartSymbol, study, validSymbol, widgetUrl } from './chartStudy'
+import {
+  chartSymbol,
+  study,
+  validSymbol,
+  widgetUrl,
+  readStudyAnswer,
+  studyLevels,
+  type StudyLevel,
+} from './chartStudy'
 import { marketData } from './marketData'
 import type { Bar } from './priceHistory'
 import { askOnline } from './askOnline'
 import { analystModel } from './analystModel'
 
-type Props = { rows: Position[]; mapping: QuoteMap; initial?: string; market: boolean; ai: boolean }
+type Props = {
+  rows: Position[]
+  mapping: QuoteMap
+  id: string
+  select: (id: string) => void
+  market: boolean
+  ai: boolean
+}
 type Study = NonNullable<ReturnType<typeof study>>
 const format = (v: number | null) => (v === null ? 'n.d.' : fmt(v, 2))
 
-function StudyGraph({ data }: { data: Study }) {
+function StudyGraph({ data, levels }: { data: Study; levels: StudyLevel[] }) {
   const [range, setRange] = useState(60)
   const [cursor, seek] = useState<number>()
+  const [selected, highlight] = useState<StudyLevel>()
+  const focus = levels.find((k) => k === selected) ?? levels[0]
   const { metrics: m } = data
   const points = data.series.slice(-range)
   const index = Math.min(cursor ?? points.length - 1, points.length - 1)
@@ -40,6 +57,17 @@ function StudyGraph({ data }: { data: Study }) {
           </button>
         ))}
       </div>
+      {focus && (
+        <div className="study-tabs" role="group" aria-label="Livelli segnalati dall’AI">
+          {levels.map((key) => (
+            <button key={key} aria-pressed={focus === key} onClick={() => highlight(key)}>
+              {studyLevels[key]}
+              <br />
+              {format(m[key])}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="study-legend">
         {dateLabel(point.date)} · {format(point.price)} <span>MM20 {format(point.fast)}</span>
         <span>MM50 {format(point.slow)}</span>
@@ -71,6 +99,17 @@ function StudyGraph({ data }: { data: Study }) {
         ))}
         <path d={`M${x(index)} 0v220`} stroke="white" opacity=".6" />
         <circle cx={x(index)} cy={y(point.price)} r={5} fill="white" />
+        {focus && (
+          <g>
+            <path
+              d={`M0 ${y(m[focus])}H600`}
+              stroke="#ffd193"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle cx="588" cy={y(m[focus])} r="8" fill="#ffd193" />
+          </g>
+        )}
       </svg>
       <input
         aria-label="Esplora le chiusure"
@@ -93,6 +132,8 @@ function StudyPanel({ data, code, ai }: { data: Study; code: string; ai: boolean
     'Analizza trend, livelli, forza relativa RSI e volumi. Quali segnali contraddicono la lettura?',
   )
   const [answer, setAnswer] = useState('')
+  const [levels, setLevels] = useState<StudyLevel[]>([])
+  const graph = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const current = useRef<AbortController | null>(null)
   useEffect(() => () => current.current?.abort(), [])
@@ -103,14 +144,14 @@ function StudyPanel({ data, code, ai }: { data: Study; code: string; ai: boolean
     current.current = controller
     setBusy(true)
     setAnswer('')
+    setLevels([])
     try {
-      const result = await askOnline(
-        'Analisi tecnica storica. Non vedi TradingView, candele intraday o disegni. Cita i livelli forniti, non inventarne altri. ' +
-          question,
-        context,
-        controller.signal,
-      )
-      if (!controller.signal.aborted) setAnswer(result)
+      const result = await askOnline(question, context, controller.signal, 'technical')
+      if (!controller.signal.aborted) {
+        const parsed = readStudyAnswer(result)
+        setAnswer(parsed.analysis)
+        setLevels(parsed.levels)
+      }
     } catch (e) {
       setAnswer(controller.signal.aborted ? 'Invio interrotto.' : (e as Error).message)
     } finally {
@@ -120,7 +161,10 @@ function StudyPanel({ data, code, ai }: { data: Study; code: string; ai: boolean
   }
   return (
     <>
-      <StudyGraph data={data} />
+      <div ref={graph}>
+        {levels.length > 0 && <p>Livelli segnalati dall’AI · tocca per evidenziare</p>}
+        <StudyGraph data={data} levels={levels} />
+      </div>
       <b>
         {dateLabel(m.date)} ·{' '}
         {m.close > m.high20
@@ -162,6 +206,7 @@ function StudyPanel({ data, code, ai }: { data: Study; code: string; ai: boolean
           onChange={(e) => {
             ask(e.target.value)
             setAnswer('')
+            setLevels([])
           }}
         />
         <details>
@@ -186,6 +231,11 @@ function StudyPanel({ data, code, ai }: { data: Study; code: string; ai: boolean
           <small>Verifica accesso a Meridian e configurazione OpenAI.</small>
         )}
       </details>
+      {levels.length > 0 && (
+        <button className="secondary" onClick={() => graph.current?.scrollIntoView({ block: 'center' })}>
+          Mostra i livelli AI sul grafico
+        </button>
+      )}
       {answer && <article aria-live="polite">{answer}</article>}
     </>
   )
@@ -242,11 +292,10 @@ function Technical({ code, market, ai }: { code: string; market: boolean; ai: bo
   )
 }
 
-export function ChartDesk({ rows, mapping, initial, market, ai }: Props) {
-  const [id, select] = useState(initial ?? rows[0]?.id ?? '')
+export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
   const [custom, setCustom] = useState('')
   const [interval, period] = useState('D')
-  const [connected, connect] = useState(false)
+  const [connected, connect] = useState('')
   const [wide, expand] = useState(false)
   const row = rows.find((r) => r.id === id)
   const code = row ? mapping[row.id] : ''
@@ -271,7 +320,7 @@ export function ChartDesk({ rows, mapping, initial, market, ai }: Props) {
             value={id}
             onChange={(e) => {
               select(e.target.value)
-              connect(false)
+              connect('')
               setCustom('')
             }}
           >
@@ -297,7 +346,7 @@ export function ChartDesk({ rows, mapping, initial, market, ai }: Props) {
             placeholder="Es. XETR:SAP"
             onChange={(e) => {
               setCustom(e.target.value.toUpperCase().trim())
-              connect(false)
+              connect('')
             }}
             maxLength={25}
           />
@@ -311,7 +360,7 @@ export function ChartDesk({ rows, mapping, initial, market, ai }: Props) {
         </div>
         {usable ? (
           <>
-            {connected ? (
+            {connected === symbol ? (
               <iframe
                 key={url}
                 src={url}
@@ -327,7 +376,7 @@ export function ChartDesk({ rows, mapping, initial, market, ai }: Props) {
                   TradingView riceve il simbolo e l’IP. Controlla la piazza prima di aprire il grafico. Dati
                   del widget anche ritardati o limitati.
                 </p>
-                <button className="primary" onClick={() => connect(true)}>
+                <button className="primary" onClick={() => connect(symbol)}>
                   Apri grafico interattivo
                 </button>
               </div>
