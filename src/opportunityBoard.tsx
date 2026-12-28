@@ -6,6 +6,8 @@ import { MarketError } from './marketData'
 import { Intraday } from './intraday'
 import { incompleteScreen, researchReport } from './sourcePriority'
 import { statementNote } from './statementNote'
+import { validIsin } from './isin'
+import { strategies } from './opportunityStrategies'
 import {
   missingMetrics,
   missingSector,
@@ -14,13 +16,16 @@ import {
   rules,
   shortlist,
   type Idea,
+  type Strategy,
 } from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
-import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
+import { modelLimit, reviewOpportunity, sameListing, sectorEvidence, type Review } from './opportunityReview'
 import { conflict, type Pair } from './reconciliation'
 import './opportunities.css'
 
 type Props = {
+  strategy?: Strategy
+  chooseStrategy?: (strategy: Strategy) => void
   rows?: Candidate[]
   euler?: boolean
   retryEuler?: (code: string) => void
@@ -41,7 +46,6 @@ type Props = {
 }
 
 const issues = {
-  unsupported: 'Modello non applicabile',
   error: 'Errore di caricamento',
   excluded: 'Criteri non superati',
 }
@@ -91,7 +95,7 @@ function Card({
         <span>{String(rank).padStart(2, '0')}</span>
         <div>
           <h3>{name}</h3>
-          <small>{[code, sector, source].filter(Boolean).join(' · ')}</small>
+          <small>{[code, sector, source && idea.isin, source].filter(Boolean).join(' · ')}</small>
         </div>
         <button aria-label={`Segui ${code}`} aria-pressed={following} onClick={() => toggle(code)}>
           <Bookmark size={18} fill={following ? 'currentColor' : 'none'} aria-hidden />
@@ -123,6 +127,10 @@ function Card({
         <p>{review.operations}</p>
         <p>{review.cash}</p>
         <p>
+          <b className="green">Catalizzatore da verificare · </b>
+          {review.catalyst}
+        </p>
+        <p>
           <b className="amber">Rischio · </b>
           {review.risk}
         </p>
@@ -130,11 +138,8 @@ function Card({
           <summary>Ultimi risultati e prova di tenuta</summary>
           <p>{review.interim}</p>
           <p>{review.stress}</p>
-          <p>
-            <b>Quando rivedere la tesi · </b>
-            {review.watch}
-          </p>
         </details>
+        <p>{review.watch}</p>
       </div>
       <div className="idea-links">
         <button className="secondary" disabled={busy} onClick={() => report(code)}>
@@ -151,6 +156,8 @@ function Card({
 }
 
 export function Opportunities({
+  strategy: controlledStrategy,
+  chooseStrategy,
   rows,
   venue,
   demo,
@@ -165,6 +172,8 @@ export function Opportunities({
   savePair,
   ...actions
 }: Props) {
+  const [localStrategy, chooseLocal] = useState<Strategy>('core')
+  const strategy = controlledStrategy ?? localStrategy
   const [filters, setFilters] = useState(noFilters)
   const [now, setNow] = useState(Date.now)
   const [progress, setProgress] = useState('')
@@ -182,16 +191,15 @@ export function Opportunities({
         if (queue.signal.aborted) break
         setProgress(`${code} · ${i + 1} di ${batch.length}`)
         try {
-          const result = await researchReport(
-            code,
-            ideas.find((i) => i.code === code),
-            !!euler,
-            !!savePair,
-            asOf,
-            queue.signal,
-          )
+          const idea = ideas.find((i) => i.code === code)
+          const uncertain = !idea || !idea.isin || !validIsin(idea.isin) || !!checks[code]
+          const preferEuler = !!euler || (venue !== 'US' && !!savePair && uncertain)
+          const result = await researchReport(code, idea, preferEuler, !!savePair, asOf, queue.signal)
           if (queue.signal.aborted) break
+          const previous = checks[code]
           if (result.pair) savePair?.(result.pair)
+          else if (typeof previous === 'object' && previous.source !== result.report.source)
+            savePair?.({ base: previous, other: result.report })
           record(code, result.report)
           if (result.note) {
             setFailure(`${code} · ${result.note}`)
@@ -228,7 +236,8 @@ export function Opportunities({
   }, [rows, demo])
 
   const asOf = demo ? (rows?.[0]?.date ?? '') : marketDate(`.${venue}`, now)
-  const { ideas, excluded, rejected: screenFailures } = opportunities(rows ?? [], venue, asOf)
+  const lens = strategies[strategy]
+  const { ideas, excluded, rejected: screenFailures } = opportunities(rows ?? [], venue, asOf, strategy)
   const { picks, matched, invalid } = shortlist(ideas, filters)
   const selected: {
     idea: Idea
@@ -261,13 +270,13 @@ export function Opportunities({
   for (const idea of picks) {
     const result = checks[idea.code]
     const unsupported = modelLimit(idea)
-    if (unsupported && missingSector(idea.sector)) {
+    if (unsupported) {
       partial.push({ code: idea.code, idea, reason: unsupported })
-    } else if (unsupported) {
-      rejected.push({
+    } else if (!idea.isin || !validIsin(idea.isin)) {
+      partial.push({
+        code: idea.code,
         idea,
-        reason: unsupported,
-        issue: 'unsupported',
+        reason: 'ISIN del titolo non verificabile. Riesamina la quotazione prima di confermare il bilancio.',
       })
     } else if (typeof result === 'string') partial.push({ code: idea.code, idea, reason: issues.error })
     else if (!result) pending.push(idea)
@@ -319,6 +328,28 @@ export function Opportunities({
         margini, cassa, debito e tenuta della valutazione.
       </p>
       {children}
+      <section className="strategy-deck" aria-label="Strategie di ricerca">
+        <div className="strategy-choice">
+          {(Object.keys(strategies) as Strategy[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={key === strategy}
+              disabled={actions.busy}
+              onClick={() => (chooseStrategy ?? chooseLocal)(key)}
+            >
+              <strong>{strategies[key].name}</strong>
+              <small>{strategies[key].focus}</small>
+            </button>
+          ))}
+        </div>
+        <div aria-live="polite">
+          <b>{lens.name} · </b>
+          {lens.criteria}
+          <small>Ipotesi da verificare · {lens.catalyst}</small>
+          <small>Invalidazione · {lens.invalid}</small>
+        </div>
+      </section>
       {!demo && !euler && (
         <small>
           EODHD · fino ai 100 titoli a maggiore capitalizzazione del listino. Lo screener e i bilanci
@@ -337,18 +368,18 @@ export function Opportunities({
           </p>
         )}
         <p>
-          <b>Multiplo contenuto.</b> P/E da {rules.minPE} a {rules.valuePE}× con rialzo di almeno +
-          {rules.momentum}% in 5 sedute o rendimento da dividendo da {rules.income}%.
+          <b>Multiplo contenuto.</b> P/E da {rules.minPE} a {rules.valuePE}×. Solo la Selezione richiede
+          rialzo o dividendo; la Tattica richiede forza del prezzo. Le altre strategie non richiedono slancio.
         </p>
         <p>
           <b>Confronto settoriale.</b> P/E oltre {rules.valuePE} e fino a {rules.maxPE}×, non superiore alla
           mediana di almeno {rules.minPeers} altri titoli con utili positivi dello stesso settore, listino e
-          data nel campione. Serve il rialzo di almeno +{rules.momentum}% in 5 sedute.
+          data nel campione. Nella Selezione serve un rialzo di almeno +{rules.momentum}% in 5 sedute.
         </p>
         <p>
           P/E = chiusura rettificata di non oltre {rules.days} giorni di calendario / utile per azione
           positivo. Variazione a 5 sedute obbligatoria tra {rules.minWeek}% e +{rules.maxWeek}%. Esclusi i
-          rendimenti da dividendo oltre l’{rules.maxYield}%. Se il dato manca, serve il rialzo.
+          rendimenti da dividendo oltre l’{rules.maxYield}%.
         </p>
         <p>
           <b>Risultati.</b> Due esercizi confrontabili in valuta di quotazione, ultimo entro 550 giorni.
@@ -359,7 +390,8 @@ export function Opportunities({
         <p>
           <b>Cassa e debito.</b> Cassa libera positiva in entrambi gli esercizi. Nell’ultimo, cassa operativa
           positiva, cassa libera almeno al 60% dell’utile e debito netto non superiore al patrimonio positivo.
-          Modello non applicato a finanziari, immobiliari o settori ignoti.
+          Finanziari e immobiliari restano in ricerca: le soglie settoriali sono ipotesi di lavoro, non minimi
+          normativi. Una conferma richiede ISIN valido e coincidente e stesso listino.
         </p>
         <p>
           <b>Tenuta del prezzo.</b> Il P/E dei fondamentali deve differire al massimo del 15% da quello dello
@@ -470,6 +502,7 @@ export function Opportunities({
       )}
       {total > 0 && (
         <OpportunityOutcomes
+          key={strategy}
           total={total}
           invalid={invalid}
           counts={{
@@ -503,7 +536,12 @@ export function Opportunities({
                                 P/E {fmt(idea.pe)}× · 5 sedute {pct(idea.week)} · {dateLabel(idea.date)}
                               </small>
                             )}
-                            {ready && <PartialAnalysis report={report} />}
+                            {ready && idea && modelLimit(idea) && !missingSector(idea.sector) ? (
+                              <small className="quality-note">{sectorEvidence(idea, report, asOf)}</small>
+                            ) : (
+                              ready &&
+                              (!idea || sameListing(idea, report)) && <PartialAnalysis report={report} />
+                            )}
                             {typeof report === 'string' && <small className="amber">{report}</small>}
                           </span>
                           {!demo && canLoad(code) && (

@@ -35,6 +35,7 @@ const base: Report = {
 const euler: Report = { ...base, source: 'Eulerpool' }
 const row = {
   code: base.code,
+  isin: base.isin,
   name: base.name,
   sector: 'Produzione',
   eps: 1,
@@ -45,6 +46,57 @@ const row = {
   yieldPct: null,
 }
 const both = { market: true, eulerpool: true }
+
+test('errori temporanei: una sola alternativa; dinieghi e limiti non si aggirano', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(day))
+  const idea = opportunities([row], 'PA', day).ideas[0]
+  const signal = new AbortController().signal
+  let status = 0
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    calls.push(action)
+    if (action === 'eulerReport') return Response.json(euler)
+    if (!status) throw new TypeError('Failed to fetch')
+    return Response.json({ error: 'Errore' }, { status })
+  })
+  for (const run of [
+    () => researchReport(row.code, idea, false, true, day, signal),
+    () => prioritizedReport(row.code, both, signal),
+  ]) {
+    for (status of [0, 503, 504]) {
+      assert.deepEqual((await run()).report, euler)
+      assert.deepEqual(calls.splice(0), ['report', 'eulerReport'])
+    }
+    for (status of [401, 402, 403, 429]) {
+      await assert.rejects(run())
+      assert.deepEqual(calls.splice(0), ['report'])
+    }
+  }
+})
+
+test('un’identità non verificabile sospende la selezione e attiva la seconda fonte', async (t) => {
+  const idea = opportunities([row], 'PA', day).ideas[0]
+  let first = base
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) =>
+    Response.json(JSON.parse(String(init.body)).action === 'report' ? first : euler),
+  )
+  for (const patch of [
+    { isin: undefined },
+    { isin: 'FR0000121015' },
+    { exchange: undefined },
+    { exchange: 'MI' },
+  ]) {
+    first = { ...base, ...patch }
+    assert.ok(reportGap(first, day))
+    assert.equal(reviewOpportunity(idea, first, day).status, 'incomplete')
+    const result = await researchReport(row.code, idea, false, true, day, new AbortController().signal)
+    assert.deepEqual(result.report, euler)
+    assert.ok(conflict(result.report, result.pair, day))
+  }
+  assert.equal(reviewOpportunity({ ...idea, isin: undefined }, base, day).status, 'incomplete')
+  assert.deepEqual(screenPriority([{ ...row, isin: undefined }], 'PA', day, {}).codes, [row.code])
+})
 
 test('recupero bidirezionale in Opportunità: ripete il controllo intero senza aggirare risultati negativi o divergenze', async (t) => {
   const idea = opportunities([{ ...row, isin: base.isin }], 'PA', day).ideas[0]

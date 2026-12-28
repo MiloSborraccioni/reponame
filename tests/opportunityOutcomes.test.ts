@@ -20,6 +20,7 @@ const unexpected = () => assert.fail('Chiamata inattesa')
 const date = '2026-05-18'
 const stock: Candidate = {
   code: 'A.MI',
+  isin: 'ZZ0000000008',
   name: 'Alfa',
   date,
   sector: 'Software',
@@ -79,11 +80,12 @@ test('Eulerpool: candidati in attesa, errore riprovabile e modello non applicabi
   assert.match(html, /Chiusure giornaliere storiche, non quotazioni intraday/)
   assert.match(html, /Chiusura del 18 mag 2026 · 12,00 € · P\/E/)
   assert.match(html, /<b>1<\/b>Da verificare/)
-  assert.match(html, /<b>1<\/b>Non confermate/)
-  assert.match(html, /<b>1<\/b>Analisi da completare/)
+  assert.match(html, /<b>0<\/b>Non confermate/)
+  assert.match(html, /<b>2<\/b>Analisi da completare/)
   assert.match(html, /<b>0<\/b>Confermate/)
   assert.match(html, /Errore di caricamento.*Dati non disponibili.*Riprova/)
-  assert.match(render([{ ...stock, sector: 'Banche' }]), /Modello non applicabile.*Settore finanziario/)
+  assert.match(render([{ ...stock, sector: 'Banche' }]), /Banche · Verifica CET1.*crediti deteriorati/)
+  assert.match(html, /Quality Growth.*GARP.*Compounder.*Special Situations.*Tattica/)
   assert.match(
     render([{ ...stock, sector: 'n.d.' }]),
     /<b>1<\/b>Analisi da completare.*Settore non identificato/,

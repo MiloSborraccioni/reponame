@@ -1,7 +1,9 @@
 import { calendarDate, dateLabel, fmt, pct } from './book.ts'
-import { financialSeries } from './financialMetrics.ts'
-import type { Period, Report } from './market.ts'
+import { financialSeries, priorYear } from './financialMetrics.ts'
+import { validIsin } from './isin.ts'
+import { validCode, type Period, type Report } from './market.ts'
 import { missingSector, rules, type Idea } from './opportunities.ts'
+import { strategies, strategyTest } from './opportunityStrategies.ts'
 
 export type Review =
   | { status: 'excluded' | 'incomplete'; reason: string }
@@ -13,6 +15,7 @@ export type Review =
       interim: string
       risk: string
       watch: string
+      catalyst: string
       stress: string
     }
 
@@ -26,8 +29,14 @@ const age = (day: string, period: Period) => (Date.parse(day) - Date.parse(perio
 // A bank's deposits and an industrial company's debt cannot be tested on the same basis.
 export function modelLimit({ sector }: Idea) {
   if (missingSector(sector)) return 'Settore non identificato: non è possibile scegliere il modello.'
-  if (/financ|finanz|bank|banc|insuran|assicur|real estate|immobiliar|\breit/i.test(sector))
-    return 'Settore finanziario o immobiliare: servono misure specifiche di capitale e flussi.'
+  if (/real estate|immobiliar|\breit/i.test(sector))
+    return 'Immobiliare · Verifica LTV ≤ 45%, occupazione ≥ 90% e FFO per azione stabile o in crescita. Il debito su attivo non è un LTV.'
+  if (/insuran|assicur/i.test(sector))
+    return 'Assicurazioni · Verifica Solvency II ≥ 150% e, per il ramo danni, combined ratio sotto il 100%.'
+  if (/bank|banc/i.test(sector))
+    return 'Banche · Verifica CET1 almeno 2 punti sopra il requisito specifico e crediti deteriorati lordi ≤ 5% degli impieghi.'
+  if (/financ|finanz/i.test(sector))
+    return 'Finanziari · Distingui banca, assicurazione e gestore. Verifica ROE su patrimonio medio ≥ 10% e requisiti di capitale del comparto.'
 }
 
 export function validPeriodDates(p: Period, asOf: string) {
@@ -36,6 +45,55 @@ export function validPeriodDates(p: Period, asOf: string) {
     p.date <= asOf &&
     (p.filed === null || (calendarDate(p.filed) && p.filed >= p.date && p.filed <= asOf))
   )
+}
+
+export function reportIdentity(report: Report) {
+  return (
+    validCode(report.code) &&
+    !!report.isin &&
+    validIsin(report.isin) &&
+    report.exchange === report.code.split('.')[1]
+  )
+}
+
+export function sameListing(idea: Idea, report: Report) {
+  return reportIdentity(report) && idea.code === report.code && idea.isin === report.isin
+}
+
+export function sectorEvidence(idea: Idea, report: Report, day: string) {
+  const [current] = report.yearly
+  if (
+    !sameListing(idea, report) ||
+    !calendarDate(report.asOf) ||
+    report.asOf > day ||
+    !validLatest(report.yearly, report.asOf, idea.code.endsWith('.US') ? 'USD' : 'EUR') ||
+    age(day, current) > 550
+  )
+    return 'Identità, valuta o data da verificare prima di utilizzare i rapporti.'
+  const property = /real estate|immobiliar|\breit/i.test(idea.sector)
+  const ratios: string[] = []
+  const ratio = (label: string, n: number | null, d: number | null) => {
+    if (n !== null && d !== null && d > 0 && Number.isFinite(d) && Number.isFinite((n / d) * 100))
+      ratios.push(`${label} ${fmt((n / d) * 100)}%`)
+  }
+  ratio(
+    property ? 'debito netto/attivo' : 'patrimonio/attivo',
+    property ? current.netDebt : current.equity,
+    current.assets,
+  )
+  const matches = priorYear(current.date, report.yearly)
+  const prior = matches[0]
+  if (
+    matches.length === 1 &&
+    validPeriodDates(prior, report.asOf) &&
+    prior.currency === current.currency &&
+    prior.equity &&
+    prior.equity > 0 &&
+    current.equity &&
+    current.equity > 0
+  )
+    ratio('ROE su patrimonio medio', current.income, current.equity / 2 + prior.equity / 2)
+  return `${report.source ?? 'EODHD'} · ${dateLabel(current.date)} · ${ratios.join(' · ') || 'Rapporti patrimoniali non calcolabili'}. Mancano gli indicatori specifici di settore.`
 }
 
 // An ambiguous or not-yet-filed loss is a coverage gap, not an economic verdict.
@@ -74,11 +132,8 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   if (limit) return incomplete(limit)
   if (!calendarDate(asOf) || report.code !== idea.code || !calendarDate(report.asOf) || report.asOf > asOf)
     return incomplete('Data o codice dei fondamentali non verificabile.')
-  if (
-    (idea.isin && idea.isin !== report.isin) ||
-    (report.exchange && report.exchange !== idea.code.split('.')[1])
-  )
-    return incomplete('ISIN o sede del bilancio non corrispondono al titolo analizzato.')
+  if (!sameListing(idea, report))
+    return incomplete('ISIN o sede mancanti, non validi o discordanti tra titolo e bilancio.')
   const currency = idea.code.endsWith('.US') ? 'USD' : 'EUR'
   if (!validLatest(report.yearly, report.asOf, currency) || age(asOf, report.yearly[0]) > 550)
     return incomplete(`Ultimo esercizio in ${currency} assente, ambiguo o datato.`)
@@ -121,6 +176,7 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
     return excluded(`Solo il ${fmt(conversion)}% dell’utile si traduce in cassa libera, sotto il 60%.`)
 
   let interim = 'L’esercizio è il periodo più recente disponibile.'
+  let quarter
   const latest = report.quarterly[0]
   if (latest && !calendarDate(latest.date)) return incomplete('Data del trimestre non valida.')
   if (latest && latest.date > current.date) {
@@ -132,6 +188,7 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
       )
     const q = comparison(report.quarterly, report.asOf)
     if (!q) return incomplete('Ultimo trimestre datato o non confrontabile con quello di un anno prima.')
+    quarter = q
     interim = `Trimestre al ${dateLabel(latest.date)}: ricavi ${pct(q.sales)}, utile ${pct(q.profit)} e margine operativo ${fmt(q.margin)}% (${fmt(q.delta)} pp a/a).`
     if (q.sales < 0 || q.profit < 0 || q.margin <= 0 || q.delta < -1)
       return excluded(`${interim} Il trimestre non conferma la tenuta dei risultati.`)
@@ -158,13 +215,17 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
     return excluded(
       `Con utile per azione −10% a prezzo invariato, il P/E sale a ${fmt(stressed)}×, oltre la soglia di ${fmt(ceiling)}×.`,
     )
+  const strategy = strategies[idea.strategy ?? 'core']
+  const test = strategyTest(idea, { ...annual, report, conversion, leverage, stressed, quarter })
+  if (test.status !== 'pass') return test
   const reference = benchmark
     ? `Il P/E è inferiore del ${fmt((1 - pe / benchmark.median) * 100)}% alla mediana di ${benchmark.peers} altri titoli del settore (${fmt(benchmark.median)}×).`
     : 'Il multiplo ha margine rispetto alla soglia di 16×. Mancano confronti sufficienti per parlare di sconto sul settore.'
   const cushion = (1 - conservativePE / ceiling) * 100
   return {
     status: 'qualified',
-    thesis: `${growth ? 'Crescita a doppia cifra con sconto settoriale.' : 'Utile sostenuto dalla cassa a un multiplo contenuto.'} ${reference}`,
+    thesis: `${test.text} ${reference}`,
+    catalyst: strategy.catalyst,
     operations: `Esercizio al ${dateLabel(current.date)} contro ${dateLabel(prior.date)}: ricavi ${pct(sales)}, utile ${pct(profit)}. Margine operativo ${fmt(margin)}% (${fmt(delta)} pp): ${delta < 0 ? 'la redditività delle vendite si è ridotta.' : 'la redditività delle vendite tiene.'}`,
     cash: `Cassa libera positiva in entrambi gli esercizi: nell’ultimo copre il ${fmt(conversion)}% dell’utile. ${netDebt < 0 ? 'Cassa netta' : 'Debito netto'} pari al ${fmt(Math.abs(leverage) * 100)}% del patrimonio.`,
     interim,
@@ -180,7 +241,7 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
               ? `La cassa libera è scesa del ${fmt((1 - fcf / prior.fcf) * 100)}% nonostante la tenuta dell’utile.`
               : idea.income
                 ? 'Il rendimento dipende dalla distribuzione futura. La cassa positiva da sola non garantisce il dividendo.'
-                : `Il rialzo di ${pct(idea.week)} in cinque sedute può invertirsi: non dimostra che la crescita continuerà.`,
-    watch: `Rivedi la tesi se ${growth ? 'la crescita annua di ricavi o utile scende sotto il 10%' : 'ricavi o utile calano su base annua'}, il margine perde oltre 1 punto o la conversione in cassa scende sotto il 60%.`,
+                : `La variazione di ${pct(idea.week)} in cinque sedute non dimostra che la crescita continuerà.`,
+    watch: `Segnali di invalidazione: ${strategy.invalid}${growth ? ' Sopra 16×, anche ricavi o utile sotto +10% annuo.' : ''}`,
   }
 }

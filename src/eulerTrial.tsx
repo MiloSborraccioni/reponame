@@ -84,11 +84,16 @@ export function EulerTrial({
         try {
           const candidate = await marketData<Candidate>({ action: 'eulerScreen', code }, queue.signal)
           if (queue.signal.aborted) break
-          if (candidate?.code !== code) throw Error('Risposta non riconducibile al titolo.')
+          if (candidate?.code !== code || !item.isin || candidate.isin !== item.isin)
+            throw new MarketError('Codice o ISIN non riconducibile al titolo del catalogo.', 422)
           update((old) => {
             const errors = { ...old.errors }
             delete errors[code]
-            return { ...old, errors, rows: [...old.rows, candidate] }
+            return {
+              ...old,
+              errors,
+              rows: [...old.rows.filter((r) => r.code !== code), candidate],
+            }
           })
         } catch (e) {
           if (queue.signal.aborted) break

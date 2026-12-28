@@ -9,6 +9,78 @@
 .opportunities small {
   line-height: 1.55;
 }
+.strategy-deck {
+  display: grid;
+  min-width: 0;
+  gap: 15px;
+  padding: clamp(12px, 2vw, 18px);
+  background: radial-gradient(ellipse at 14% 0, #183e4166, transparent 65%), #0c141e;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px #ffffff0d,
+    0 10px 28px #0002;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.strategy-choice {
+  display: grid;
+  gap: 10px 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  perspective: 850px;
+}
+.strategy-choice button {
+  display: grid;
+  align-content: center;
+  justify-content: start;
+  text-align: left;
+  min-height: 66px;
+  padding: 10px;
+  font-size: 13px;
+  background: linear-gradient(155deg, #1d3040, #121f2b);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px #ffffff12,
+    0 3px 0 #050b12,
+    0 6px 12px #0004;
+  white-space: normal;
+}
+.strategy-choice button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: linear-gradient(160deg, #184b45, #102628);
+  box-shadow:
+    inset 0 1px #ffffff1f,
+    0 2px 0 #287569,
+    0 8px 18px #38f6be0e;
+}
+.strategy-deck small {
+  display: block;
+  margin-top: 3px;
+}
+.strategy-deck b {
+  color: var(--mint);
+}
+@media (max-width: 560px) {
+  .strategy-choice {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .strategy-choice button {
+    transition:
+      transform 160ms ease,
+      border-color 160ms ease;
+  }
+  .strategy-choice button:enabled:hover {
+    transform: translateY(-3px) rotateX(4deg);
+    border-color: var(--cyan);
+  }
+  .strategy-choice button:active {
+    transform: translateY(2px);
+  }
+}
 .opportunities button,
 .opportunities input,
 .opportunities select {
