@@ -90,6 +90,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
     process.env = original
   })
   delete process.env.EODHD_API_TOKEN
+  delete process.env.EULERPOOL_API_TOKEN
   delete process.env.EULERPOOL_API_KEY
   delete process.env.OPENAI_API_KEY
   delete process.env.OPENAI_KEY

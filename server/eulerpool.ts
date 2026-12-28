@@ -9,7 +9,8 @@ const row = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
 const million = (v: unknown) => (number(v) === null ? null : number(Number(v) * 1e6))
-export const eulerConfigured = () => !!process.env.EULERPOOL_API_KEY?.trim()
+const eulerToken = () => process.env.EULERPOOL_API_TOKEN?.trim() || process.env.EULERPOOL_API_KEY?.trim()
+export const eulerConfigured = () => !!eulerToken()
 
 export class EulerError extends Error {
   status: number
@@ -20,7 +21,7 @@ export class EulerError extends Error {
 }
 
 const errors: Record<number, string> = {
-  401: 'Chiave non riconosciuta. Verifica EULERPOOL_API_KEY in App Secrets.',
+  401: 'Chiave non riconosciuta. Verifica la chiave Eulerpool in App Secrets.',
   402: 'Quota o piano insufficiente.',
   403: 'Il piano non consente questa richiesta.',
   404: 'Dati non disponibili per questo titolo.',
@@ -34,7 +35,7 @@ async function load(resource: Resource, item: Equity) {
   const hit = cache.get(path)
   if (hit && hit.expires > Date.now()) return hit.data
   const data = fetch(`https://api.eulerpool.com/api/1/equity/${path}`, {
-    headers: { Authorization: `Bearer ${process.env.EULERPOOL_API_KEY!.trim()}`, Accept: 'application/json' },
+    headers: { Authorization: `Bearer ${eulerToken()}`, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
     redirect: 'error',
     cache: 'no-store',
@@ -211,7 +212,7 @@ export function eulerReport(
 }
 
 export async function eulerQuery(input: unknown) {
-  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_KEY in App Secrets.', 503)
+  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
   const body = row(input)
   const { code, action } = body
   if (

@@ -86,8 +86,8 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
       <div className="euler-trial">
         <strong>Collega Eulerpool per la prova su Milano</strong>
         <p>
-          La chiave non è configurata. Crea una chiave di prova e salvala come EULERPOOL_API_KEY. Al ritorno
-          riapri Meridian se la connessione non si aggiorna.
+          Salva la chiave di prova come EULERPOOL_API_TOKEN oppure EULERPOOL_API_KEY. Basta una sola chiave.
+          Al ritorno riapri Meridian se la connessione non si aggiorna.
         </p>
         <div className="euler-actions">
           <a href="https://eulerpool.com/developers/quickstart" target="_blank" rel="noreferrer">
