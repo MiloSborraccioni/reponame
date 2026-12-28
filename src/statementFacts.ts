@@ -1,13 +1,13 @@
 import { calendarDate } from './book.ts'
 import { financialMetrics } from './financialMetrics.ts'
 import { reportIdentity, validPeriodDates } from './opportunityReview.ts'
-import { tolerance } from './reconciliation.ts'
 import { preferEuler } from './sourcePriority.ts'
 import type { Report } from './market.ts'
 
 // Only like-for-like statement facts. No mixing EBIT with operating income,
 // reported net debt with a proxy, or numerator and denominator across vendors.
 const keys = ['revenue', 'income', 'assets', 'equity', 'operatingCash', 'fcf'] as const
+export const tolerance = 2
 type Key = (typeof keys)[number]
 type Metric = 'yearly' | 'quarterly'
 
@@ -65,16 +65,18 @@ export function statementFacts(
           ? 0
           : (Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b))) * 100
     const disagreement = gap !== null && gap > tolerance
-    const selected = disagreement ? undefined : readings.find((r) => r.value !== null)
+    const selected = disagreement || stale ? undefined : readings.find((r) => r.value !== null)
     const status = disagreement
       ? 'Discordante'
-      : !selected
-        ? 'Non disponibile'
-        : gap !== null
-          ? 'Confrontato'
-          : (selected.source === 'Eulerpool') === eu
-            ? 'Fonte singola'
-            : 'Alternativa'
+      : stale
+        ? 'Solo storico'
+        : !selected
+          ? 'Non disponibile'
+          : gap !== null
+            ? 'Confrontato'
+            : (selected.source === 'Eulerpool') === eu
+              ? 'Fonte singola'
+              : 'Alternativa'
     return { key, label: financialMetrics[key].label, readings, selected, gap, status }
   })
   return { date, currency, stale, facts } as const

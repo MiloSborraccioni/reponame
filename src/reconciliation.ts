@@ -1,6 +1,7 @@
 import { calendarDate } from './book.ts'
 import { validIsin } from './isin.ts'
 import { validCode, type Report } from './market.ts'
+import { statementFacts, tolerance } from './statementFacts.ts'
 
 // Never compare EBIT to operating income or a vendor's net debt to our proxy.
 const fields = [
@@ -10,7 +11,7 @@ const fields = [
   ['operatingCash', 'Cassa operativa'],
   ['fcf', 'Cassa libera'],
 ] as const
-export const tolerance = 2
+export { tolerance }
 export type Pair = { base: Report; other: Report }
 
 export function counterpart(report: Report, pair?: Pair) {
@@ -25,6 +26,15 @@ export function conflict(report: Report, pair: Pair | undefined, day: string) {
   if (result.reason) return result.reason
   if (result.conflicts.length)
     return `Scarto oltre il ${tolerance}% tra EODHD ed Eulerpool: ${result.conflicts.map((v) => v.label.toLowerCase()).join(', ')}. Verifica il bilancio originale.`
+  // An aligned annual report must not hide conflicting newer interim figures.
+  for (const frequency of ['yearly', 'quarterly'] as const) {
+    const date = report[frequency][0]?.date
+    if (!date || date !== other[frequency][0]?.date) continue
+    const map = statementFacts([report, other], frequency, date, day)
+    const conflicts = map.facts?.filter((f) => f.gap !== null && f.gap > tolerance)
+    if (!map.stale && conflicts?.length)
+      return `Scarto oltre il ${tolerance}% tra EODHD ed Eulerpool · ${frequency === 'quarterly' ? 'trimestre' : 'esercizio'} ${date}: ${conflicts.map((f) => f.label).join(', ')}. Verifica il bilancio originale.`
+  }
 }
 
 export function reconcile(a: Report, b: Report, day: string) {

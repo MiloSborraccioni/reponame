@@ -1,6 +1,6 @@
 import { marketDate, validCode, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
-import { reconcile } from './reconciliation.ts'
+import { conflict as discrepancy, reconcile } from './reconciliation.ts'
 import { preferEuler, reportGap } from './sourcePriority.ts'
 import { validIsin } from './isin.ts'
 
@@ -47,6 +47,7 @@ export async function auditInstrument(item: Instrument, signal: AbortSignal) {
   }
   const [a, b] = checks.map((c) => c.report)
   const comparison = a && b ? reconcile(a, b, day) : undefined
+  const divergence = a && b && !comparison?.reason ? discrepancy(a, { base: a, other: b }, day) : undefined
   const conflict = checks.some((c) => c.conflict) || !!(a?.isin && b?.isin && a.isin !== b.isin)
   const identity = !!isin && validIsin(isin) && checks.some((c) => c.report?.isin === isin)
   const latest = (c: Check) => [c.report?.yearly[0]?.date ?? '', c.report?.quarterly[0]?.date ?? ''].sort()[1]
@@ -59,8 +60,8 @@ export async function auditInstrument(item: Instrument, signal: AbortSignal) {
       ? 'Nessun bilancio'
       : !identity
         ? 'Verifica ISIN nel dossier'
-        : comparison?.conflicts?.length
-          ? 'Divergenza oltre il 2%'
+        : divergence
+          ? `Divergenza oltre il 2% · ${divergence}`
           : !preferred
             ? 'Analisi parziale'
             : `${preferred.source} · ${comparison?.latest ? 'riscontro su ' + comparison.comparable + '/5 voci' : 'senza riscontro completo'}`

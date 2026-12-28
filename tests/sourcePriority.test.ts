@@ -35,6 +35,13 @@ const base: Report = {
   growth: null,
 }
 const euler: Report = { ...base, source: 'Eulerpool' }
+test('bilanci annuali coerenti non nascondono un trimestre discordante', () => {
+  const quarter = { ...period, date: '2026-03-31' }
+  const a = { ...base, quarterly: [quarter] }
+  const b = { ...euler, quarterly: [{ ...quarter, fcf: 2 }] }
+  assert.match(conflict(a, { base: a, other: b }, day)!, /trimestre.*Free cash flow/)
+  assert.equal(statementFacts([a, b], 'quarterly', quarter.date, '2027-05-01').facts![0].selected, undefined)
+})
 test('mappa per voce: alternativa, conflitto, identità e date, senza alterare i dati', () => {
   const date = base.yearly[0].date
   const partial = { ...euler, yearly: [{ ...euler.yearly[0], income: null, assets: 100 }] }
