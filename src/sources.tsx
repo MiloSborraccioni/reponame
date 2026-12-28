@@ -43,7 +43,7 @@ const products = [
     'Analista AI',
     'Progetto API con fatturazione e accesso a GPT-6.3 Astra. Il briefing locale resta gratuito. I risultati commerciali non vengono aggiunti automaticamente al contesto.',
     'Analista',
-    'OPENAI_API_KEY',
+    'OPENAI_API_KEY oppure OPENAI_KEY (ne basta una)',
     'Fatturazione API',
   ],
   [
@@ -151,7 +151,7 @@ export function Sources({ book, services }: { book: Book; services: Services }) 
             <a href="https://cursor.com/dashboard/apps/security/secrets" target="_blank" rel="noreferrer">
               App Secrets
             </a>{' '}
-            e ripubblica Meridian privata. Non inviarle in chat. Verifica i dati con il fornitore.
+            e riapri Meridian dopo l’aggiornamento. Non inviarle in chat. Verifica i dati con il fornitore.
           </p>
           <code>{keys}</code>
         </details>
