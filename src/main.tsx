@@ -54,6 +54,7 @@ import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
+import { needsPhotoUpdate, PhotoConflict } from './photoUpdate'
 import { useQuotes } from './quotes'
 import { feedIdentity } from './market'
 import { SubscriptionMonitor } from './subscriptionMonitor'
@@ -330,22 +331,28 @@ function App({ first }: { first: Book }) {
   const [privateOpening, allowOpening] = useState(false)
   const [accessIssue, setAccessIssue] = useState(false)
   const [accessAttempt, retryAccess] = useState(0)
-  const [historyFailed, setHistoryFailed] = useState(false)
+  const [historyFailed, setHistoryFailed] = useState('')
   const [historyAttempt, retryHistory] = useState(0)
+  const pendingPhotos = book.fromPhoto && !book.demo && (!book.activity || needsPhotoUpdate(book))
   useEffect(() => {
-    if (!privateOpening || device || localSource || !book.fromPhoto || book.demo || book.activity) return
+    if (!privateOpening || device || localSource || !pendingPhotos || dialog) return
     const controller = new AbortController()
-    setHistoryFailed(false)
+    setHistoryFailed('')
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
     addPhotoHistory(book, localStorage, signal)
       .then((next) => {
         if (!controller.signal.aborted) setBook(next)
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setHistoryFailed(true)
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setHistoryFailed(
+            error instanceof PhotoConflict
+              ? error.message
+              : 'Aggiornamento delle foto non riuscito. Archivio locale invariato.',
+          )
       })
     return () => controller.abort()
-  }, [book, privateOpening, historyAttempt])
+  }, [book, privateOpening, historyAttempt, pendingPhotos, dialog])
   const feed = useQuotes(book, access.market)
   const radar = useForeground(
     privateOpening && !accessIssue && access.market && !device && !localSource && !book.demo,
@@ -834,9 +841,9 @@ function App({ first }: { first: Book }) {
             {problem}
           </p>
         )}
-        {historyFailed && book.fromPhoto && !book.activity && (
+        {historyFailed && pendingPhotos && (
           <p role="alert" className="amber">
-            Storico delle foto non caricato. L’archivio locale è invariato.{' '}
+            {historyFailed}{' '}
             <button className="text-button" onClick={() => retryHistory((n) => n + 1)}>
               Riprova
             </button>

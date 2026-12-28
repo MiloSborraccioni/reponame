@@ -40,10 +40,13 @@ const sectors: Record<string, string> = {
 
 function build() {
   const lines = gunzipSync(Buffer.from(snapshot.data, 'base64')).toString().split('\n')
-  // Milan's Global Equity Market is missing this EUR listing from the snapshot.
+  // Supplement the snapshot with EUR listings on Milan's Global Equity Market.
   // https://www.borsaitaliana.it/borsa/azioni/global-equity-market/scheda/CH0012221716-BGEM.html
   if (!lines.some((line) => line.startsWith('1ABB.MI\t')))
     lines.push('1ABB.MI\tABB Ltd\tXMIL\tEuronext GEM\tEUR\tCH0012221716\tSwitzerland\tIndustrials\t')
+  // https://www.borsaitaliana.it/borsa/azioni/global-equity-market/scheda/CH0038863350-BGEM.html
+  if (!lines.some((line) => line.startsWith('1NESN.MI\t')))
+    lines.push('1NESN.MI\tNestlé SA\tXMIL\tEuronext GEM\tEUR\tCH0038863350\tSwitzerland\tConsumer Staples\t')
   return lines
     .map((line) => {
       const [symbol, name, mic, market, currency, id, country, sector, cap] = line.split('\t')

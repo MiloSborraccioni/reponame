@@ -90,6 +90,8 @@ test('nomi legali, gruppi e punteggiatura: stessi risultati a Milano, nel globo 
     ['G IM Equity', 'G.MI'],
     ['XMIL:BAMI', 'BAMI.MI'],
     ['ABB Ltd Milano', '1ABB.MI'],
+    ['Nestlé Milano', '1NESN.MI'],
+    ['Nestle SA Milano EUR', '1NESN.MI'],
   ]) {
     assert.equal(searchDirectory(q).items[0]?.symbol, symbol, q)
     assert.equal(searchDirectory(q, 0, '380', 'XMIL').items[0]?.symbol, symbol, q)

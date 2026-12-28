@@ -67,6 +67,7 @@ test('Milano: catalogo senza rete, un solo ISIN per codice e GEM separato da Zur
   assert.equal(new Set(board.items.map((item) => item.isin)).size, board.items.length)
   assert.equal(new Set(board.items.map((item) => item.symbol)).size, board.items.length)
   assert.equal(searchDirectory('1ABB', 0, '380', 'XMIL').items[0]?.isin, abb)
+  assert.equal(searchDirectory('1NESN', 0, '380', 'XMIL').items[0]?.isin, 'CH0038863350')
   assert.equal(mock.mock.callCount(), 0)
   assert.equal(marketQuery({ action: 'milan', prices: 'yes' }), null)
 })
@@ -93,11 +94,14 @@ test('ultimo scambio ordinario in EUR: scarta prezzi obsoleti, sedi alternative 
     trade({ TradingDateTime: iso(4000000), MifidPrice: '1.20' }),
     trade({ MifidInstrumentID: abb, Venue: 'BGEM', MifidPrice: '44.50' }),
     trade({ MifidInstrumentID: abb, Venue: 'MTAA', MifidPrice: '55' }),
+    trade({ MifidInstrumentID: 'CH0038863350', Venue: 'BGEM', MifidPrice: '10' }),
+    trade({ MifidInstrumentID: 'CH0038863350', Venue: 'MTAA', MifidPrice: '11' }),
   )
   const quotes = parseMilanFile(data, now)
   assert.equal(quotes.get('ENEL.MI')?.price, 10.25)
   assert.equal(quotes.get('1ABB.MI')?.price, 44.5)
   assert.equal(quotes.get('1ABB.MI')?.segment, 'BGEM')
+  assert.equal(quotes.get('1NESN.MI')?.price, 10)
   assert.equal(parseMilanFile(file(trade(), trade({ MmtModificationIndicator: 'CANC' })), now).size, 0)
   assert.equal(parseMilanFile(file(trade(), trade({ Venue: 'EXGM' })), now).size, 0)
   assert.throws(() => parseMilanFile(data.subarray(0, -1), now))

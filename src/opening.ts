@@ -1,5 +1,6 @@
 import { calendarDate, makeBook, readCSV, stockKey, validFx, type Book, type Thesis } from './book.ts'
 import { attachActivity, parseActivity } from './activity.ts'
+import { applyPhotoUpdate, needsPhotoUpdate } from './photoUpdate.ts'
 import { withArchiveLock } from './archiveWrite.ts'
 import { validAccounting } from './accounting.ts'
 import { validStatementHistory } from './statementHistory.ts'
@@ -77,28 +78,41 @@ export function readArchive(raw: string): Book {
   return b
 }
 
-// Called after the private production check. Existing photo archives receive
-// the missing lot history once, without restoring the initial stock snapshot.
+async function photoAsset(name: string, signal: AbortSignal) {
+  const response = await fetch(`/__cursor/assets/${name}.json`, {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    redirect: 'error',
+    signal,
+  })
+  if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw Error()
+  return response.json()
+}
+
+async function photoHistory(book: Book, signal: AbortSignal) {
+  const next = book.activity
+    ? book
+    : attachActivity(book, parseActivity(await photoAsset('activity', signal)))
+  if (!needsPhotoUpdate(next)) return next
+  const updated = applyPhotoUpdate(next, await photoAsset('photo-update-1', signal))
+  return readArchive(JSON.stringify(updated))
+}
+
+// Called after the private production check. Commit history and any correction
+// together, without restoring the initial stock snapshot over local edits.
 export async function addPhotoHistory(
   book: Book,
   storage: Pick<Storage, 'getItem' | 'setItem'>,
   signal: AbortSignal,
 ) {
-  if (!book.fromPhoto || book.demo || book.activity) return book
-  const response = await fetch('/__cursor/assets/activity.json', {
-    cache: 'no-store',
-    credentials: 'same-origin',
-    mode: 'same-origin',
-    signal,
-  })
-  if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw Error()
-  const activity = parseActivity(await response.json())
+  if (book.fromPhoto !== true || book.demo || (book.activity && !needsPhotoUpdate(book))) return book
+  const next = await photoHistory(book, signal)
   signal.throwIfAborted()
   return withArchiveLock(storageKey, () => {
     signal.throwIfAborted()
     const current = storage.getItem(storageKey)
     if (current !== JSON.stringify(book)) throw Error('Archivio modificato durante il download.')
-    const next = attachActivity(book, activity)
     storage.setItem(storageKey, JSON.stringify(next))
     return next
   })
@@ -140,17 +154,12 @@ export async function loadOpening(signal: AbortSignal): Promise<Book | undefined
   if (viewer.preview === true) return
   if (viewer.privateOpening !== true)
     throw Error('Accesso privato non verificato. Riapri Meridian dal sito pubblicato e accedi di nuovo.')
-  const response = await fetch('/__cursor/assets/opening.json', {
-    cache: 'no-store',
-    credentials: 'same-origin',
-    mode: 'same-origin',
-    signal,
-  })
-  if (!response.ok || response.headers.get('content-type')?.includes('text/html'))
+  const { csv, fx, fxDate } = await photoAsset('opening', signal).catch(() => {
     throw Error('Copia delle foto non disponibile. Controlla la pubblicazione privata o importa un CSV.')
-  const { csv, fx, fxDate } = await response.json()
+  })
   if (typeof csv !== 'string' || typeof fx !== 'number' || !calendarDate(fxDate))
     throw Error('Copia iniziale non valida')
   // The FX observation has a known date. The screenshots don't establish a valuation date.
-  return { ...makeBook(readCSV(csv), fx, fxDate), fromPhoto: true }
+  const book = { ...makeBook(readCSV(csv), fx, fxDate), fromPhoto: true }
+  return needsPhotoUpdate(book) ? photoHistory(book, signal) : book
 }
