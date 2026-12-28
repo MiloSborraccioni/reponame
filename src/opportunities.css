@@ -1,6 +1,6 @@
 .opportunities,
 .idea-grid,
-.idea {
+.idea-grid .idea {
   display: grid;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
@@ -58,7 +58,7 @@
 .idea-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
 }
-.idea {
+.idea-grid .idea {
   background: #0e131b;
   padding: clamp(12px, 2vw, 18px);
   border: 1px solid var(--line);
@@ -75,7 +75,7 @@
   font: 15px var(--mono);
   color: var(--mint);
 }
-.idea h3 {
+.idea-grid h3 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -89,10 +89,10 @@
   color: var(--mint);
   background: #16352f;
 }
-.idea strong {
+.idea-grid strong {
   font-size: 13px;
 }
-.idea dl {
+.idea-grid dl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
@@ -102,13 +102,13 @@
   border-block: 1px solid var(--weak);
   color: var(--sub);
 }
-.idea dl > div:nth-child(2) {
+.idea-grid dl > div:nth-child(2) {
   text-align: center;
 }
-.idea dl > div:last-child {
+.idea-grid dl > div:last-child {
   text-align: right;
 }
-.idea dd {
+.idea-grid dd {
   margin: 4px 0 0;
   font: 15px var(--mono);
   color: var(--text);
