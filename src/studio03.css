@@ -608,3 +608,32 @@
     grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr);
   }
 }
+@media print {
+  .studio .desk-links,
+  .studio .page-heading .actions,
+  .studio .positions .filters,
+  .studio .positions .text-button {
+    display: none;
+  }
+  :root:has(.studio[data-desk='1']),
+  .studio[data-desk='1'] {
+    color-scheme: light;
+    background: white;
+  }
+  .studio[data-desk='1'] main :not(.logo, .logo *) {
+    color: #15263b;
+    background: transparent;
+    border-color: #b8c5ce;
+    box-shadow: none;
+    text-shadow: none;
+  }
+  .studio[data-desk='1'] main .green {
+    color: #046646;
+  }
+  .studio[data-desk='1'] main .red {
+    color: #a1252a;
+  }
+  .studio[data-desk='1'] tr {
+    break-inside: avoid;
+  }
+}
