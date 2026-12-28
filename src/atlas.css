@@ -304,13 +304,6 @@ dialog .explore-search {
     gap: 9px;
     padding-top: 8px;
   }
-  .markets .market-nav .tabs {
-    flex-wrap: nowrap;
-    scrollbar-width: thin;
-  }
-  .markets .market-nav .tabs button {
-    flex-shrink: 0;
-  }
   .planet-panel {
     padding: 10px;
   }
