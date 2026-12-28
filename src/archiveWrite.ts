@@ -17,6 +17,7 @@ export function saveIfCurrent(
 }
 
 export async function withArchiveLock<T>(key: string, write: () => T) {
-  if (typeof navigator !== 'undefined' && navigator.locks) return navigator.locks.request(key, write)
+  if (typeof window !== 'undefined' && window.navigator.locks)
+    return window.navigator.locks.request(key, async () => write())
   return write()
 }
