@@ -116,15 +116,17 @@ test('EUR/USD: il cambio ha un canale separato, non entra tra i prezzi azionari'
   })
   socket.emit('open')
   assert.equal(JSON.parse(socket.sent).symbols, 'EURUSD')
+  // Drain the initial pulse before advancing the clock: a slow client
+  // intentionally holds back the next server flush.
+  const reader = response.body!.getReader()
+  const read = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value))
+  assert.deepEqual(await read(), { kind: 'pulse' })
   const time = Date.now()
   socket.emit('message', JSON.stringify({ s: 'EURUSD', a: 1.2, b: 1.1, t: time }))
   t.mock.timers.tick(1000)
   controller.abort()
-  const events = (await response.text())
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-  assert.deepEqual(events, [{ kind: 'pulse' }, { kind: 'fx', tick: { rate: 1.15, timestamp: time } }])
+  assert.deepEqual(await read(), { kind: 'fx', tick: { rate: 1.15, timestamp: time } })
+  assert.ok((await reader.read()).done)
 })
 test('sessione limitata: rinnovo esplicito a scadenza, mai dopo la revoca', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
