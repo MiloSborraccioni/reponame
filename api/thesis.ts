@@ -1,5 +1,5 @@
 import { authorize, error, json, payload } from '../server/access.ts'
-import { openAIKey } from '../server/openai.ts'
+import { openAIKey } from '../server/credentials.ts'
 import { analystModel } from '../src/analystModel.ts'
 import { reviewSchema, validateRequest, validReview } from '../src/thesisProtocol.ts'
 

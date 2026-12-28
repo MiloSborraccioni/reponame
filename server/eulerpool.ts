@@ -13,6 +13,7 @@ import {
 import { eulerDirectory, type Equity } from './directory.ts'
 import { estimated, historicalRow, recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
+import { eodToken, eulerToken } from './credentials.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -21,7 +22,6 @@ const row = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
 const million = (v: unknown) => (number(v) === null ? null : number(Number(v) * 1e6))
-const eulerToken = () => process.env.EULERPOOL_API_TOKEN?.trim() || process.env.EULERPOOL_API_KEY?.trim()
 export const eulerConfigured = () => !!eulerToken()
 
 export class EulerError extends Error {
@@ -45,9 +45,9 @@ const errors: Record<number, string> = {
 
 // Some plans signal exhausted credits in a 403 or in a JSON error envelope.
 // Classify the failure locally; never forward provider text or the request URL.
-function blockingStatus(detail: string) {
+export function blockingStatus(detail: string) {
   if (/quota|credits?|rate[\s_-]*limit|too many requests|limit exceeded|\b429\b/i.test(detail)) return 429
-  if (/unauthori[sz]ed|\b401\b/i.test(detail)) return 401
+  if (/unauthori[sz]ed|invalid[_ -]?(?:api[_ -]?)?key|\b401\b/i.test(detail)) return 401
   if (/payment required|\b402\b/i.test(detail)) return 402
 }
 
@@ -290,6 +290,18 @@ function metricsFor(item: Equity, raw: unknown) {
   }
 }
 
+// Use a public reference instrument, independent of the viewer's holdings.
+export function eulerProbe() {
+  const item = listing('PRY.MI')
+  return {
+    url: `https://api.eulerpool.com/api/1/equity/metrics/${item.isin}`,
+    valid(data: unknown) {
+      const metrics = metricsFor(item, data)
+      return metrics?.cap != null && metrics.cap > 0
+    },
+  }
+}
+
 export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown, today: string): Candidate {
   const verified = metricsFor(item, metrics)
   if (!verified) throw new EulerError('ISIN o valuta delle metriche non verificabili.')
@@ -478,7 +490,7 @@ export async function eulerQuery(input: unknown) {
       if (!(e instanceof EulerError) || e instanceof IdentityMismatch || e.status !== 422) throw e
       failure = e
     }
-    if (process.env.EODHD_API_TOKEN?.trim()) {
+    if (eodToken()) {
       try {
         const observation = await recoverObservation(code)
         if (observation) return observation

@@ -13,6 +13,7 @@ import {
 } from '../src/market.ts'
 import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
+import { eodToken } from './credentials.ts'
 import { validIsin } from '../src/isin.ts'
 import type { Coverage } from '../src/coverage.ts'
 import { milanBoard, milanListing } from './milan.ts'
@@ -323,12 +324,14 @@ async function load<T>(
   ttl: number,
   parse: (data: unknown) => T,
 ) {
+  const token = eodToken()
+  if (!token) throw new ProviderError(401)
   const query = new URLSearchParams({ ...params, fmt: 'json' })
   const key = `${path}?${query}`
   const entry = cache.get(key)
   if (ttl && entry && entry.expires > Date.now()) return entry.result as Promise<T>
   const result = fetch(`https://eodhd.com/api/${path}?${query}`, {
-    headers: { Authorization: `Bearer ${process.env.EODHD_API_TOKEN!.trim()}` },
+    headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(15000),
     redirect: 'error',
     cache: 'no-store',

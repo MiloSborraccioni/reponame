@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import test, { type TestContext } from 'node:test'
+import { POST } from '../api/subscriptions.ts'
+import { GET } from '../api/market.ts'
+import { analystModel } from '../src/analystModel.ts'
+import { validReport, type Report } from '../src/subscriptions.ts'
+
+function request(body: unknown = { eulerpool: true }, site = 'same-origin') {
+  return new Request('http://localhost/api/subscriptions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'sec-fetch-site': site },
+    body: JSON.stringify(body),
+  })
+}
+
+function setup(t: TestContext) {
+  const env = process.env
+  t.after(() => {
+    process.env = env
+  })
+  process.env = {
+    EODHD_API_TOKEN: ' fixture-market ',
+    EULERPOOL_API_TOKEN: 'fixture-euler',
+    OPENAI_KEY: 'fixture-ai',
+  }
+}
+
+test('controllo privato: nessuna chiamata senza chiavi, con demo, da altre origini o con parametri extra', async (t) => {
+  setup(t)
+  process.env = { EODHD_API_TOKEN: ' DeMo ', EULERPOOL_API_TOKEN: ' ', OPENAI_KEY: 'demo' }
+  const mock = t.mock.method(globalThis, 'fetch', () => assert.fail('Chiamata non prevista'))
+  assert.equal((await POST(request({}, 'cross-site'))).status, 403)
+  assert.equal((await POST(request({ eulerpool: true, code: 'OTHER.US' }))).status, 400)
+  const status = await (await GET(request())).json()
+  assert.equal(status.market || status.ai || status.eulerpool, false)
+  const report = await (await POST(request())).json()
+  assert.ok(validReport(report))
+  for (const item of Object.values(report)) assert.equal(item.state, 'missing')
+  assert.equal(mock.mock.callCount(), 0)
+})
+
+test('le prove usano i tre token di produzione, mai prompt, profili, prezzi o token nella risposta', async (t) => {
+  setup(t)
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(init.cache, 'no-store')
+    assert.equal(init.redirect, 'error')
+    assert.equal(init.body, undefined)
+    const auth = new Headers(init.headers).get('Authorization')
+    if (url === 'https://eodhd.com/api/user?fmt=json') {
+      assert.equal(auth, 'Bearer fixture-market')
+      return Response.json({
+        apiRequests: 12,
+        dailyRateLimit: 100000,
+        apiRequestsDate: new Date().toISOString().slice(0, 10),
+        email: 'private',
+      })
+    }
+    if (url === `https://api.openai.com/v1/models/${analystModel.id}`) {
+      assert.equal(auth, 'Bearer fixture-ai')
+      return Response.json({ object: 'model', id: analystModel.id, owned_by: 'private' })
+    }
+    assert.equal(url, 'https://api.eulerpool.com/api/1/equity/metrics/IT0004176001')
+    assert.equal(auth, 'Bearer fixture-euler')
+    return Response.json(
+      { isin: 'IT0004176001', currency: 'EUR', valuation: { marketCap: 1234 } },
+      { headers: { 'X-RateLimit-Remaining': '44', 'X-RateLimit-Limit': '50' } },
+    )
+  })
+  const [a, b] = await Promise.all([POST(request()), POST(request())])
+  assert.equal(mock.mock.callCount(), 3)
+  assert.equal(a.headers.get('cache-control'), 'private, no-store')
+  const raw = await a.text()
+  assert.doesNotMatch(raw, /fixture|private|marketCap|owned_by|email|IT000/)
+  const report: Report = JSON.parse(raw)
+  assert.deepEqual(report, await b.json())
+  assert.ok(validReport(report))
+  assert.equal(report.EODHD.remaining, 99988)
+  assert.equal(report.Eulerpool.remaining, 44)
+  for (const item of Object.values(report)) assert.equal(item.state, 'verified')
+  const next = await (await POST(request({ eulerpool: false }))).json()
+  assert.equal(next.Eulerpool.state, 'skipped')
+  assert.equal(mock.mock.callCount(), 5)
+})
+
+test('risposte 200 ambigue, permessi, limiti e assenza di rete non diventano verifiche riuscite', async (t) => {
+  setup(t)
+  const start = Date.now()
+  t.mock.method(Date, 'now', () => start + 120000)
+  const cases: [() => Response, string][] = [
+    [() => Response.json({ error: 'invalid API key private' }), 'unauthorized'],
+    [() => Response.json({ message: 'quota exceeded private' }, { status: 403 }), 'limit'],
+    [() => Response.json({ object: 'model', id: 'wrong' }), 'invalid'],
+    [() => Response.json({ dailyRateLimit: 1, apiRequests: 1, apiRequestsDate: '2020-01-01' }), 'verified'],
+    [() => Response.json({ isin: 'IT0004176001', currency: 'USD', valuation: { marketCap: 4 } }), 'invalid'],
+    [
+      () => {
+        throw new TypeError('private')
+      },
+      'unavailable',
+    ],
+    [() => new Response('private', { status: 401 }), 'unauthorized'],
+    [() => new Response('private', { status: 402 }), 'quota'],
+    [() => new Response('private', { status: 403 }), 'forbidden'],
+    [() => new Response('private', { status: 503 }), 'unavailable'],
+    [() => new Response('private', { status: 429 }), 'limit'],
+    [() => new Response('private', { status: 404 }), 'unsupported'],
+  ]
+  let i = 0
+  t.mock.method(globalThis, 'fetch', async () => cases[i++][0]())
+  for (let group = 0; group < 4; group++) {
+    const res = await POST(request())
+    const data = await res.json()
+    assert.ok(validReport(data))
+    assert.doesNotMatch(JSON.stringify(data), /private/)
+    assert.deepEqual(
+      Object.values(data).map((item) => item.state),
+      cases.slice(3 * group, 3 * group + 3).map((c) => c[1]),
+    )
+    if (group === 1) assert.equal(data.EODHD.remaining, undefined)
+  }
+  assert.equal(i, 12)
+  assert.equal(validReport({}), false)
+})

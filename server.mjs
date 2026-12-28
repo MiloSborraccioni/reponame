@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { GET as macro } from './api/macro.js'
 import { GET as signals } from './api/signals.js'
 import { GET as status, POST as market } from './api/market.ts'
+import { POST as subscriptions } from './api/subscriptions.ts'
 import { POST as analyst } from './api/analyst.ts'
 import { POST as live } from './api/live.ts'
 import { POST as minutes } from './api/minutes.ts'
@@ -21,6 +22,7 @@ const routes = new Map([
   ['GET /api/macro', macro],
   ['GET /api/signals', signals],
   ['GET /api/market', status],
+  ['POST /api/subscriptions', subscriptions],
   ['POST /api/market', market],
   ['POST /api/analyst', analyst],
   ['POST /api/live', live],
