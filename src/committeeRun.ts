@@ -3,6 +3,7 @@ import {
   dependencies,
   order,
   sources,
+  tokenUsage,
   validOpinion,
   type Opinion,
   type Packet,
@@ -11,6 +12,19 @@ import {
 } from './committeeProtocol.ts'
 
 export type Result = { role: Role; model: string; opinion: Opinion }
+export type Usage = ReturnType<typeof tokenUsage>
+export function usageSummary(attempts: Usage[]) {
+  const measured = attempts.filter((u) => u !== undefined)
+  if (!measured.length) return 'Consumo di token non disponibile.'
+  const total = measured.reduce((sum, u) => sum + u.total_tokens, 0)
+  const input = measured.reduce((sum, u) => sum + (u.input_tokens ?? 0), 0)
+  const detail = measured.every((u) => u.input_tokens !== undefined)
+    ? ` · ${input} in ingresso, ${total - input} in uscita`
+    : ''
+  const partial = measured.length !== attempts.length ? ' parziale' : ''
+  const coverage = measured.length === 1 ? '1 invio' : `${measured.length} invii`
+  return `Consumo${partial} · ${total} token${detail} · Dati OpenAI per ${coverage} su ${attempts.length}.`
+}
 
 // Respect the same four-calls/minute window as the single-request routes.
 const starts: Record<Packet['scope'], number[]> = { analyst: [], thesis: [] }
@@ -31,15 +45,19 @@ function pause(ms: number, signal: AbortSignal) {
 export async function runPanel(
   packet: Packet,
   prefix: Result[],
+  limit: number,
   signal: AbortSignal,
   progress: (results: Result[], role: Role, waiting: boolean) => void,
+  record: (usage: Usage) => void,
 ) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > order.length - prefix.length)
+    throw Error('Limite di invii non valido.')
   const ids = Object.keys(sources(packet))
   if (!ids.length || prefix.some((r, i) => r.role !== order[i] || !validOpinion(r.opinion, ids)))
     throw Error('Dati non verificabili.')
   let results = prefix
   const times = starts[packet.scope]
-  for (const role of order.slice(results.length)) {
+  for (const role of order.slice(prefix.length, prefix.length + limit)) {
     signal.throwIfAborted()
     const delay = times.length < 4 ? 0 : times[0] + 61000 - performance.now()
     if (delay > 0) {
@@ -55,15 +73,22 @@ export async function runPanel(
     times.push(performance.now())
     if (times.length > 4) times.shift()
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(analystModel.timeoutMs + 5000)])
-    const response = await fetch(`/api/${packet.scope}`, {
-      method: 'POST',
-      mode: 'same-origin',
-      redirect: 'error',
-      signal: timeout,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ round }),
-    })
-    const data = await response.json()
+    let usage: Usage
+    let response, data
+    try {
+      response = await fetch(`/api/${packet.scope}`, {
+        method: 'POST',
+        mode: 'same-origin',
+        redirect: 'error',
+        signal: timeout,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ round }),
+      })
+      data = await response.json()
+      usage = tokenUsage(data?.usage)
+    } finally {
+      record(usage)
+    }
     timeout.throwIfAborted()
     if (
       !response.ok ||

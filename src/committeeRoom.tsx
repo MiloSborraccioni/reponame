@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Layers, Send } from 'lucide-react'
 import { analystModel } from './analystModel'
 import { mandates, order, positions, sources, tokenCap, type Packet, type Role } from './committeeProtocol'
-import { runPanel, type Result } from './committeeRun'
+import { runPanel, usageSummary, type Result, type Usage } from './committeeRun'
 
 export function CommitteeRoom({
   packet,
@@ -16,6 +16,8 @@ export function CommitteeRoom({
   // Portfolio weights can tick while a run is in progress. Freeze the reviewed snapshot.
   const [snapshot, freeze] = useState<Packet>()
   const [consent, authorize] = useState(false)
+  const [limit, setLimit] = useState(1)
+  const [attempts, setAttempts] = useState<Usage[]>([])
   const [rows, setRows] = useState<Result[]>([])
   const [active, inspect] = useState<Role>('research')
   const [stage, update] = useState('')
@@ -59,16 +61,26 @@ export function CommitteeRoom({
     running.current = controller
     lock(true)
     authorize(false)
+    setLimit(1)
     message('')
     try {
-      const results = await runPanel(snapshot, rows, controller.signal, (results, role, waiting) => {
-        setRows(results)
-        update(`${waiting ? 'Pausa per limite API · poi' : 'In corso'} · ${mandates[role][0]}`)
-        inspect(results.at(-1)?.role ?? role)
-      })
+      const results = await runPanel(
+        snapshot,
+        rows,
+        limit,
+        controller.signal,
+        (results, role, waiting) => {
+          setRows(results)
+          update(`${waiting ? 'Pausa per limite API · poi' : 'In corso'} · ${mandates[role][0]}`)
+          inspect(results.at(-1)?.role ?? role)
+        },
+        (usage) => {
+          if (running.current === controller) setAttempts((previous) => [...previous, usage])
+        },
+      )
       if (running.current === controller) {
         setRows(results)
-        inspect('synthesis')
+        inspect(results.at(-1)!.role)
       }
     } catch (e) {
       if (running.current === controller)
@@ -110,7 +122,13 @@ export function CommitteeRoom({
         </div>
         <div role="status">
           {rows.length}/10 ·{' '}
-          {stage || (!left ? 'Sintesi pronta' : rows.length ? 'Parziale' : 'Nessuna risposta')}
+          {stage ||
+            (!left
+              ? 'Sintesi pronta'
+              : rows.length
+                ? 'In pausa · Riprendi con un nuovo consenso'
+                : 'Nessuna risposta')}
+          {attempts.length > 0 && <small>{usageSummary(attempts)}</small>}
         </div>
         {rows.length > 1 && (
           <div>
@@ -159,7 +177,7 @@ export function CommitteeRoom({
             disabled={disabled || !Object.keys(evidence).length}
             onClick={() => freeze(packet)}
           >
-            Prepara anteprima · 10 richieste
+            Prepara anteprima · Scegli il limite
           </button>
         ) : (
           <>
@@ -182,10 +200,29 @@ export function CommitteeRoom({
               <>
                 {!!left && (
                   <>
+                    <label>
+                      Limite per questa autorizzazione
+                      <select
+                        value={limit}
+                        disabled={disabled}
+                        onChange={(e) => {
+                          authorize(false)
+                          setLimit(Number(e.target.value))
+                        }}
+                      >
+                        {order.slice(rows.length).map((role, i) => (
+                          <option value={i + 1} key={role}>
+                            {i === 0 ? '1 invio' : `${i + 1} invii fino a`} · {mandates[role][0]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <small>
-                      Fino a {left} richieste a pagamento, massimo {tokenCap} token in uscita ciascuna,
-                      ragionamento incluso. Anche i dati ripetuti incidono sul costo. Store: false non
-                      garantisce conservazione zero. Chiudi il comitato per fermare gli invii successivi.
+                      {limit === 1 ? 'Una richiesta a pagamento' : `Fino a ${limit} richieste a pagamento`},
+                      massimo {limit * tokenCap} token in uscita per questa autorizzazione, ragionamento
+                      incluso. Anche i dati ripetuti incidono sul costo. Store: false non garantisce
+                      conservazione zero. Chiudi il comitato per fermare gli invii successivi. I pareri
+                      restano disponibili solo in questa sessione e a dati invariati.
                     </small>
                     <label className="check">
                       <input
@@ -194,8 +231,8 @@ export function CommitteeRoom({
                         disabled={disabled}
                         onChange={(e) => authorize(e.target.checked)}
                       />
-                      Autorizzo la sequenza a OpenAI sui dati mostrati e il riuso dei pareri per CIO e
-                      sintesi.
+                      Autorizzo {limit === 1 ? 'un invio' : `${limit} invii`} a OpenAI sui dati mostrati e il
+                      riuso dei pareri per CIO e sintesi.
                     </label>
                     <button
                       className="secondary"
@@ -204,7 +241,7 @@ export function CommitteeRoom({
                       onClick={start}
                     >
                       <Send size={15} />
-                      {rows.length ? 'Riprendi' : 'Avvia'} · {left} invii
+                      {rows.length ? 'Riprendi' : 'Avvia'} · {limit === 1 ? '1 invio' : `${limit} invii`}
                     </button>
                   </>
                 )}
@@ -214,6 +251,8 @@ export function CommitteeRoom({
                   onClick={() => {
                     freeze(undefined)
                     setRows([])
+                    setAttempts([])
+                    setLimit(1)
                     authorize(false)
                     message('')
                     inspect('research')

@@ -30,6 +30,19 @@ export const mandates = {
 export type Role = keyof typeof mandates
 export const order = Object.keys(mandates) as Role[]
 export const tokenCap = 4096
+
+// Forward counts only, never the provider's full usage metadata. Reasoning is already in output.
+export function tokenUsage(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return
+  const { total_tokens, input_tokens, output_tokens } = raw as Record<string, unknown>
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  if (count(input_tokens) && count(output_tokens)) {
+    const sum = input_tokens + output_tokens
+    if (count(sum) && (total_tokens === undefined || total_tokens === sum))
+      return { total_tokens: sum, input_tokens, output_tokens }
+  } else if (count(total_tokens)) return { total_tokens }
+}
+
 export type Packet =
   { scope: 'analyst'; question: string; context: string } | ({ scope: 'thesis'; input: string } & Choices)
 
