@@ -12,6 +12,22 @@
 .analyst small {
   line-height: 1.55;
 }
+.analyst-prompts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.analyst-prompts button {
+  min-height: 44px;
+  justify-content: space-between;
+  padding: 8px;
+  border: 1px solid #246076;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 12px;
+  background: linear-gradient(115deg, #12394e, #0a2134);
+  color: #bbf4ff;
+}
 .brief-topic {
   border-top: 1px solid var(--weak);
 }
@@ -165,6 +181,9 @@
   overflow: auto;
 }
 @media (max-width: 950px) {
+  .analyst.online .brief-side {
+    grid-row: 1;
+  }
   .analyst,
   .brief-side {
     gap: 14px;

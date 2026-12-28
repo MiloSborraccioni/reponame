@@ -348,6 +348,25 @@ function Review({ data, close, send }: { data: RequestData; close: () => void; s
   )
 }
 
+const questions = [
+  [
+    'Concentrazione',
+    'Quali rischi comuni potrebbero collegare le prime tre posizioni? Distingui dati disponibili, ipotesi e verifiche necessarie.',
+  ],
+  [
+    'Dollaro',
+    'Simula un calo del 10% del dollaro in euro sui soli titoli quotati in USD. Distingui il rischio di cambio diretto da quello operativo.',
+  ],
+  [
+    'Tesi growth',
+    'Quali dati di bilancio e quali revisioni delle stime dovrei controllare per mettere alla prova le tesi growth? Non inventare i dati mancanti.',
+  ],
+  [
+    'BCE e Fed',
+    'Confronta i segnali di BCE e Fed usando solo le fonti datate disponibili. Quali ipotesi sui tassi dovrei mettere alla prova?',
+  ],
+]
+
 function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
   const [question, setQuestion] = useState('')
   const [symbols, setSymbols] = useState(true)
@@ -404,6 +423,15 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
         indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli nella
         domanda.
       </small>
+      {!question && !busy && (
+        <div className="analyst-prompts" role="group" aria-label="Prepara una domanda">
+          {questions.map(([name, text]) => (
+            <button key={name} onClick={() => setQuestion(text)}>
+              {name} <ArrowRight size={14} />
+            </button>
+          ))}
+        </div>
+      )}
       <label>
         <span className="statusrow">
           Domanda{' '}
@@ -492,10 +520,9 @@ export function Analyst({
   const b = portfolioBrief(book, stats, flag)
   const markets = marketBrief(series, news)
   return (
-    <div className="analyst">
+    <div className={enabled ? 'analyst online' : 'analyst'}>
       <Briefing b={b} book={book} markets={markets} />
       <div className="brief-side">
-        <Focus b={b} book={book} />
         {enabled ? (
           <Assistant b={b} markets={markets} />
         ) : (
@@ -509,6 +536,7 @@ export function Analyst({
             </small>
           </section>
         )}
+        <Focus b={b} book={book} />
       </div>
     </div>
   )
