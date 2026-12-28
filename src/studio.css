@@ -866,6 +866,30 @@ body {
     font-size: 19px;
   }
 }
+.execution-preview {
+  display: grid;
+  gap: 10px;
+  border-radius: 12px;
+  padding: 15px;
+  background: var(--chrome);
+  border: 1px solid #30535c;
+  overflow-wrap: anywhere;
+}
+.execution-preview strong {
+  color: var(--cyan);
+}
+.execution-preview div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.execution-preview b {
+  font: 500 14px var(--mono);
+}
+.execution-preview small {
+  line-height: 1.5;
+}
 @media print {
   .studio .view-toggle {
     display: none;

@@ -43,7 +43,10 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
-      onCancel={onClose}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
       aria-label={title}
       onClick={(e) => {
         if (e.target === dialog.current) onClose()
@@ -392,6 +395,8 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
   const stock = book.stocks.find((s) => stockKey(s) === id)
   const [type, setType] = useState<Trade['type']>('Acquisto')
   const [error, setError] = useState('')
+  const [preview, setPreview] = useState<Book>()
+  const entry = preview?.trades[0]
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget),
@@ -418,29 +423,36 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
         )[0]
       if (!stock && book.stocks.some((x) => stockKey(x) === stockKey(s)))
         throw Error('Titolo già presente: selezionalo dall’elenco.')
-      commit(
-        execute(
-          book,
-          {
-            symbol: stockKey(s),
-            type,
-            date: get('date'),
-            qty,
-            price,
-            fx: numeric(get('fx')),
-            fee: numeric(get('fee')),
-            tactical: form.has('tactical'),
-            note: get('note'),
-          },
-          s,
-        ),
+      const next = execute(
+        book,
+        {
+          symbol: stockKey(s),
+          type,
+          date: get('date'),
+          qty,
+          price,
+          fx: numeric(get('fx')),
+          fee: numeric(get('fee')),
+          tactical: form.has('tactical'),
+          note: get('note'),
+        },
+        s,
       )
+      if (entry && JSON.stringify(entry) === JSON.stringify(next.trades[0])) commit(next)
+      else setPreview(next)
     } catch (e) {
+      setPreview(undefined)
       setError((e as Error).message)
     }
   }
   return (
-    <form onSubmit={submit}>
+    <form
+      onSubmit={submit}
+      onChange={() => {
+        setPreview(undefined)
+        setError('')
+      }}
+    >
       <p>
         Registrazione locale · nessun ordine inviato alla banca.{' '}
         {book.demo ? 'Stai modificando il portafoglio demo.' : ''}
@@ -508,14 +520,14 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
         </label>
         <label>
           Quantità {stock && `(in carico: ${stock.quantity})`}
-          <input name="qty" inputMode="decimal" required />
+          <input key={id} name="qty" inputMode="decimal" required />
         </label>
         <label>
-          {type === 'Dividendo' ? 'Dividendo unitario' : 'Prezzo unitario'}
+          {type === 'Dividendo' ? 'Dividendo unitario' : 'Prezzo eseguito'} {stock && `· ${stock.currency}`}
           <input
             key={id + type}
             name="price"
-            defaultValue={type === 'Dividendo' ? '' : stock?.price}
+            placeholder={type === 'Dividendo' ? 'Per azione' : 'Da eseguito'}
             inputMode="decimal"
             required
           />
@@ -542,7 +554,39 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
         operazioni si registrano in ordine cronologico.
       </p>
       <ErrorLine message={error} />
-      <button className="primary">Registra operazione</button>
+      {entry && (
+        <section className="execution-preview" aria-live="polite">
+          <strong>
+            {entry.type} · {entry.symbol}
+          </strong>
+          <small>
+            {dateLabel(entry.date)} · {entry.qty} × {entry.price} {entry.currency} · costi {entry.fee}{' '}
+            {entry.currency}
+          </small>
+          <div>
+            Flusso netto <b>{eur(entry.cash)}</b>
+          </div>
+          {entry.type !== 'Acquisto' && (
+            <div>
+              {entry.type === 'Vendita' ? 'P/L al cambio dell’eseguito' : 'Dividendo netto dei costi'}{' '}
+              <b>{eur(entry.realized)}</b>
+            </div>
+          )}
+          {entry.type !== 'Dividendo' && (
+            <div>
+              Quantità dopo l’operazione{' '}
+              <b>
+                {(preview.stocks.find((s) => stockKey(s) === entry.symbol)?.quantity ?? 0).toLocaleString(
+                  'it-IT',
+                  { maximumFractionDigits: 8 },
+                )}
+              </b>
+            </div>
+          )}
+          <small>Anteprima · imposte escluse. Modifica i campi sopra per ricalcolare.</small>
+        </section>
+      )}
+      <button className="primary">{entry ? 'Conferma registrazione' : 'Verifica operazione'}</button>
     </form>
   )
 }
@@ -563,11 +607,17 @@ export function Dossier({
   commit,
   trade,
   research,
-}: Props & { s: Position; trade: () => void; research: () => void }) {
+  dirty,
+}: Props & { s: Position; trade: () => void; research: () => void; dirty: { current: boolean } }) {
   const [th, setTh] = useState(book.theses[s.id] ?? blank)
+  const original = book.theses[s.id] ?? blank
+  function edit(next: Thesis) {
+    dirty.current = (Object.keys(blank) as (keyof Thesis)[]).some((key) => next[key] !== original[key])
+    setTh(next)
+  }
   const field = (key: keyof Thesis) => ({
     value: th[key],
-    onChange: (e: { target: { value: string } }) => setTh({ ...th, [key]: e.target.value }),
+    onChange: (e: { target: { value: string } }) => edit({ ...th, [key]: e.target.value }),
   })
   const [error, setError] = useState('')
   function submit(e: FormEvent) {
@@ -688,6 +738,18 @@ export function Dossier({
           <p>
             Soglia: {r.floor || '—'} · Obiettivo: {r.target || '—'} · Revisione: {dateLabel(r.review)}
           </p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={(e) => {
+              if (dirty.current && !window.confirm('Sostituire la bozza con questa revisione?')) return
+              const { date: _, ...draft } = r
+              edit(draft)
+              e.currentTarget.form?.querySelector('textarea')?.focus()
+            }}
+          >
+            Riprendi come bozza
+          </button>
         </details>
       ))}
     </form>

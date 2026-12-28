@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { Fragment, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   BriefcaseBusiness,
@@ -63,6 +63,8 @@ import { Skyline } from './skyline'
 import './navigation.css'
 import './analystNote.css'
 import { DataHealth, RomeClock } from './workspace'
+import { saveIfCurrent, withArchiveLock } from './archiveWrite'
+import { PeerDesk } from './peerDesk'
 import './studio.css'
 
 const sections = [
@@ -85,6 +87,7 @@ type Dialog =
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : webKey
 let failed = false
+let uninitialized = false
 function initial(): Book {
   try {
     if (window.meridianArchive)
@@ -93,6 +96,7 @@ function initial(): Book {
       )
     const raw = localStorage.getItem(storageKey)
     if (raw) return JSON.parse(raw)
+    uninitialized = true
   } catch {
     failed = true
   }
@@ -229,8 +233,12 @@ function App({ first }: { first: Book }) {
     [symbol, setSymbol] = useState(''),
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
     [link, setLink] = useState<string>()
-  const [hidden, setHidden] = useState(false),
-    [problem, setProblem] = useState(failed)
+  const [hidden, setHidden] = useState(false)
+  const [problem, setProblem] = useState(
+    failed ? 'Archivio locale non leggibile. I dati originali non sono stati sostituiti.' : '',
+  )
+  const saving = useRef(false)
+  const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(true)
   const [compact, setCompact] = useState(false)
@@ -297,20 +305,40 @@ function App({ first }: { first: Book }) {
     setLink(position?.id)
     show('Cerca')
   }
-  function commit(next: Book) {
+  function leaveDossier() {
+    if (
+      dirtyThesis.current &&
+      !window.confirm('Uscire senza salvare la tesi? Annulla per tornare alla bozza.')
+    )
+      return false
+    dirtyThesis.current = false
+    return true
+  }
+  async function commit(next: Book) {
+    if (saving.current) return
+    saving.current = true
+    let message = ''
+    try {
+      if (device) await device.postMessage({ action: 'save', text: JSON.stringify(next) })
+      else if (
+        !(await withArchiveLock(storageKey, () =>
+          saveIfCurrent(localStorage, storageKey, book, next, uninitialized && first === book),
+        ))
+      )
+        message =
+          'Archivio modificato in un’altra scheda. Salvataggio bloccato: copia le modifiche in corso e ricarica Meridian prima di riprovare.'
+    } catch {
+      message = 'Salvataggio non riuscito. Controlla la memoria del dispositivo prima di riprovare.'
+    } finally {
+      saving.current = false
+    }
+    setProblem(message)
+    if (message) {
+      window.alert(message)
+      return
+    }
+    dirtyThesis.current = false
     if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) feed.configure()
-    if (device)
-      device
-        .postMessage({ action: 'save', text: JSON.stringify(next) })
-        .then(() => setProblem(false))
-        .catch(() => setProblem(true))
-    else
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next))
-        setProblem(false)
-      } catch {
-        setProblem(true)
-      }
     setBook(next)
     show(null)
     if (dialog === 'Dati') go(0)
@@ -539,7 +567,9 @@ function App({ first }: { first: Book }) {
           </div>
         </div>
         {problem && (
-          <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
+          <p role="alert" className="error">
+            {problem}
+          </p>
         )}
         {historyFailed && book.fromPhoto && !book.activity && (
           <p role="alert" className="amber">
@@ -556,7 +586,7 @@ function App({ first }: { first: Book }) {
             {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
           </details>
         )}
-        {!book.demo && access.market && !feed.active && page === 0 && (
+        {!book.demo && access.market && !feed.active && (page === 0 || feed.changed) && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
             {feed.changed ? 'Codici aggiornati · Riconferma le quotazioni' : 'Verifica copertura EODHD'}
@@ -666,6 +696,7 @@ function App({ first }: { first: Book }) {
                 <BookOpen size={16} /> Diario · {book.activity.closed.length} posizioni chiuse
               </button>
             )}
+            <PeerDesk {...view} />
             <Positions {...view} />
           </>
         )}
@@ -681,7 +712,7 @@ function App({ first }: { first: Book }) {
           />
         )}
         {page === 5 && <Journal book={book} trade={trade} manual={manualJournal} />}
-        {page === 6 && <Research {...props} rows={stats.rows} initial={valuation} />}
+        {page === 6 && <Research key={valuation} {...props} rows={stats.rows} initial={valuation} />}
         {page === 7 && (
           <Markets
             initialTab={marketTab}
@@ -720,14 +751,21 @@ function App({ first }: { first: Book }) {
                     ? 'Fonti e impostazioni'
                     : dialog
           }
-          onClose={() => show(null)}
+          onClose={() => {
+            if (leaveDossier()) show(null)
+          }}
         >
           {dialog === 'Dossier' && chosen && (
             <Dossier
               {...props}
               s={chosen}
-              trade={() => show('Operazione')}
-              research={() => search(book.demo ? undefined : chosen)}
+              dirty={dirtyThesis}
+              trade={() => {
+                if (leaveDossier()) show('Operazione')
+              }}
+              research={() => {
+                if (leaveDossier()) search(book.demo ? undefined : chosen)
+              }}
             />
           )}
           {dialog === 'Dati' && (
