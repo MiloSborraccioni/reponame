@@ -159,7 +159,17 @@ export function FiscalTimeline({
           </b>{' '}
           periodi con tutte e tre le voci
         </span>
-        {last >= size && complete < archive.length && <span className="amber">Ambra: dati parziali</span>}
+        {complete < archive.length && (
+          <span className="amber">
+            {last >= size && 'Ambra: dati parziali · '}
+            {measures
+              .map(
+                ([key, label]) =>
+                  `${label} ${archive.filter((p) => Number.isFinite(p[key])).length}/${archive.length}`,
+              )
+              .join(' · ')}
+          </span>
+        )}
       </small>
     </div>
   )

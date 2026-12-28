@@ -40,13 +40,13 @@
   background: #061421;
   border: 1px solid #2b5366;
   color: var(--text);
-  min-height: 42px;
+  min-height: 44px;
   min-width: 0;
   padding: 0 8px;
   font-size: 13px;
 }
 .fiscal-jump button {
-  min-width: 40px;
+  min-width: 44px;
 }
 .fiscal-jump button:hover:not(:disabled) {
   border-color: var(--cyan);
@@ -110,14 +110,14 @@
   color: var(--mint);
 }
 .financials th button {
-  min-height: 42px;
+  min-height: 44px;
   text-align: inherit;
 }
 .financials .growth-strip .tabs {
   flex-wrap: wrap;
 }
 .financials .growth-strip .tabs button {
-  min-height: 40px;
+  min-height: 44px;
 }
 @container (max-width: 440px) {
   .fiscal-jump {

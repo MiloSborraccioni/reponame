@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { annualGrowth, financialSeries } from '../src/financialMetrics.ts'
+import { annualGrowth, financialSeries, latestIntervalDays } from '../src/financialMetrics.ts'
 
 const css = registerHooks({
   load(url, context, next) {
@@ -52,6 +52,16 @@ test('41 esercizi: selezione raggiungibile in ogni finestra, con omologo anche o
   assert.match(html, /41\/41/)
   assert.match(html, /31 dic 1985/)
   assert.equal(html.match(/<option/g)?.length, 41)
+})
+
+test('infrannuali: distingue una voce interamente assente da una copertura parziale', () => {
+  const periods = archive.map((p, i) => ({ ...p, fcf: null, income: i < 21 ? 0 : null }))
+  const html = renderToStaticMarkup(
+    createElement(FiscalTimeline, { archive: periods, selected: periods[0], annual: false, pick }),
+  )
+  assert.match(html, /Ricavi 41\/41 · Utile netto 21\/41 · Cassa libera 0\/41/)
+  assert.equal(latestIntervalDays([archive[0]]), null)
+  assert.equal(latestIntervalDays([archive[0], { ...archive[1], date: '2025-06-30' }]), 184)
 })
 
 test('crescita storica fino alla data scelta: niente esercizi futuri, buchi o cambi di valuta', () => {

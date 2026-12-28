@@ -57,9 +57,14 @@ function validEnd(date: string) {
 }
 
 // A vendor's "quarterly" container can also include half-year releases.
-export function hasQuarterlyCadence([latest, previous]: readonly Period[]) {
-  if (!latest || !previous) return false
-  const days = (Date.parse(latest.date) - Date.parse(previous.date)) / 86400000
+export function latestIntervalDays([latest, previous]: readonly Period[]) {
+  if (!latest || !previous || !validEnd(latest.date) || !validEnd(previous.date)) return null
+  return (Date.parse(latest.date) - Date.parse(previous.date)) / 86400000
+}
+
+export function hasQuarterlyCadence(periods: readonly Period[]) {
+  const days = latestIntervalDays(periods)
+  if (days === null) return false
   return days >= 75 && days <= 105
 }
 

@@ -182,6 +182,7 @@
   top: calc(100% + 10px);
   display: flex;
   gap: 4px;
+  white-space: nowrap;
 }
 .fl-caption {
   min-height: 20px;
@@ -281,11 +282,14 @@
   .fl-date {
     flex-direction: column;
     gap: 0;
-    font-size: 10px;
+    font-size: 11px;
   }
 }
-@container (max-width: 220px) {
+@container (max-width: 350px) {
   .fl-century {
     display: none;
+  }
+  .fl-date:has(.fl-century) > span::before {
+    content: '’';
   }
 }

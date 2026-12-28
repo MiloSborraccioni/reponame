@@ -20,7 +20,7 @@ import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
 import { FiscalTimeline, fiscalWindow, GrowthStrip } from './fiscalTimeline'
-import { financialSeries, hasQuarterlyCadence } from './financialMetrics'
+import { financialSeries, latestIntervalDays } from './financialMetrics'
 import { AnalystNote } from './analystNote'
 import { statementNote } from './statementNote'
 import { eventNote } from './marketNotes'
@@ -155,6 +155,7 @@ function Statements({
           ['Margine op. TTM', value(data.margin, '%')],
           ['ROE TTM', value(data.roe, '%')],
         ]
+  const interval = latestIntervalDays(data.quarterly)
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -171,9 +172,10 @@ function Statements({
         <small>
           Bilanci {data.statementCode} · {data.isin} · esercizi in {reportingCurrency(data)}. I prezzi restano
           su {data.code}. Nessuna conversione degli importi.
-          {['RR.LSE', 'NESN.SW'].includes(data.statementCode) &&
-            !hasQuarterlyCadence(data.quarterly) &&
-            ' Le pubblicazioni recenti sono semestrali.'}
+          {interval !== null &&
+            interval >= 150 &&
+            interval <= 210 &&
+            ' Le ultime due chiusure infrannuali disponibili distano circa sei mesi.'}
         </small>
       )}
       {!demo && !embedded && <Intraday code={data.code} isin={data.isin} />}

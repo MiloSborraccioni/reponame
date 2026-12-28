@@ -5,6 +5,7 @@ import type { Report } from './market.ts'
 
 const decimal = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 })
 const compact = new Intl.NumberFormat('it-IT', { notation: 'compact', maximumSignificantDigits: 4 })
+const units = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 })
 const precise = new Intl.NumberFormat('it-IT', { maximumSignificantDigits: 2, notation: 'scientific' })
 
 function number(n: number, signed = false) {
@@ -42,7 +43,11 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
       'Verifica la valuta del periodo prima di confrontare gli importi.',
     )
   context += ` · ${currency}`
-  const amount = (n: number) => `${compact.format(n || 0)} ${currency}`
+  const amount = (n: number) => {
+    const abs = Math.abs(n)
+    const format = abs >= 1000 ? compact : abs > 0 && abs < 0.01 ? precise : units
+    return `${format.format(n || 0)} ${currency}`
+  }
   const fact = (positive: boolean, text: string) => (positive ? positives : risks).push(text)
 
   const point = (key: FinancialMetric) => financialSeries([current], key, periods).points[0]
