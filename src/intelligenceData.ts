@@ -1,7 +1,7 @@
 import type { Catalysts } from '../server/catalysts.ts'
 import { intradayLimit, listing, type Quote } from './market.ts'
 import type { Position } from './book.ts'
-import { regularTime } from '../server/minutes.ts'
+import { regularTime } from './marketHours.ts'
 
 export type Reading = Catalysts & { quote: Quote | null }
 export type Edition = { at: number; readings: Reading[] }

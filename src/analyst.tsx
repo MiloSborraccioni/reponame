@@ -607,9 +607,9 @@ function Assistant({
         </div>
         <small>
           {desk === 'committee'
-            ? 'Cinque prospettive e sintesi con un solo modello.'
+            ? 'Consulta online: cinque prospettive in una risposta. Per pareri separati apri Comitato esteso, con limite e consenso dedicati.'
             : 'Un solo specialista.'}{' '}
-          Una richiesta API a pagamento, solo dopo conferma. Invia domanda, percentuali aggregate, indicatori
+          Ogni invio è a pagamento e richiede autorizzazione. Invia domanda, percentuali aggregate, indicatori
           e titoli dei comunicati. Note, spunte, quantità e importi restano sul dispositivo: non inserirli
           nella domanda.
         </small>

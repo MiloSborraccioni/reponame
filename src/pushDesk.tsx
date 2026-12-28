@@ -86,8 +86,8 @@ export function PushDesk() {
         <BellRing /> Avvisi a schermo bloccato
       </h2>
       <p>
-        Solo un richiamo a Intelligence, senza importi né nomi dei titoli. Richiede il monitoraggio
-        programmato sul server. Su iPhone apri la web app dalla schermata Home.
+        Solo un richiamo a Intelligence, senza importi né nomi dei titoli. Per riceverlo ad app chiusa,
+        autorizza il monitor e programma i controlli dal Mac. Su iPhone apri la web app dalla schermata Home.
       </p>
       {supported ? (
         <button className="secondary" disabled={!ready || busy} onClick={configure}>
