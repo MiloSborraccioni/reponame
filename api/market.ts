@@ -34,7 +34,11 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
-  if (input?.action === 'eulerScreen' || input?.action === 'eulerReport') {
+  if (
+    input?.action === 'eulerScreen' ||
+    input?.action === 'eulerReport' ||
+    input?.action === 'eulerCatalog'
+  ) {
     try {
       return json(await eulerQuery(input))
     } catch (e) {

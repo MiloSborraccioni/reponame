@@ -2,7 +2,7 @@ import { gunzipSync } from 'node:zlib'
 import snapshot from './equities.json' with { type: 'json' }
 import { validIsin } from '../src/isin.ts'
 import { inArea } from '../src/geography.ts'
-import { listingRank, searchKey } from '../src/listingSearch.ts'
+import { directoryCode, listingRank, searchKey } from '../src/listingSearch.ts'
 
 const capitals = ['Mega Cap', 'Large Cap', 'Mid Cap', 'Small Cap', 'Micro Cap', 'Nano Cap', '']
 const home: Record<string, string> = {
@@ -81,6 +81,26 @@ export function milanDirectory() {
   return (milan ??= index
     .map(({ item }) => item)
     .filter((item) => item.mic === 'XMIL' && item.currency === 'EUR' && item.symbol.endsWith('.MI')))
+}
+
+// Resolve the application code to exactly one catalog listing. The provider's
+// native symbol (e.g. SAP.DE) is not always the screener code (SAP.XETRA).
+const catalogs = new Map<string, Map<string, Equity>>()
+export function eulerDirectory(venue: string) {
+  const cached = catalogs.get(venue)
+  if (cached) return cached
+  index ??= build()
+  const listings = new Map<string, Equity>()
+  const seen = new Set<string>()
+  for (const { item } of index) {
+    const code = directoryCode(item)
+    if (!code.endsWith(`.${venue}`)) continue
+    if (seen.has(code)) listings.delete(code)
+    else if (item.isin) listings.set(code, item)
+    seen.add(code)
+  }
+  catalogs.set(venue, listings)
+  return listings
 }
 
 // Rank exact symbols before prefixes, and prefixes before words within a company name.

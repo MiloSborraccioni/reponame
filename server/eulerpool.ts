@@ -1,7 +1,7 @@
 import { calendarDate } from '../src/book.ts'
-import { validIsin } from '../src/isin.ts'
-import { marketDate, validCode, type Candidate, type Period, type Report } from '../src/market.ts'
-import { milanDirectory, type Equity } from './directory.ts'
+import { directoryCode } from '../src/listingSearch.ts'
+import { marketDate, validCode, venues, type Candidate, type Period, type Report } from '../src/market.ts'
+import { eulerDirectory, type Equity } from './directory.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -64,15 +64,15 @@ async function load(resource: Resource, item: Equity) {
 function matches(r: Row, item: Equity) {
   return (
     (!r.isin || r.isin === item.isin) &&
-    (!r.ticker || r.ticker === item.symbol || r.ticker === item.symbol.slice(0, -3)) &&
-    (!r.currency || r.currency === 'EUR')
+    (!r.ticker || r.ticker === item.symbol || r.ticker === item.symbol.split('.')[0]) &&
+    (!r.currency || r.currency === item.currency)
   )
 }
 
 function metricsFor(item: Equity, raw: unknown) {
   const metrics = row(raw)
-  if (metrics.isin !== item.isin || metrics.currency !== 'EUR' || !matches(metrics, item))
-    throw new EulerError('ISIN, ticker o valuta non coerenti con la quotazione di Milano.')
+  if (metrics.isin !== item.isin || metrics.currency !== item.currency || !matches(metrics, item))
+    throw new EulerError('ISIN, ticker o valuta non coerenti con il listino selezionato.')
   return {
     pe: number(row(metrics.valuation).pe),
     cap: million(row(metrics.valuation).marketCap),
@@ -108,10 +108,10 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
     sorted[start + 6]?.date === sessions[5].date ||
     Date.parse(last.date) - Date.parse(String(sessions[5].date)) > 10 * 86400000
   )
-    throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR su Milano.')
+    throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR sul listino.')
   const price = Number(last.adjusted_close)
   return {
-    code: item.symbol,
+    code: directoryCode(item),
     name: item.name,
     sector: item.sector,
     date: last.date,
@@ -159,7 +159,8 @@ export function eulerReport(
   const flows = periods(cash, item, today)
   const annual = periods(data.kpi, item, today).slice(0, 8)
   const yearly = annual.map((r): Period => {
-    if (r.currency !== 'EUR') throw new EulerError('Valuta di bilancio non verificabile in EUR.')
+    if (r.currency !== item.currency)
+      throw new EulerError(`Valuta di bilancio non verificabile in ${item.currency}.`)
     const income = number(r.netIncome)
     const matches = flows.filter((f) => f.period === r.period)
     const flow = matches.length === 1 ? matches[0] : undefined
@@ -169,7 +170,7 @@ export function eulerReport(
       liquid = number(r.cashShortTermInvestments)
     return {
       date: r.period,
-      currency: 'EUR',
+      currency: item.currency,
       filed: null,
       revenue: number(r.revenue),
       operating: number(r.ebit),
@@ -186,7 +187,7 @@ export function eulerReport(
     .slice(0, 8)
     .map((r): Period => ({
       date: r.period,
-      currency: 'EUR',
+      currency: item.currency,
       filed: null,
       revenue: million(r.revenue),
       operating: million(r.ebit),
@@ -198,10 +199,10 @@ export function eulerReport(
       fcf: null,
     }))
   return {
-    code: item.symbol,
+    code: directoryCode(item),
     name: item.name,
     isin: item.isin,
-    exchange: 'MI',
+    exchange: directoryCode(item).split('.')[1],
     asOf: today,
     source: 'Eulerpool',
     pe: metricsFor(item, metrics).pe,
@@ -218,14 +219,22 @@ export async function eulerQuery(input: unknown) {
   const body = row(input)
   const { code, action } = body
   if (
+    action === 'eulerCatalog' &&
+    Object.keys(body).length === 2 &&
+    typeof body.venue === 'string' &&
+    Object.hasOwn(venues, body.venue) &&
+    body.venue !== 'US'
+  )
+    return { items: Array.from(eulerDirectory(body.venue).values()) }
+  if (
     Object.keys(body).length !== 2 ||
     !validCode(code) ||
-    !code.endsWith('.MI') ||
+    (code.endsWith('.US') && action !== 'eulerReport') ||
     (action !== 'eulerScreen' && action !== 'eulerReport')
   )
     throw new EulerError('Richiesta non valida.', 400)
-  const item = milanDirectory().find((r) => r.symbol === code)
-  if (!item || !validIsin(item.isin)) throw new EulerError('Quotazione di Milano non identificata.', 400)
+  const item = eulerDirectory(code.split('.')[1]).get(code)
+  if (!item) throw new EulerError('Quotazione non identificata in modo univoco nel catalogo.', 400)
   const today = marketDate(code, Date.now())
   const metrics = await load('metrics', item)
   metricsFor(item, metrics)
