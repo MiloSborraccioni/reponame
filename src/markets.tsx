@@ -667,6 +667,7 @@ function Explorer({
               )}
               <EulerTrial
                 venue={venue}
+                eod={enabled}
                 priority={gaps}
                 configured={eulerpool}
                 busy={busy}

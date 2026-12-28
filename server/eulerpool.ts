@@ -2,6 +2,8 @@ import { calendarDate } from '../src/book.ts'
 import { directoryCode } from '../src/listingSearch.ts'
 import { marketDate, validCode, venues, type Candidate, type Period, type Report } from '../src/market.ts'
 import { eulerDirectory, type Equity } from './directory.ts'
+import { recoverObservation, ProviderError } from './eod.ts'
+import { opportunities } from '../src/opportunities.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -206,7 +208,7 @@ export function eulerReport(
     exchange: directoryCode(item).split('.')[1],
     asOf: today,
     source: 'Eulerpool',
-    pe: metricsFor(item, metrics).pe,
+    pe: metrics === null ? null : metricsFor(item, metrics).pe,
     growth: null,
     roe: null,
     margin: null,
@@ -237,9 +239,36 @@ export async function eulerQuery(input: unknown) {
   const item = eulerDirectory(code.split('.')[1]).get(code)
   if (!item) throw new EulerError('Quotazione non identificata in modo univoco nel catalogo.', 400)
   const today = marketDate(code, Date.now())
-  const metrics = await load('metrics', item)
-  metricsFor(item, metrics)
-  if (action === 'eulerScreen') return eulerCandidate(item, metrics, await load('candles', item), today)
+  if (action === 'eulerScreen') {
+    let candidate: Candidate | undefined
+    let failure: EulerError | undefined
+    try {
+      const metrics = await load('metrics', item)
+      metricsFor(item, metrics)
+      candidate = eulerCandidate(item, metrics, await load('candles', item), today)
+      const { excluded } = opportunities([candidate], code.split('.')[1], today)
+      if (!excluded.stale && !excluded.missing && !excluded.invalid) return candidate
+    } catch (e) {
+      if (!(e instanceof EulerError) || e.status !== 422) throw e
+      failure = e
+    }
+    if (process.env.EODHD_API_TOKEN?.trim()) {
+      try {
+        const observation = await recoverObservation(code)
+        if (observation) return observation
+      } catch (e) {
+        if (e instanceof ProviderError && [401, 402, 403, 429].includes(e.status))
+          throw new EulerError(`Recupero interrotto. ${e.message}`, e.status === 429 ? 429 : 502)
+      }
+    }
+    if (candidate) return candidate
+    throw failure
+  }
+  const metrics = await load('metrics', item).catch((e) => {
+    if (e instanceof EulerError && e.status === 422) return null
+    throw e
+  })
+  if (metrics !== null) metricsFor(item, metrics)
   const bundle = await load('kpi', item)
   // A missing supplementary series must not erase the issuer's annual accounts.
   // Preserve quota, authorization and identity failures as errors.

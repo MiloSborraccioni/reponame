@@ -270,6 +270,12 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
             </div>
           </dl>
           <small>Per titolo · La ricerca nel listino non consuma quota Eulerpool.</small>
+          {services.market && services.eulerpool && (
+            <small>
+              Se servono dati aggiuntivi: fino a 2 richieste EODHD per ricostruire la scheda di mercato oppure
+              1 per il bilancio.
+            </small>
+          )}
           {services.eulerpool && navigate && (
             <button className="primary" onClick={() => navigate('Eulerpool')}>
               Apri Eulerpool <ArrowRight aria-hidden />

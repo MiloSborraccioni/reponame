@@ -312,10 +312,11 @@ export function Opportunities({
         <summary>Metodo{total > 0 && ` · ${ideas.length} candidati su ${total} titoli`}</summary>
         {euler && (
           <p>
-            Il confronto usa soltanto i titoli esaminati in questa prova, non tutto il listino. Prezzo ed EPS
-            provengono da Eulerpool. Se il bilancio è incompleto si prova l’altra fonte, se disponibile. Il
-            secondo P/E è quello del bilancio indicato nella scheda. La variazione usa le ultime sei chiusure
-            definitive disponibili in un massimo di dieci giorni, senza ricostruire eventuali sedute mancanti.
+            Il confronto usa soltanto i titoli esaminati della stessa fonte, non tutto il listino. Prezzo ed
+            EPS provengono da Eulerpool o, in caso di recupero, entrambi da EODHD. Se il bilancio è incompleto
+            si prova l’altra fonte, se disponibile. Il secondo P/E è quello del bilancio indicato nella
+            scheda. La variazione usa le ultime sei chiusure definitive disponibili in un massimo di dieci
+            giorni, senza ricostruire eventuali sedute mancanti.
           </p>
         )}
         <p>
@@ -535,7 +536,7 @@ export function Opportunities({
                       source={
                         demo
                           ? undefined
-                          : `Prezzo ${euler ? 'Eulerpool' : 'EODHD'} · Bilancio ${(checks[idea.code] as Report).source ?? 'EODHD'}`
+                          : `Prezzo ${idea.recoveredBy ?? (euler ? 'Eulerpool' : 'EODHD')} · Bilancio ${(checks[idea.code] as Report).source ?? 'EODHD'}`
                       }
                       {...actions}
                     />
@@ -588,7 +589,7 @@ export function Opportunities({
       )}
       {euler && rows && rows.length > 0 && (
         <details className="euler-results" open={rows.length <= 6}>
-          <summary>Dati Eulerpool · {rows.length} titoli analizzati</summary>
+          <summary>Dati di mercato · {rows.length} titoli analizzati</summary>
           <small>
             Bilancio anche fuori selezione: fino a 4 richieste Eulerpool{savePair && ' e 1 EODHD'} per titolo.
             Aprirlo non modifica i criteri.
@@ -601,7 +602,8 @@ export function Opportunities({
               return (
                 <li key={r.code}>
                   <span>
-                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'}
+                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'} ·{' '}
+                    {r.recoveredBy ? 'Recuperato da EODHD' : 'Eulerpool'}
                     <small>
                       {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
                       {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}

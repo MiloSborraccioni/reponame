@@ -81,6 +81,7 @@ export const validLookup = (query: unknown): query is string =>
 export type Candidate = {
   code: string
   isin?: string
+  recoveredBy?: 'EODHD'
   name: string
   sector: string
   date: string

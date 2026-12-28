@@ -26,7 +26,13 @@ function sectorBenchmark(stock: Observation, sample: Observation[]) {
   const sector = stock.sector.trim().toLowerCase()
   if (!sector || ['-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(sector)) return null
   const values = sample
-    .filter((s) => s !== stock && s.date === stock.date && s.sector.trim().toLowerCase() === sector)
+    .filter(
+      (s) =>
+        s !== stock &&
+        s.recoveredBy === stock.recoveredBy &&
+        s.date === stock.date &&
+        s.sector.trim().toLowerCase() === sector,
+    )
     .map((s) => s.pe)
     .sort((a, b) => a - b)
   const peers = values.length

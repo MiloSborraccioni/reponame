@@ -16,6 +16,8 @@ import { catalysts } from './catalysts.ts'
 import { validIsin } from '../src/isin.ts'
 import type { Coverage } from '../src/coverage.ts'
 import { milanBoard, milanListing } from './milan.ts'
+import { eulerDirectory } from './directory.ts'
+import { rules } from '../src/opportunities.ts'
 
 type Row = Record<string, unknown>
 const row = (v: unknown): Row => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Row) : {})
@@ -419,8 +421,90 @@ async function inspect(code: string): Promise<Coverage> {
   }
 }
 
-function statements(code: string) {
-  return load(`fundamentals/${code}`, {}, 3600000, (d) => parseReport(d, code))
+function fundamentals(code: string) {
+  return load(`fundamentals/${code}`, {}, 3600000, (data) => {
+    const general = row(row(data).General)
+    const highlights = row(row(data).Highlights)
+    return {
+      report: parseReport(data, code),
+      currency: text(general.CurrencyCode),
+      cap: num(highlights.MarketCapitalization),
+      eps: num(highlights.EarningsShare),
+      yieldPct: percent(highlights.DividendYield),
+    }
+  })
+}
+
+async function statements(code: string) {
+  return (await fundamentals(code)).report
+}
+
+// A missing price series must not force us to use a stale close or estimate an
+// EPS. Rebuild the whole observation on one source, outside the bulk screener.
+export async function recoverObservation(code: string): Promise<Candidate | null> {
+  if (!validCode(code) || code.endsWith('.US')) return null
+  const venue = code.split('.')[1]
+  const item = eulerDirectory(venue).get(code)
+  if (!item) return null
+  const { report, currency, cap, eps, yieldPct } = await fundamentals(code)
+  const to = marketDate(code, Date.now())
+  if (
+    report.exchange !== venue ||
+    report.isin !== item.isin ||
+    currency !== 'EUR' ||
+    !cap ||
+    cap < 0 ||
+    eps === null ||
+    !sessionDate(report.asOf) ||
+    report.asOf > to ||
+    Date.parse(to) - Date.parse(report.asOf) > 210 * 86400000
+  )
+    return null
+  const series = await load(
+    `eod/${code}`,
+    { from: monthsBefore(to, 1), to, period: 'd', order: 'd' },
+    900000,
+    (data) => {
+      if (!Array.isArray(data)) return []
+      return data
+        .map(row)
+        .map((r) => ({ date: sessionDate(r.date), price: num(r.adjusted_close) }))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 7)
+    },
+  )
+  const bars = series.slice(0, 6)
+  if (
+    bars.length !== 6 ||
+    bars.some(
+      ({ date, price }) =>
+        !date ||
+        date > to ||
+        [0, 6].includes(new Date(date).getUTCDay()) ||
+        !price ||
+        price < 0 ||
+        price > 1e12,
+    ) ||
+    new Set(bars.map((b) => b.date)).size !== 6 ||
+    series[6]?.date === bars[5].date ||
+    Date.parse(to) - Date.parse(bars[0].date) > rules.days * 86400000 ||
+    Date.parse(bars[0].date) - Date.parse(bars[5].date) > 10 * 86400000
+  )
+    return null
+  const price = bars[0].price!
+  return {
+    code,
+    isin: item.isin,
+    name: item.name,
+    sector: item.sector,
+    price,
+    eps,
+    cap,
+    yieldPct,
+    date: bars[0].date,
+    week: (price / bars[5].price! - 1) * 100,
+    recoveredBy: 'EODHD',
+  }
 }
 
 export function marketQuery(input: unknown) {

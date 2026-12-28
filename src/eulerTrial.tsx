@@ -15,6 +15,7 @@ export const emptyTrial: Trial = { rows: [], errors: {}, checks: {} }
 type Props = {
   venue: string
   priority: string[]
+  eod: boolean
   configured: boolean
   busy: boolean
   checking: (busy: boolean) => void
@@ -27,6 +28,7 @@ type Props = {
 export function EulerTrial({
   venue,
   priority,
+  eod,
   configured,
   busy,
   checking,
@@ -146,8 +148,11 @@ export function EulerTrial({
         <a href="https://eulerpool.com" target="_blank" rel="noreferrer">
           Eulerpool
         </a>
-        , senza passare da EODHD. Cerca un titolo o un settore. Per confrontare i multipli sopra 16× servono
-        almeno altri cinque titoli validi dello stesso settore e della stessa data.
+        .{' '}
+        {eod &&
+          'Se mancano dati, Meridian prova a ricostruire la scheda con lo storico e i fondamentali EODHD.'}{' '}
+        Cerca un titolo o un settore. Per confrontare i multipli sopra 16× servono almeno altri cinque titoli
+        validi dello stesso settore e della stessa data.
       </p>
       <label>
         Nome, ticker, ISIN o settore
@@ -205,7 +210,10 @@ export function EulerTrial({
             <button className="primary" disabled={busy} onClick={() => void scan(next)}>
               {next.length === 1 ? `Analizza ${directoryCode(next[0])}` : `Analizza ${next.length} titoli`}
             </button>
-            <small>Fino a {2 * next.length} richieste · solo ticker e ISIN</small>
+            <small>
+              Fino a {2 * next.length} richieste Eulerpool
+              {eod && ` + ${2 * next.length} EODHD solo per recupero`} · solo ticker e ISIN
+            </small>
           </div>
         </>
       ) : (
