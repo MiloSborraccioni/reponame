@@ -1,0 +1,180 @@
+.brief-mixer {
+  container-type: inline-size;
+  min-width: 0;
+  padding: clamp(10px, 2vw, 20px);
+  overflow: hidden;
+  border: 1px solid #25516b;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 4% 0, #0a4866a8, transparent 55%), linear-gradient(115deg, #081f33, #081521);
+  box-shadow: inset 0 1px #8edfff22;
+}
+.analyst > .brief-mixer {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 12px;
+}
+.bm-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.bm-title svg,
+.bm-title strong {
+  color: var(--cyan);
+}
+.bm-title strong {
+  font: 500 17px var(--mono);
+}
+.bm-title small {
+  font: 500 10px var(--mono);
+  color: var(--mint);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.bm-channels {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 10px;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 24px, #5597c222 24px 25px) center / 100% 101px no-repeat,
+    #040f1aec;
+  border: 1px solid #234559;
+  padding: 4px;
+  box-shadow: inset 0 4px 14px #0007;
+}
+.bm-channels button {
+  --beam: #43dfff;
+  display: grid;
+  grid-template-rows: auto 100px auto;
+  justify-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #c3dded;
+  font-size: clamp(11px, 3.7cqi, 13px);
+}
+.bm-channels button:nth-child(2) {
+  --beam: #699fff;
+}
+.bm-channels button:nth-child(3) {
+  --beam: #ffc273;
+}
+.bm-channels button:nth-child(4) {
+  --beam: #ad9aff;
+}
+.bm-channels button:nth-child(5) {
+  --beam: var(--mint);
+}
+.bm-channels button[aria-pressed='true'] {
+  border-color: var(--beam);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--beam) 24%, transparent), transparent);
+  color: white;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--beam) 15%, transparent);
+}
+.bm-channels button:focus-visible {
+  outline-color: white;
+}
+.bm-channels button b {
+  color: var(--beam);
+  font: 500 clamp(10px, 3.6cqi, 13px) var(--mono);
+}
+.bm-meter {
+  position: relative;
+  width: min(55%, 34px);
+  height: 100%;
+  color: var(--beam);
+}
+.bm-meter::before,
+.bm-meter i {
+  position: absolute;
+  content: '';
+  inset: auto 0 0;
+  height: 100%;
+  background: #193144;
+  mask-image: repeating-linear-gradient(to top, black 0 3px, transparent 3px 5px);
+}
+.bm-meter i {
+  background: linear-gradient(0deg, color-mix(in srgb, currentColor 48%, #031e38), currentColor);
+  transform-origin: bottom;
+}
+.bm-meter strong {
+  position: absolute;
+  left: -12%;
+  width: 124%;
+  height: 3px;
+  border-radius: 3px;
+  box-shadow: 0 0 9px;
+  background: currentColor;
+}
+.bm-channels [aria-pressed='true'] strong {
+  background: white;
+  box-shadow:
+    0 0 4px 2px,
+    0 0 15px 3px;
+}
+.bm-readout {
+  align-self: center;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.bm-readout p {
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--mint);
+  color: #e3f8ff;
+}
+.bm-readout button {
+  margin-top: 10px;
+  min-height: 44px;
+  width: 100%;
+  background: #0e3247;
+  border: 1px solid #216382;
+  border-radius: 9px;
+  color: var(--cyan);
+  font-weight: 600;
+}
+.analyst > .brief-mixer .bm-readout {
+  margin-top: 0;
+}
+@media (min-width: 760px) {
+  .analyst > .brief-mixer {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+  .analyst > .brief-mixer .bm-readout {
+    padding: 18px;
+    border-left: 1px solid #23516a;
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bm-meter i {
+    animation: bm-rise 460ms ease-out;
+    transition: height 260ms;
+  }
+  .bm-meter strong {
+    transition: bottom 260ms;
+  }
+  .bm-channels [aria-pressed='true'] .bm-meter {
+    animation: bm-lock 270ms ease-out;
+  }
+  @keyframes bm-rise {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes bm-lock {
+    from {
+      filter: brightness(2);
+      transform: scaleX(1.2);
+    }
+  }
+}

@@ -1,0 +1,288 @@
+.thesis-deck {
+  --slide: 0;
+  container-type: inline-size;
+  overflow: hidden;
+  padding: 0 12px 16px;
+  background: radial-gradient(ellipse at 50% 40%, #10405b, transparent 69%);
+  overflow-wrap: anywhere;
+}
+.td-stage,
+.td-controls {
+  max-width: 530px;
+  margin: auto;
+  position: relative;
+}
+.td-stage {
+  perspective: 1050px;
+  isolation: isolate;
+}
+.td-stack {
+  margin-block: 25px 8px;
+  touch-action: pan-y pinch-zoom;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.td-stage[data-drag] {
+  cursor: grabbing;
+}
+.td-face,
+.td-back {
+  border-radius: 20px;
+  border: 1px solid #4094b6;
+  box-shadow:
+    inset 0 1px 1px #c6f8ff55,
+    0 12px 28px #0008;
+}
+.td-back {
+  display: block;
+  align-content: start;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, #10445c, #0d2134 65%, #114461);
+  transform: translate3d(2%, -6%, -52px) rotateY(-8deg) rotateZ(3deg);
+  padding: 36px 20px;
+  text-align: right;
+  color: #c0faff;
+  font: 22px var(--mono);
+}
+.td-back:is(:hover, :focus-visible) {
+  border-color: var(--cyan);
+  color: white;
+}
+.td-prev {
+  background: linear-gradient(140deg, #15365f, #0a1c32);
+  transform: translate3d(-3%, -9%, -96px) rotateY(8deg) rotateZ(-3deg);
+  text-align: left;
+}
+.td-stage[data-drag='left'] .td-next,
+.td-stage[data-drag='right'] .td-prev {
+  z-index: 1;
+}
+.td-face {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  padding: clamp(13px, 4cqi, 21px);
+  background:
+    linear-gradient(110deg, transparent 24%, #9efaff14 50%, transparent 74%) calc(50% - var(--slide) * 100%)
+      0 / 190% 100%,
+    radial-gradient(ellipse at 90% 0, #14637966, transparent 53%),
+    linear-gradient(150deg, #123853, #081b30 48%, #0a2135);
+  transform: translateX(calc(var(--slide) * 82%)) rotateY(calc(var(--slide) * 23deg))
+    rotateZ(calc(var(--slide) * 9deg));
+}
+.td-engraving {
+  position: absolute;
+  top: -12px;
+  right: -28px;
+  width: 78%;
+  height: 135px;
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 0.85;
+  opacity: 0.4;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent, #000 55%);
+}
+.td-meta,
+.td-meta > span,
+.td-name,
+.td-prices > div,
+.td-body > small,
+.td-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.td-meta {
+  font-size: 12px;
+  color: #b8d8eb;
+  flex-wrap: wrap;
+}
+.td-meta > span {
+  color: var(--cyan);
+  font: 500 11px var(--mono);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.td-meta > b {
+  background: #061724db;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid #87ccff38;
+  font-size: 11px;
+}
+.td-name {
+  margin: 9px 0 2px;
+  text-shadow: 0 2px 6px #051420;
+}
+.td-name strong {
+  font-size: clamp(25px, 9cqi, 36px);
+  letter-spacing: -1px;
+}
+.td-name b {
+  font: 500 17px var(--mono);
+  text-align: right;
+  flex-shrink: 0;
+}
+.td-name small,
+.td-company {
+  color: #c7e6f9;
+}
+.td-company {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.td-prices {
+  background: #031422a8;
+  border-radius: 12px;
+  border: 1px solid #9ee8ff26;
+  padding: 10px;
+  margin: 13px 0;
+  font: 500 clamp(11px, 3.8cqi, 15px) var(--mono);
+}
+.td-prices small,
+.td-limits {
+  font:
+    11px 'Inter Variable',
+    sans-serif;
+  color: #b5cedf;
+}
+.td-prices small {
+  margin-bottom: 3px;
+}
+.td-prices > div:first-child span:nth-child(2) {
+  text-align: center;
+  color: var(--cyan);
+}
+.td-prices span:last-child {
+  text-align: right;
+}
+.td-rail {
+  position: relative;
+  margin: 14px 0 6px;
+  height: 3px;
+  background: #34516a;
+}
+.td-rail > * {
+  position: absolute;
+  height: 100%;
+}
+.td-rail b {
+  height: 11px;
+  width: 2px;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+.td-rail strong {
+  width: 11px;
+  height: 11px;
+  background: var(--cyan);
+  border-radius: 50%;
+  border: 2px solid #06293f;
+  box-shadow: 0 0 10px var(--cyan);
+  transform: translateX(-50%);
+}
+.td-limits {
+  padding-top: 6px;
+}
+.td-limits b {
+  font-family: var(--mono);
+}
+.td-body .td-meta span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.td-body p,
+.td-body > small span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.td-body p {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-line-clamp: 4;
+}
+.td-body > small {
+  margin-top: 8px;
+  color: #b5cedf;
+  justify-content: flex-start;
+  line-height: 1.45;
+}
+.td-body > small span {
+  -webkit-line-clamp: 2;
+}
+.td-body > small svg {
+  color: var(--mint);
+}
+.td-controls {
+  margin-top: 10px;
+}
+.td-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 13px;
+  color: var(--cyan);
+  background: #102e44;
+  border: 1px solid #315269;
+}
+.td-controls > span {
+  font: 12px var(--mono);
+  text-align: center;
+}
+.td-controls > span > span {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.td-controls .td-edit {
+  flex: 1;
+  margin-left: 4px;
+  background: linear-gradient(110deg, #63eaff, #5bffcd);
+  color: #062139;
+  font-size: 13px;
+  font-weight: 650;
+}
+.td-controls button:active {
+  filter: brightness(0.82);
+}
+@container (min-width: 660px) {
+  .td-stack {
+    max-width: min(64cqi, 530px);
+    margin-block: 18px;
+  }
+  .td-back {
+    transform: translate3d(min(22cqi, 205px), 1%, -128px) rotateY(-24deg) rotateZ(4deg);
+  }
+  .td-prev {
+    transform: translate3d(max(-22cqi, -205px), 1%, -128px) rotateY(24deg) rotateZ(-4deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .td-stage:not([data-drag]) .td-face {
+    transition: transform 260ms ease-out;
+  }
+  .td-stack .td-face {
+    animation: td-lift 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes td-lift {
+    from {
+      transform: translate3d(0, -12px, -96px) rotateX(13deg);
+      opacity: 0.5;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .td-face {
+    transform: none;
+    background-position: center;
+  }
+}
