@@ -5,6 +5,7 @@ import { marketDate, type Quote } from '../src/market.ts'
 import type { MilanBoard } from '../src/milan.ts'
 import { euronextFiles, onEuronext, type EuronextVenue, type OfficialPrice } from '../src/official.ts'
 import { sessionDates } from '../src/session.ts'
+import { suggestedMic } from '../src/sixData.ts'
 
 // The combined MiFIR file can be truncated. Fetch the two public archives
 // separately without sending symbols, credentials or portfolio data.
@@ -18,12 +19,14 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw Error('File Euronext non disponibile o non valido.')
 }
 
+class AbsentDay extends Error {}
 async function download(period: Period, now: number, exchange: EuronextVenue) {
   const response = await fetch(`${url}/${period}/${euronextFiles[exchange][0]}`, {
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
     cache: 'no-store',
   })
+  if (response.status === 404) throw new AbsentDay()
   check(response.ok && response.body && Number(response.headers.get('content-length')) <= maxZip)
   const chunks: Uint8Array[] = []
   let size = 0
@@ -164,8 +167,9 @@ export function parseMilanFile(zip: Buffer, now: number, exchange: EuronextVenue
   return latest
 }
 
-type Batch = { prices?: Map<string, Quote>; checkedAt: number }
+type Batch = { prices?: Map<string, Quote>; checkedAt: number; absent?: boolean }
 const cache = new Map<string, { date: string; expires: number; result: Promise<Batch> }>()
+const overnight = new Map<EuronextVenue, { date: string; at: number; prices: Map<string, Quote> }>()
 
 function trades(period: Period, now: number, date: string, exchange: EuronextVenue): Promise<Batch> {
   const key = exchange + period
@@ -176,9 +180,9 @@ function trades(period: Period, now: number, date: string, exchange: EuronextVen
     expires: now + (period === 'CURRENT_TRADING_DAY' ? 60_000 : 15 * 60_000),
     result: download(period, now, exchange)
       .then((prices) => ({ prices, checkedAt: Date.now() }))
-      .catch(() => {
+      .catch((e) => {
         entry.expires = now + 30_000
-        return { checkedAt: Date.now() }
+        return { checkedAt: Date.now(), absent: e instanceof AbsentDay }
       }),
   }
   cache.set(key, entry)
@@ -191,12 +195,30 @@ async function milanTrades(now: number, exchange: EuronextVenue = 'MI') {
     trades('CURRENT_TRADING_DAY', now, date, exchange),
     trades('PREVIOUS_TRADING_DAY', now, date, exchange),
   ])
+  // During the rollover CURRENT can return 404 while PREVIOUS still
+  // points to an older session. Keep at most one post-market file per
+  // venue in memory. Never fill holes in a replacement file or live session.
+  const session = sessionDates('.' + exchange, now)
+  const matches = (q: Quote) => marketDate(q.code, q.timestamp) === session.date
+  if (!session.live && session.date === date && current.prices && [...current.prices.values()].some(matches))
+    overnight.set(exchange, { date, at: now, prices: current.prices })
+  const saved = overnight.get(exchange)
+  const useSaved =
+    current.absent &&
+    !session.live &&
+    session.date < date &&
+    saved?.date === session.date &&
+    now > saved.at &&
+    now - saved.at < 18 * 3600000 &&
+    previous.prices &&
+    ![...previous.prices.values()].some(matches)
   return {
+    savedAt: useSaved ? saved.at : undefined,
     checkedAt: Math.max(current.checkedAt, previous.checkedAt),
     unavailable: !current.prices && !previous.prices,
     quote(code: string, session?: string) {
       let latest: Quote | undefined
-      for (const batch of [current, previous]) {
+      for (const batch of [useSaved && session === saved.date ? saved : current, previous]) {
         const q = batch.prices?.get(code)
         if (!q || q.timestamp > now || (session !== undefined && marketDate(code, q.timestamp) !== session))
           continue
@@ -227,11 +249,12 @@ async function exchangePrices(
   exchange: EuronextVenue,
   codes: string[],
   now: number,
+  loaded?: Awaited<ReturnType<typeof milanTrades>>,
 ): Promise<OfficialPrice[]> {
   const catalog = eulerDirectory(exchange)
   const requested = [...new Set(codes)].filter((code) => catalog.has(code))
   if (!requested.length) return []
-  const batch = await milanTrades(now, exchange)
+  const batch = loaded ?? (await milanTrades(now, exchange))
   return requested.map((code) => {
     const isin = catalog.get(code)!.isin
     const { date, prior } = sessionDates(code, now)
@@ -239,6 +262,8 @@ async function exchangePrices(
     const result: OfficialPrice = { code, isin, source: 'Euronext' }
     if (quote?.isin === isin) {
       result.trade = { price: quote.price, timestamp: quote.timestamp }
+      if (batch.savedAt)
+        result.issue = 'Scambio della seduta da copia in memoria durante la rotazione dei file.'
       const previous = batch.quote(code, prior)
       if (previous?.isin === isin && previous.segment === quote.segment)
         result.priorTrade = { price: previous.price, timestamp: previous.timestamp }
@@ -252,19 +277,32 @@ async function exchangePrices(
 
 export async function tradeBoard(exchange: EuronextVenue, now: number) {
   const catalog = eulerDirectory(exchange)
-  const prices = await exchangePrices(exchange, [...catalog.keys()], now)
+  const batch = await milanTrades(now, exchange)
+  const prices = await exchangePrices(exchange, [...catalog.keys()], now, batch)
   const { date, prior } = sessionDates('.' + exchange, now)
+  function segment(code: string, isin: string) {
+    if (exchange !== 'MI') return
+    const quotes = [batch.quote(code, date), batch.quote(code, prior)].filter((q) => q !== undefined)
+    const known = suggestedMic(code, '')
+    const mic = known || quotes[0]?.segment
+    if (mic && quotes.every((q) => q.isin === isin && q.segment === mic)) return mic
+  }
   return {
     exchange,
     date,
     prior,
     requested: date,
-    issues: prices.some((p) => p.trade) ? [] : ['Nessuno scambio verificabile nei file Euronext.'],
+    issues: batch.savedAt
+      ? ['File in rotazione: scambi della seduta da copia in memoria.']
+      : prices.some((p) => p.trade)
+        ? []
+        : [`Nessuno scambio verificabile per il ${date} nei file Euronext. Non uso altre date.`],
     rows: prices.map((p) => ({
       code: p.code,
       isin: p.isin,
       name: catalog.get(p.code)!.name,
       currency: 'EUR',
+      segment: segment(p.code, p.isin),
       trade: p.trade,
       priorTrade: p.priorTrade,
       close: null,

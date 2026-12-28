@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
 import { marketQuery } from '../server/eod.ts'
-import { milanBoard, milanListing, milanPrices, milanSegment, parseMilanFile } from '../server/milan.ts'
+import {
+  milanBoard,
+  milanListing,
+  milanPrices,
+  milanSegment,
+  parseMilanFile,
+  tradeBoard,
+} from '../server/milan.ts'
 import { milanDirectory, searchDirectory } from '../server/directory.ts'
 import { analyze, makeBook } from '../src/book.ts'
 import { feedMapping, markedBook, type Quote } from '../src/market.ts'
@@ -298,6 +305,36 @@ test('prima dell’apertura vale la data della seduta, non il nome del file', as
   assert.equal(price.trade?.timestamp, Date.parse('2026-12-28T16:00:00Z'))
   const [open] = await milanPrices(['ENEL.MI'], at + 3 * 3600000)
   assert.equal(open.trade, undefined)
+})
+
+test('Milano: rotazione notturna con CURRENT 404, PREVIOUS vecchio e cache solo della seduta chiusa', async (t) => {
+  const at = Date.parse('2026-12-15T20:00Z')
+  let mode = 'closed'
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === previous) return new Response(file(trade({ TradingDateTime: '2026-12-14T16:35:00Z' })))
+    if (mode === 'closed') return new Response(file(trade({ TradingDateTime: '2026-12-15T16:35:00Z' })))
+    return mode === 'rotation' ? new Response(null, { status: 404 }) : new Response(file())
+  })
+  await tradeBoard('MI', at)
+  mode = 'rotation'
+  const morning = at + 5 * 3600_000
+  const snapshot = await tradeBoard('MI', morning)
+  assert.match(snapshot.issues.join(), /memoria/)
+  const row = snapshot.rows.find((r) => r.code === 'ENEL.MI')!
+  assert.equal(row.segment, 'MTAA')
+  assert.equal(row.trade?.price, 10.25)
+  assert.equal(row.close, null)
+  assert.equal(snapshot.rows.find((r) => r.code === '1NESN.MI')?.segment, 'BGEM')
+  mode = 'replaced'
+  assert.equal(
+    (await tradeBoard('MI', morning + 31_000)).rows.some((r) => r.trade),
+    false,
+  )
+  mode = 'rotation'
+  assert.equal(
+    (await tradeBoard('MI', morning + 9 * 3600_000)).rows.some((r) => r.trade),
+    false,
+  )
 })
 
 test('entrambi i file non disponibili: il catalogo resta consultabile', async (t) => {
