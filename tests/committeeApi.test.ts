@@ -20,8 +20,9 @@ test('il comitato e il singolo mandato usano una sola chiamata ciascuno; convali
       }),
     )
   const controller = new AbortController()
+  let cancel = false
   const mock = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
-    if (mock.mock.callCount() === 3) {
+    if (cancel) {
       controller.abort()
       init.signal?.throwIfAborted()
     }
@@ -51,6 +52,7 @@ test('il comitato e il singolo mandato usano una sola chiamata ciascuno; convali
   assert.equal(mock.mock.callCount(), 2)
   assert.match(body(1).instructions, /## Valutazione/)
   assert.doesNotMatch(body(1).instructions, /## Growth|## Sintesi del comitato/)
+  cancel = true
   assert.equal((await call('risk', controller.signal)).ok, false)
   assert.equal(mock.mock.calls[2].arguments[1]?.signal?.aborted, true)
   assert.equal((await call('committee')).status, 429)

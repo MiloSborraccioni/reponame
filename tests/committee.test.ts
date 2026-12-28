@@ -108,8 +108,11 @@ test('contesto selettivo, riferimenti datati e nessuna sorgente privata nemmeno 
   assert.doesNotMatch(risk, /\[G\]|\[C\]|\[D\]/)
   for (const desk of desks) {
     const text = committeeContext(b, markets, true, desk, e)
-    assert.doesNotMatch(text, /privat|revisione|MIL:|NY:|78.2468|3.75|https:|5.5\b/)
-    assert.doesNotMatch(deskBrief(desk, b, book, e).prompt, /ALFA|BETA|privat|Industria/)
+    const { prompt } = deskBrief(desk, b, book, e)
+    assert.doesNotMatch(prompt, /ALFA|BETA|Industria/)
+    for (const field of [stock.name, model.source, thesis.idea, thesis.watch, thesis.invalid])
+      assert.ok(!text.includes(field) && !prompt.includes(field))
+    assert.doesNotMatch(text, /revisione|MIL:|NY:|78[.,]2468|3[.,]75|https:|5[.,]5\b/)
   }
 })
 
