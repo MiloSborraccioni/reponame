@@ -5,7 +5,15 @@ import { marketDate, validCode, venues, type Candidate, type Report } from './ma
 import { MarketError } from './marketData'
 import { incompleteScreen, researchReport } from './sourcePriority'
 import { statementNote } from './statementNote'
-import { missingSector, noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
+import {
+  missingMetrics,
+  missingSector,
+  noFilters,
+  opportunities,
+  rules,
+  shortlist,
+  type Idea,
+} from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
 import { conflict, type Pair } from './reconciliation'
@@ -235,8 +243,14 @@ export function Opportunities({
     economic[key] = 0
   }
   for (const [code, reason] of screenFailures) {
-    if (incompleteScreen.has(reason))
-      partial.push({ code, reason: reasons[reason], name: rows?.find((r) => r.code === code)?.name })
+    if (!incompleteScreen.has(reason)) continue
+    const row = rows?.find((r) => r.code === code)
+    const gaps = row && reason === 'missing' ? missingMetrics(row) : []
+    partial.push({
+      code,
+      reason: gaps.length ? `Da recuperare: ${gaps.join(', ')}.` : reasons[reason],
+      name: row?.name,
+    })
   }
   const extras = Object.entries(missing).filter(([code]) => !rows?.some((r) => r.code === code))
   for (const [code, reason] of extras) partial.push({ code, reason })

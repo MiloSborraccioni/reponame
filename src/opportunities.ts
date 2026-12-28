@@ -48,6 +48,15 @@ function sectorBenchmark(stock: Observation, sample: Observation[]) {
   return { median, peers }
 }
 
+export function missingMetrics({ eps, week, yieldPct }: Candidate) {
+  const gaps = []
+  if (!Number.isFinite(eps)) gaps.push('utile per azione (EPS)')
+  if (week === null || !Number.isFinite(week) || week <= -100) gaps.push('variazione a cinque sedute')
+  if (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
+    gaps.push('rendimento da dividendo')
+  return gaps
+}
+
 // One exclusion per row, in the order checked. Never choose between conflicting quotes.
 export function opportunities(rows: Candidate[], venue: string, asOf: string) {
   const excluded = {
@@ -100,15 +109,8 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       reject(row, 'stale')
       continue
     }
-    const { eps, week, yieldPct } = row
-    if (
-      eps === null ||
-      !Number.isFinite(eps) ||
-      week === null ||
-      !Number.isFinite(week) ||
-      week <= -100 ||
-      (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
-    ) {
+    const { eps, week } = row
+    if (eps === null || week === null || missingMetrics(row).length) {
       reject(row, 'missing')
       continue
     }

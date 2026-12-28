@@ -62,7 +62,7 @@ test('EODHD: righe incomplete o duplicate restano analizzabili, non sono scarti 
   assert.match(html, /<b>0<\/b>Scartati in preselezione/)
   assert.match(html, /<b>4<\/b>Analisi da completare/)
   assert.match(html, /A\.MI.*Righe con ticker duplicato/)
-  assert.match(html, /B\.MI.*Metriche mancanti o non valide/)
+  assert.match(html, /B\.MI.*Da recuperare: utile per azione \(EPS\)/)
   assert.match(html, /Analizza anche con dati parziali · 2/)
   assert.doesNotMatch(html, /Nascosti dai filtri|>Verifica</)
   assert.equal(fetch.mock.callCount(), 0)
@@ -82,6 +82,10 @@ test('Eulerpool: candidati in attesa, errore riprovabile e modello non applicabi
   assert.match(html, /<b>0<\/b>Confermate/)
   assert.match(html, /Errore di caricamento.*Dati non disponibili.*Riprova/)
   assert.match(render([{ ...stock, sector: 'Banche' }]), /Modello non applicabile.*Settore finanziario/)
+  assert.match(
+    render([{ ...stock, sector: 'n.d.' }]),
+    /<b>1<\/b>Analisi da completare.*Settore non identificato/,
+  )
   assert.equal(fetch.mock.callCount(), 0)
 })
 
