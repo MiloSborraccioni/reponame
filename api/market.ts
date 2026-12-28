@@ -10,7 +10,7 @@ import {
 } from '../server/eulerpool.ts'
 import { validCode } from '../src/market.ts'
 import { regularTime } from '../src/marketHours.ts'
-import { eulerDirectory } from '../server/directory.ts'
+import { catalogIsins, eulerDirectory } from '../server/directory.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
@@ -19,10 +19,12 @@ import { capitalIqConfigured } from '../server/capitalIq.ts'
 import { calendarConfigured } from '../server/calendar.ts'
 import { eodToken, openAIKey } from '../server/credentials.ts'
 import { officialSource, onEuronext, type OfficialPrice } from '../src/official.ts'
-import { milanPrices, tradeBoard } from '../server/milan.ts'
+import { milanPrices } from '../server/milan.ts'
+import { venueBoard } from '../server/venueBoard.ts'
+import { europeResearch } from '../server/europeResearch.ts'
 import { germanPrices } from '../server/germany.ts'
 import { europeBoard, cachedPair } from '../server/europe.ts'
-import { isExchange } from '../src/europe.ts'
+import { isExchange, marketMic } from '../src/europe.ts'
 
 async function officialSession(codes: unknown) {
   if (
@@ -118,14 +120,26 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
+  if (input?.action === 'europeResearch') return europeResearch(input)
   if (input?.action === 'tradeBoard') {
-    if (typeof input.exchange !== 'string' || !onEuronext(input.exchange) || Object.keys(input).length !== 2)
-      return error('Sede Euronext non valida.', 400)
-    return json(await tradeBoard(input.exchange, Date.now()))
+    const venue = input.exchange
+    if (
+      typeof venue !== 'string' ||
+      (!onEuronext(venue) && venue !== 'XETRA' && venue !== 'F') ||
+      Object.keys(input).length !== 2
+    )
+      return error('Sede non valida per i file di borsa.', 400)
+    try {
+      return json({ ...(await venueBoard(venue, Date.now())), catalog: catalogIsins(marketMic[venue]) })
+    } catch {
+      return error('File di borsa non disponibili. Riprova più tardi.', 502)
+    }
   }
   if (input?.action === 'europeBoard') {
     if (!isExchange(input.exchange) || Object.keys(input).length !== 2)
       return error('Mercato non valido.', 400)
+    if (input.exchange === 'MI')
+      return error('Milano non è nel catalogo EODHD. Usa gli scambi Euronext.', 422)
     if (!eodToken()) return error('EODHD non configurato.', 503)
     try {
       return json(await europeBoard(input.exchange, Date.now()))

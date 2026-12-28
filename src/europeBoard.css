@@ -58,6 +58,47 @@
   grid-column: 1/-1;
   width: 100%;
 }
+.euro-switch {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px;
+}
+.euro-switch button {
+  flex: none;
+  padding: 8px 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.euro-switch button[aria-pressed='true'] {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.euro-metrics {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+.euro-metrics span {
+  display: grid;
+  align-content: space-between;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: left;
+}
+.euro-metrics b {
+  color: var(--mint);
+  font-size: 17px;
+}
+.euro-board details[open] {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
 .euro-board details {
   border-top: 1px solid var(--line);
 }

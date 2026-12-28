@@ -2,7 +2,8 @@ import { calendarDate } from '../src/book.ts'
 import { validIsin } from '../src/isin.ts'
 import { venues } from '../src/market.ts'
 import { sessionDates, validPrice } from '../src/session.ts'
-import type { Exchange, EuropeanBoard, EuropeanRow } from '../src/europe.ts'
+import { marketMic, type Exchange, type EuropeanBoard, type EuropeanRow } from '../src/europe.ts'
+import { catalogIsins } from './directory.ts'
 import { estimated, loadEod, ProviderError } from './eod.ts'
 import { europeDays } from './europeCalendar.ts'
 export { europeDays }
@@ -12,10 +13,12 @@ const ticker = /^[A-Z0-9][A-Z0-9.-]{0,28}$/
 function symbols(raw: unknown, exchange: Exchange) {
   if (!Array.isArray(raw) || raw.length > 100000) throw Error()
   const items = new Map<string, Ticker>()
+  const seen = new Set<string>()
   const duplicates = new Set<string>()
   for (const r of raw) {
     if (!r || r.Exchange !== exchange || typeof r.Code !== 'string' || !ticker.test(r.Code)) continue
-    if (items.has(r.Code)) duplicates.add(r.Code)
+    if (seen.has(r.Code)) duplicates.add(r.Code)
+    seen.add(r.Code)
     if (!['Common Stock', 'Preferred Stock'].includes(r.Type)) continue
     const isin = r.Isin ?? r.ISIN
     items.set(r.Code, {
@@ -31,6 +34,7 @@ function symbols(raw: unknown, exchange: Exchange) {
 }
 
 export async function europeSymbols(exchange: Exchange) {
+  if (exchange === 'MI') throw new ProviderError(404)
   return loadEod(`exchange-symbol-list/${exchange}`, {}, 3600000, (raw) => symbols(raw, exchange))
 }
 
@@ -139,7 +143,16 @@ export async function europeBoard(exchange: Exchange, now: number): Promise<Euro
       ...(current ?? { close: null, open: null, high: null, low: null, volume: null }),
     })
   }
-  const board = { exchange, requested, rows, date: latest.date, prior, issues, limited }
+  const board = {
+    exchange,
+    requested,
+    rows,
+    date: latest.date,
+    prior,
+    issues,
+    limited,
+    catalog: catalogIsins(marketMic[exchange]),
+  }
   if (before && Object.hasOwn(venues, exchange)) recent.set(exchange, { expires: now + 15 * 60000, board })
   return board
 }

@@ -79,6 +79,13 @@ export type Equity = Index[number]['item']
 let index: Index | undefined
 let milan: Equity[] | undefined
 
+// Independent snapshot, including listings whose provider tickers differ.
+// Only compare identities: an ISIN match alone cannot establish price units.
+export function catalogIsins(mic: string) {
+  index ??= build()
+  return [...new Set(index.flatMap(({ item }) => (item.mic === mic && item.isin ? [item.isin] : [])))]
+}
+
 export function milanDirectory() {
   index ??= build()
   return (milan ??= index

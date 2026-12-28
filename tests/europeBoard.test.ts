@@ -69,11 +69,13 @@ test('Europa · 20 piazze selezionabili, solo richieste esplicite e senza simbol
     { ...query, exchange: 'US' },
     { ...query, exchange: 'constructor' },
     { ...query, exchange: 'MI/../US' },
-    { action: 'tradeBoard', exchange: 'F' },
+    { action: 'tradeBoard', exchange: 'LSE' },
   ])
     assert.equal((await send(bad)).status, 400)
   assert.equal(calls.length, 0)
+  assert.equal((await send({ ...query, exchange: 'MI' })).status, 422)
   const data = await (await send(query)).json()
+  assert.ok(data.catalog.includes(isin))
   assert.equal(data.rows.length, 5)
   assert.equal(data.rows[0].volume, 0)
   assert.equal(data.rows[0].close, 105)

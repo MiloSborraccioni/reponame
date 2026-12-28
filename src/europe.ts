@@ -23,6 +23,29 @@ export const exchanges = {
   BUD: 'Budapest',
 } as const
 export type Exchange = keyof typeof exchanges
+// Operating MIC for reconciliation, not the segment MIC required by SIX.
+export const marketMic: Record<Exchange, string> = {
+  MI: 'XMIL',
+  XETRA: 'XETR',
+  F: 'XFRA',
+  PA: 'XPAR',
+  AS: 'XAMS',
+  MC: 'XMAD',
+  BR: 'XBRU',
+  LS: 'XLIS',
+  LSE: 'XLON',
+  SW: 'XSWX',
+  VI: 'XWBO',
+  ST: 'XSTO',
+  CO: 'XCSE',
+  OL: 'XOSL',
+  HE: 'XHEL',
+  IR: 'XDUB',
+  WAR: 'XWAR',
+  AT: 'ASEX',
+  PR: 'XPRA',
+  BUD: 'XBUD',
+}
 export function isExchange(value: unknown): value is Exchange {
   return typeof value === 'string' && Object.hasOwn(exchanges, value)
 }
@@ -33,6 +56,7 @@ export type EuropeanRow = {
   name: string
   isin: string
   currency: string
+  segment?: string
   trade?: { price: number; timestamp: number }
   priorTrade?: { price: number; timestamp: number }
   book?: { bid: number; ask: number; timestamp: number }
@@ -52,6 +76,7 @@ export type EuropeanBoard = {
   prior: string
   requested: string
   rows: EuropeanRow[]
+  catalog?: string[]
   issues: string[]
   limited?: boolean
 }

@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { combineBoards, coverage, comparison } from '../src/europeCoverage.ts'
+import {
+  combineBoards,
+  coverage,
+  comparison,
+  catalogGaps,
+  missingCsv,
+  recoveredRow,
+} from '../src/europeCoverage.ts'
 import type { EuropeanBoard, EuropeanRow } from '../src/europe.ts'
 
 const abb: EuropeanRow = {
@@ -64,4 +71,52 @@ test('Europa: libro e contratti non colmano un prezzo di chiusura mancante', () 
   const observed = { ...abb, trade, priorTrade: trade }
   assert.equal(comparison(observed).change, 0)
   assert.equal(coverage(board(observed)).pairs, 0)
+})
+
+test('Europa: recupero solo su ISIN, fonte e sedute esatte a piazza chiusa', () => {
+  const at = Date.parse('2026-12-29T06:30Z')
+  const result = {
+    code: abb.code,
+    isin: abb.isin,
+    bars: ['2026-12-28', '2026-12-23'].map((date) => ({
+      date,
+      close: 77,
+      source: 'Eulerpool' as const,
+      isin: abb.isin,
+    })),
+  }
+  const current = board(auction)
+  const check = (data: typeof result, now = at) => recoveredRow(current, auction, 'Eulerpool', data, now)
+  assert.equal(check(result)?.reference, 'Eulerpool')
+  assert.equal(check(result, at + 3 * 3600_000), undefined)
+  assert.equal(check({ ...result, isin: 'CH0038863350' }), undefined)
+  assert.equal(check({ ...result, bars: [...result.bars, result.bars[0]] }), undefined)
+  assert.equal(check({ ...result, bars: result.bars.slice(1) }), undefined)
+  assert.equal(recoveredRow(current, auction, 'SIX', result, at), undefined)
+  assert.equal(
+    recoveredRow(
+      current,
+      auction,
+      'Eulerpool',
+      { ...result, bars: [result.bars[0], { ...result.bars[1], close: null, indicative: 47 }] },
+      at,
+    ),
+    undefined,
+  )
+})
+
+test('Europa: riconciliazione distinta per ISIN ed export delle sole lacune senza prezzi o formule', () => {
+  const current = {
+    ...board(
+      { ...abb, close: 1234.56, previous: 1212.34 },
+      { ...abb, code: '=SOMMA(3;4)', isin: '', name: 'Privato' },
+    ),
+    catalog: [abb.isin, 'CH0038863350'],
+  }
+  assert.deepEqual(catalogGaps(current), ['CH0038863350'])
+  const csv = missingCsv(current)
+  assert.match(csv, /CH0038863350/)
+  assert.match(csv, /"'=SOMMA/)
+  assert.doesNotMatch(csv, /ABJ|1234\.56|Privato/)
+  assert.equal(csv.split('\r\n').length, 3)
 })
