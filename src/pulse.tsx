@@ -115,9 +115,9 @@ export function Pulse({
 }) {
   const [panel, setPanel] = useState<'moves' | 'risk'>()
   const { day, ranked, sectors, net, moves } = pulse(stats)
-  if (!moves.length) return null
-  const period = day ? 'Seduta riportata' : 'Dal carico'
-  const count = Math.min(moves.length, 3)
+  if (!stats.rows.length) return null
+  const period = day ? 'Seduta riportata' : 'Seduta incompleta'
+  const count = Math.min(stats.rows.length, 3)
   const lead = plan.items[0]
   const heading = plan.active
     ? `${plan.active} ${plan.active === 1 ? 'avviso' : 'avvisi'}`
@@ -132,13 +132,13 @@ export function Pulse({
       <section className="pulse" aria-label="Priorità del portafoglio">
         <button onClick={() => setPanel('moves')}>
           <span>
-            <small>{day ? period : 'In utile dal carico'}</small>
-            <strong className={day ? tone(net) : ''}>
-              {day
+            <small>{period}</small>
+            <strong className={net != null ? tone(net) : ''}>
+              {net != null
                 ? hidden
                   ? '•••'
                   : `${signed(net)} €`
-                : `${moves.filter((m) => m.amount > 0).length} su ${moves.length}`}
+                : `${moves.length}/${stats.rows.length} importi`}
             </strong>
           </span>
           <Bars moves={moves} />
@@ -196,7 +196,7 @@ export function Pulse({
                 <p>
                   {day
                     ? 'Importi della seduta riportata, non necessariamente quella odierna.'
-                    : 'Seduta incompleta: tutti i contributi sono calcolati dal carico, a cambio costante.'}{' '}
+                    : 'Solo contributi di seduta verificati. Apri Seduta per recuperare i dati mancanti.'}{' '}
                   Le barre in Panoramica rappresentano fino a 12 titoli in ordine di peso. Qui sono ordinati
                   per impatto assoluto.
                 </p>

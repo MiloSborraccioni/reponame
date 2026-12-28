@@ -46,8 +46,9 @@ test('contributi: una seduta incompleta non è sommata, zero invece è una rilev
   delete book.stocks[0].dayEUR
   const missing = pulse(analyze(book))
   assert.equal(missing.day, false)
-  assert.equal(missing.net, full.pl)
-  assert.ok(missing.moves.every((m) => m.amount === m.s.pl))
+  assert.equal(missing.net, null)
+  assert.equal(missing.moves.length, full.rows.length - 1)
+  assert.ok(missing.moves.every((m) => m.amount === m.s.dayEUR))
   for (const s of book.stocks) s.dayEUR = 0
   assert.equal(pulse(analyze(book)).net, 0)
   assert.deepEqual(agenda([], {}, '2026-12-28').items, [])

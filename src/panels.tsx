@@ -149,13 +149,7 @@ export function Positions({
     : positionColumns
   const query = term.trim().toLowerCase()
   // Only overlay the two session columns; never reprice an archived holding.
-  const rows =
-    session && !book.demo
-      ? stats.rows.map((s) => {
-          const move = session.moves.get(s.id)
-          return { ...s, change: move?.change, dayEUR: session.date ? move?.amount : undefined }
-        })
-      : stats.rows
+  const rows = session?.stats.rows ?? stats.rows
   const matching = rows.filter(
     (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
   )
@@ -394,9 +388,9 @@ export function Positions({
 export function Drivers({ book, stats, open }: View) {
   const [alerts, setAlerts] = useState(false)
   const day = stats.day != null
-  const measure = (s: Position) => (day ? s.dayEUR! : s.pl)
+  const measure = (s: Position) => s.dayEUR!
   const ranked = stats.rows
-    .slice()
+    .filter((s) => s.dayEUR != null)
     .sort((a, b) => Math.abs(measure(b)) - Math.abs(measure(a)))
     .slice(0, 6)
   const peak = Math.max(...ranked.map((s) => Math.abs(measure(s))), 1)
@@ -404,7 +398,7 @@ export function Drivers({ book, stats, open }: View) {
     <>
       <section className="panel movers">
         <div className="panel-title">
-          <h2>{alerts ? 'Avvisi tesi' : day ? 'Impatto di seduta' : 'Impatto dal carico'}</h2>
+          <h2>{alerts ? 'Avvisi tesi' : day ? 'Impatto di seduta' : 'Seduta incompleta'}</h2>
           <button className="text-button" onClick={() => setAlerts(!alerts)}>
             {alerts ? 'Contributi' : 'Avvisi'} <ArrowRight />
           </button>
@@ -425,14 +419,18 @@ export function Drivers({ book, stats, open }: View) {
                 <b className={tone(measure(s))}>{signed(measure(s))} €</b>
               </button>
             ))}
-            <p className="caption">Prime {ranked.length} posizioni per contributo assoluto in euro.</p>
+            <p className="caption">
+              {ranked.length
+                ? `Prime ${ranked.length} posizioni per contributo assoluto in euro.`
+                : 'Apri Seduta per recuperare i contributi.'}
+            </p>
           </>
         )}
       </section>
-      {!alerts && (
+      {!alerts && day && (
         <AnalystNote
-          {...contributionNote(contributions(stats.rows, day), day, 'Tutti')}
-          context={`Intero portafoglio · ${day ? 'Seduta' : 'Dal carico · seduta incompleta'}`}
+          {...contributionNote(contributions(stats.rows, true), true, 'Tutti')}
+          context="Intero portafoglio · Seduta"
         />
       )}
     </>

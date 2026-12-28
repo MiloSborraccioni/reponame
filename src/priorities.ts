@@ -63,7 +63,7 @@ export function agenda(rows: Position[], theses: Book['theses'], day: string) {
 
 export function pulse(stats: Analysis) {
   const day = stats.day !== null
-  const moves = stats.rows.map((s) => ({ s, amount: day ? s.dayEUR! : s.pl }))
+  const moves = stats.rows.flatMap((s) => (s.dayEUR == null ? [] : [{ s, amount: s.dayEUR }]))
   const ranked = [...moves].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
   const sectors = new Map<string, number>()
   for (const s of stats.rows) sectors.set(s.sector, (sectors.get(s.sector) ?? 0) + s.weight)
@@ -71,7 +71,7 @@ export function pulse(stats: Analysis) {
     day,
     ranked,
     moves,
-    net: stats.day ?? stats.pl,
+    net: stats.day,
     sectors: [...sectors].sort((a, b) => b[1] - a[1]),
   }
 }
