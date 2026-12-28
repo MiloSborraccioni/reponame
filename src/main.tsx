@@ -46,6 +46,7 @@ import {
 } from './book'
 import ecb from './ecb.json'
 import releases from './news.json'
+import { loadNews, loadSeries, savedNews, savedSeries, type Check } from './macroRecovery'
 import { Research } from './research'
 import { Analyst } from './analyst'
 import { Markets } from './markets'
@@ -82,6 +83,10 @@ import { PushDesk } from './pushDesk'
 import { RiskLab } from './riskLab'
 import { RiskProfiles } from './riskProfiles'
 import { ControlDeck } from './controlDeck'
+import { Bridge } from './bridge'
+import { DeskLinks } from './deskLinks'
+import { useForeground } from './foreground'
+import './meridian.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -97,18 +102,22 @@ const sections = [
   { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Modelli e scenari' },
   { name: 'Mercati', icon: Orbit, hint: 'Listini e opportunità' },
   { name: 'Analista', icon: Sparkles, hint: 'Comitato di analisi' },
-  { name: 'Intelligence', icon: RadioTower, hint: 'Briefing, eventi e monitor' },
+  {
+    name: 'Intelligence',
+    icon: RadioTower,
+    hint: 'Briefing, eventi e monitor',
+  },
   { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
   { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 5, 10, 7, 9, 4, 11, 8, 2, 6, 3]
+const navigation = [0, 1, 10, 5, 7, 9, 4, 11, 8, 2, 6, 3]
 const groups: Record<number, string> = {
   0: 'Gestione',
   7: 'Ricerca',
-  2: 'Strategia',
+  8: 'Strategia',
 }
-const mobilePages = [0, 1, 7, 4]
+const mobilePages = [0, 1, 7, 8]
 type Dialog =
   | 'Cerca'
   | 'Dati'
@@ -138,12 +147,15 @@ function initial(): Book {
   return sample()
 }
 
-function Tape({ series, go }: { series: typeof ecb; go: (key?: string) => void }) {
+function Tape({ series, checks, go }: { series: typeof ecb; checks: Check[]; go: (key?: string) => void }) {
   return (
     <div className="tape">
       <div className="wrap">
         <button className="source" onClick={() => go()}>
-          <i /> BCE
+          BCE{' '}
+          {(!checks.length || checks.some((c) => c.via === 'Archivio')) && (
+            <small className="amber">Archivio</small>
+          )}
         </button>
         {series.map((s) => {
           const { value, date } = s.points.at(-1)!,
@@ -295,9 +307,16 @@ function App({ first }: { first: Book }) {
   const [shock, setShock] = useState<{ sector: string; move: number }>()
   const [valuation, setValuation] = useState<string>()
   const [macroKey, setMacroKey] = useState<string>()
-  const [series, setSeries] = useState(ecb),
+  const [series, setSeries] = useState(() =>
+      device || location.protocol === 'file:' ? ecb : savedSeries(ecb),
+    ),
     [status, setStatus] = useState('Archivio locale')
-  const [news, setNews] = useState(releases)
+  const [news, setNews] = useState(() =>
+    device || location.protocol === 'file:' ? releases : savedNews(releases),
+  )
+  const [seriesChecks, setSeriesChecks] = useState<Check[]>([])
+  const [pressChecks, setPressChecks] = useState<Check[]>([])
+  const refreshing = useRef(false)
   const [access, setAccess] = useState(offline)
   const [privateOpening, allowOpening] = useState(false)
   const [accessIssue, setAccessIssue] = useState(false)
@@ -319,6 +338,9 @@ function App({ first }: { first: Book }) {
     return () => controller.abort()
   }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
+  const radar = useForeground(
+    privateOpening && !accessIssue && access.market && !device && !localSource && !book.demo,
+  )
   const vault = useVault(
     book,
     !device && !localSource && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
@@ -417,6 +439,7 @@ function App({ first }: { first: Book }) {
     }
     dirtyThesis.current = false
     if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) {
+      radar.stop()
       feed.configure()
       if (vault.linked) vault.pause()
     }
@@ -429,13 +452,32 @@ function App({ first }: { first: Book }) {
     }
   }
   async function refresh() {
+    if (refreshing.current) return
+    refreshing.current = true
     setStatus('Aggiornamento…')
     try {
-      const data = device
-        ? await deviceRefresh()
-        : await fetch('/api/macro', {
-            signal: AbortSignal.timeout(25000),
-          }).then((res) => res.json())
+      if (!device) {
+        const results = await Promise.all([
+          loadNews(news).then(({ data, checks }) => {
+            setNews(data)
+            setPressChecks(checks)
+            return checks
+          }),
+          loadSeries(series, ({ data, checks }) => {
+            setSeries(data)
+            setSeriesChecks(checks)
+          }).then(({ checks }) => checks),
+        ])
+        const archived = results.flat().filter((c) => c.via === 'Archivio').length
+        const time = new Date().toLocaleTimeString('it-IT', {
+          timeZone: 'Europe/Rome',
+        })
+        setStatus(
+          `${time} Roma · ${8 - archived}/8 fonti verificate${archived ? ` · ${archived} in archivio` : ''}`,
+        )
+        return
+      }
+      const data = await deviceRefresh()
       const incoming: typeof ecb = Array.isArray(data.series) ? data.series : []
       const headlines: typeof releases = Array.isArray(data.news) ? data.news : []
       const updates = new Map(
@@ -448,6 +490,13 @@ function App({ first }: { first: Book }) {
       )
       const valid = series.every((s) => updates.has(s.key)) && sources.has('BCE') && sources.has('Fed')
       if (incoming.length) setSeries(next)
+      setSeriesChecks(
+        next.map((s) => ({
+          label: s.name,
+          date: s.points.at(-1)!.date,
+          via: updates.has(s.key) ? 'Diretta' : 'Archivio',
+        })),
+      )
       if (headlines.length) setNews(nextNews)
       const time = new Date().toLocaleTimeString('it-IT', {
         timeZone: 'Europe/Rome',
@@ -456,11 +505,13 @@ function App({ first }: { first: Book }) {
         JSON.stringify(series) !== JSON.stringify(next) || JSON.stringify(news) !== JSON.stringify(nextNews)
       setStatus(
         valid
-          ? `Controllo ${time} (Roma) · ${changed ? 'dati aggiornati' : 'nessuna variazione'}${device ? '' : ' · cache 15 min'}`
+          ? `Controllo ${time} (Roma) · ${changed ? 'dati aggiornati' : 'nessuna variazione'}`
           : 'Aggiornamento parziale · verifica le date',
       )
     } catch {
       setStatus('Fonti non raggiungibili · mantenuti i dati già disponibili')
+    } finally {
+      refreshing.current = false
     }
   }
   const backgroundRefresh = useEffectEvent(() => {
@@ -558,7 +609,7 @@ function App({ first }: { first: Book }) {
   const view = { book: visibleBook, stats, open },
     props = { book, commit }
   return (
-    <div className={`studio${compact ? ' rail-closed' : ''}`}>
+    <div className={`studio${compact ? ' rail-closed' : ''}`} data-desk={page}>
       <header>
         <div className="wrap top">
           <div className="studio-nav">
@@ -569,7 +620,9 @@ function App({ first }: { first: Book }) {
                   d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
                 />
               </svg>
-              <span>Meridian</span>
+              <span>
+                Meridian<sup>02</sup>
+              </span>
             </button>
             <nav aria-label="Sezioni principali">
               {navigation.map((i) => {
@@ -597,7 +650,7 @@ function App({ first }: { first: Book }) {
                 onClick={() => show('Menu')}
               >
                 <LayoutDashboard />
-                Altro
+                Menu
               </button>
             </nav>
             <div className="studio-bottom">
@@ -652,6 +705,7 @@ function App({ first }: { first: Book }) {
       </header>
       <Tape
         series={series}
+        checks={seriesChecks}
         go={(key) => {
           go(4)
           setMacroKey(key)
@@ -671,6 +725,19 @@ function App({ first }: { first: Book }) {
           <button className="text-button" onClick={() => show('Sincronizzazione')}>
             Confronta le copie
           </button>
+        </div>
+      )}
+      {(radar.selection || radar.message) && (
+        <div className="wrap radar-status" role="status">
+          <button onClick={() => go(9)}>
+            <RadioTower size={16} />
+            {radar.selection
+              ? radar.running
+                ? 'Radar · verifica in corso'
+                : `Radar · ${radar.selection.length} titoli · in primo piano`
+              : radar.message}
+          </button>
+          <button onClick={radar.stop}>{radar.selection ? 'Interrompi' : 'Chiudi'}</button>
         </div>
       )}
       {privateOpening && !device && !localSource && (
@@ -711,6 +778,12 @@ function App({ first }: { first: Book }) {
             </button>
           </div>
         </div>
+        <DeskLinks
+          page={page}
+          go={go}
+          web={!device && location.protocol !== 'file:'}
+          holdings={!!stats.nav}
+        />
         {problem && (
           <p role="alert" className="error">
             {problem}
@@ -779,16 +852,28 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
+            <Bridge
+              {...{ book, stats, feed, vault, hidden, go, open }}
+              alerts={count}
+              services={access}
+              toggle={() => setHidden(!hidden)}
+              quality={() => show('Qualità dei dati')}
+              sync={() => show('Sincronizzazione')}
+              macro={status}
+            />
             {charts && (
-              <ControlDeck
-                book={book}
-                stats={stats}
-                feed={feed}
-                go={go}
-                showVault={() => show('Sincronizzazione')}
-                vault={vault}
-                hidden={hidden}
-              />
+              <details className="bridge-coverage">
+                <summary>Copertura per valore · prezzi, tesi e modelli</summary>
+                <ControlDeck
+                  book={book}
+                  stats={stats}
+                  feed={feed}
+                  go={go}
+                  showVault={() => show('Sincronizzazione')}
+                  vault={vault}
+                  hidden={hidden}
+                />
+              </details>
             )}
             <Pulse
               stats={stats}
@@ -910,6 +995,7 @@ function App({ first }: { first: Book }) {
         {page === 4 && (
           <Macro
             {...{ series, refresh, status, stats, news }}
+            checks={[...seriesChecks, ...pressChecks]}
             macroKey={macroKey}
             setMacroKey={setMacroKey}
             economic={access.market}
@@ -934,7 +1020,12 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
         {page === 9 && (
-          <Intelligence {...view} go={go} online={vault.available}>
+          <Intelligence
+            {...view}
+            go={go}
+            online={vault.available}
+            radar={privateOpening && access.market ? radar : undefined}
+          >
             {vault.available && !book.demo && <PushDesk />}
           </Intelligence>
         )}
@@ -983,7 +1074,7 @@ function App({ first }: { first: Book }) {
             <Dossier
               {...props}
               services={access}
-              expanded={page === 8}
+              expanded={page === 8 || page === 2}
               s={chosen}
               dirty={dirtyThesis}
               documents={() => {
@@ -1072,6 +1163,10 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
+                <b>Meridian 02 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                pubblicazione, salva le bozze prima di ricaricare.
+              </p>
+              <p>
                 <b>Portafoglio.</b>{' '}
                 {book.demo
                   ? 'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.'
@@ -1087,7 +1182,8 @@ function App({ first }: { first: Book }) {
               <p>
                 <b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni
                 sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web le fonti
-                pubbliche si aggiornano all’apertura e ogni 15 minuti in primo piano senza inviare il
+                pubbliche si aggiornano all’apertura e ogni 15 minuti in primo piano. Per le statistiche
+                mancanti il browser può contattare direttamente BCE ed Eurostat senza inviare credenziali o
                 portafoglio. Il pacchetto offline include un archivio statico.
               </p>
               <p>

@@ -537,7 +537,7 @@ function Lab({ book }: { book: Book }) {
   const basket = ids.map((id) => rows.find((r) => r.id === id)!)
   if (!nav) return null
   return (
-    <section className="panel rl">
+    <section id="risk-lab" className="panel rl">
       <h2>
         <ChartNoAxesCombined />
         Laboratorio quantitativo

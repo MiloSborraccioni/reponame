@@ -39,7 +39,8 @@ import { MacroScope } from './macroScope'
 import { StressMap } from './stressMap'
 import { Events } from './markets'
 import { Calendar } from './calendar'
-import { Eurostat } from './eurostat'
+import { Eurostat, SourceChecks } from './eurostat'
+import type { Check } from './macroRecovery'
 import { device, nativeAction } from './ios'
 import { cashMonths, contributions, type Driver } from './flows'
 import { AnalystNote } from './analystNote'
@@ -526,7 +527,11 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
   const impact = total(rows.map((s) => s.impact))
   // Sum both scenarios in portfolio order, independent of their display rankings.
   rows.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
-  const [baseline, pin] = useState<{ sector: string; shock: number; usd: number }>()
+  const [baseline, pin] = useState<{
+    sector: string
+    shock: number
+    usd: number
+  }>()
   const reference =
     baseline && total(stress(stats.rows, baseline.sector, baseline.shock, baseline.usd).map((s) => s.impact))
   const delta = impact - (reference ?? impact)
@@ -679,6 +684,7 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
 }
 export function Macro({
   series,
+  checks,
   macroKey,
   setMacroKey,
   refresh,
@@ -689,6 +695,7 @@ export function Macro({
   calendar,
 }: {
   series: typeof ecb
+  checks: Check[]
   macroKey?: string
   setMacroKey: (key: string) => void
   refresh: () => void
@@ -699,27 +706,42 @@ export function Macro({
   calendar: boolean
 }) {
   const [source, setSource] = useState('Tutte')
+  const [refreshId, retry] = useState(0)
   return (
     <>
-      <div className="statusrow">
-        <p>Fonti: BCE e Fed · {status} · I cambi del portafoglio si applicano solo da Dati.</p>
-        {(device || location.protocol !== 'file:') && (
-          <button className="secondary" onClick={refresh} disabled={status === 'Aggiornamento…'}>
-            <RefreshCw />
-            Aggiorna
-          </button>
-        )}
-      </div>
+      <section className="panel pad macro-desk">
+        <div className="statusrow">
+          <h2>BCE e Fed · {status}</h2>
+          {(device || location.protocol !== 'file:') && (
+            <button
+              className="secondary"
+              onClick={() => {
+                refresh()
+                retry((n) => n + 1)
+              }}
+              disabled={status === 'Aggiornamento…'}
+            >
+              <RefreshCw />
+              Aggiorna tutto
+            </button>
+          )}
+        </div>
+        <SourceChecks checks={checks} />
+        <small>
+          Rilevazioni ufficiali, non prezzi intraday. Archivio = ultimo dato conservato, non riconfermato.
+          Cambi del portafoglio modificabili solo da Dati.
+        </small>
+      </section>
       <MacroScope {...{ series, stats }} selected={macroKey} setSelected={setMacroKey} />
-      <MacroIntel {...{ series, news, stats }} />
+      <MacroIntel {...{ series, news, stats, refreshId }} />
       {!device && location.protocol !== 'file:' && (
         <>
-          <Eurostat />
+          <Eurostat refreshId={refreshId} />
           <Calendar enabled={calendar} />
         </>
       )}
       {economic && <Events />}
-      <section className="panel lower">
+      <section id="macro-news" className="panel lower">
         <div className="panel-title">
           <h2>Comunicati ufficiali</h2>
           <select aria-label="Banca centrale" value={source} onChange={(e) => setSource(e.target.value)}>

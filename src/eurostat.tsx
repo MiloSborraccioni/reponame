@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChartNoAxesColumn, ExternalLink, RefreshCw } from 'lucide-react'
-import type { EurostatData } from '../server/eurostat'
+import type { EurostatData } from './eurostatData'
+import economy from './economy.json'
+import { loadEconomy, savedEconomy, type Check } from './macroRecovery'
 import { AnalystNote, type Note } from './analystNote'
 import './eurostat.css'
 
@@ -155,30 +157,63 @@ export function EurostatIndicators({ data }: { data: EurostatData }) {
   )
 }
 
-export function Eurostat() {
-  const [data, setData] = useState<EurostatData | null>(null)
+export function SourceChecks({ checks }: { checks: Check[] }) {
+  if (!checks.length) return null
+  return (
+    <div className="source-checks">
+      {checks.map((c) => (
+        <div key={c.label}>
+          <span>{c.label}</span>
+          <b className={c.via === 'Archivio' ? 'amber' : 'green'}>
+            {c.via === 'Diretta' ? 'Fonte diretta' : c.via}
+          </b>
+          <small>
+            {c.date
+              ? c.date.includes('T')
+                ? `${timestamp.format(new Date(c.date))} Roma`
+                : c.date
+              : 'Nessuna data'}
+          </small>
+          {c.reason && (
+            <small>{c.reason === 'HTTP 401' ? 'Verifica la sessione di Meridian' : c.reason}</small>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function Eurostat({ refreshId = 0 }: { refreshId?: number }) {
+  const [data, setData] = useState<EurostatData>(() => savedEconomy(economy))
+  const [checks, report] = useState<Check[]>([])
+  const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const onlineVersion = ['https:', 'http:'].includes(globalThis.location?.protocol)
-  const note = data && eurostatNote(data)
+  const note = eurostatNote(data)
   async function load() {
+    if (inFlight.current) return
+    inFlight.current = true
     setLoading(true)
     setFailed(false)
     try {
-      const response = await fetch('/api/eurostat', { signal: AbortSignal.timeout(12000) })
-      if (!response.ok) throw Error()
-      const result: EurostatData = await response.json()
-      if (!indicators.some(([code]) => result[code]?.latest)) throw Error()
-      setData(result)
+      const result = await loadEconomy(data)
+      setData(result.data)
+      report(result.checks)
     } catch {
-      setData(null)
+      report([])
       setFailed(true)
     } finally {
+      inFlight.current = false
       setLoading(false)
     }
   }
+  const update = useEffectEvent(load)
+  useEffect(() => {
+    if (onlineVersion) void update()
+  }, [onlineVersion, refreshId])
   return (
-    <section className="panel estat">
+    <section className="panel estat" id="macro-economy">
       <div className="estat-head">
         <div>
           <h2>
@@ -188,16 +223,20 @@ export function Eurostat() {
         </div>
         {onlineVersion ? (
           <button type="button" className="secondary" onClick={load} disabled={loading}>
-            <RefreshCw /> {loading ? 'Caricamento…' : data ? 'Aggiorna Eurostat' : 'Carica Eurostat'}
+            <RefreshCw /> {loading ? 'Caricamento…' : checks.length ? 'Aggiorna Eurostat' : 'Carica Eurostat'}
           </button>
         ) : (
           <small>Disponibile nella versione web di Meridian.</small>
         )}
       </div>
       <div role="status">
-        {failed && (
-          <p className="amber">Eurostat non disponibile. Verifica la connessione e riprova tra un minuto.</p>
+        {(!checks.length || failed || checks.some((c) => c.via === 'Archivio')) && (
+          <p className="amber">
+            Archivio datato ·{' '}
+            {loading ? 'controllo in corso' : 'aggiornamento non confermato per le serie in archivio'}
+          </p>
         )}
+        <SourceChecks checks={checks} />
       </div>
       {data && (
         <>

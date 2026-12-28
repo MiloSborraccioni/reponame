@@ -328,7 +328,7 @@ const agendas = {
 function Agenda({ extras }: { extras: Extras | null }) {
   const day = today()
   return (
-    <section className="panel mi-agenda">
+    <section className="panel mi-agenda" id="macro-agenda">
       <h2>
         <CalendarDays size={17} /> Prossime riunioni
       </h2>
@@ -404,10 +404,11 @@ function Watch({ news, stats }: Pick<Props, 'news' | 'stats'>) {
   )
 }
 
-export function MacroIntel({ series, news, stats }: Props) {
+export function MacroIntel({ series, news, stats, refreshId }: Props & { refreshId?: number }) {
   const [lag, setLag] = useState(20)
   const [extras, setExtras] = useState<Extras | null>(null)
   const [loading, setLoading] = useState(true)
+  const [issue, report] = useState('')
   useEffect(() => {
     if (!/^https?:$/.test(location.protocol)) {
       setLoading(false)
@@ -415,20 +416,40 @@ export function MacroIntel({ series, news, stats }: Props) {
     }
     const controller = new AbortController()
     setLoading(true)
-    fetch('/api/signals', { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!controller.signal.aborted)
-          setExtras([data?.us, data?.tips, data?.eur2, data?.events].every(Array.isArray) ? data : null)
+    report('')
+    fetch('/api/signals', {
+      cache: 'no-store',
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+    })
+      .then((r) => {
+        if (!r.ok) throw Error(`HTTP ${r.status}`)
+        return r.json()
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setExtras(null)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        if (![data?.us, data?.tips, data?.eur2, data?.events].every(Array.isArray)) throw Error()
+        const missing = [
+          !data.us.length && 'Treasury',
+          !data.tips.length && 'TIPS',
+          !data.eur2.length && 'Euro 2A',
+          ...['BCE', 'Fed']
+            .filter((name) => !data.events.some((e: Extras['events'][number]) => e.source === name))
+            .map((name) => `agenda ${name}`),
+        ].filter(Boolean)
+        if (missing.length) report(`Non confermati: ${missing.join(', ')}.`)
+        setExtras(data)
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          report(
+            `Curve e agenda · ${/^HTTP \d+$/.test(error.message) ? error.message : 'risposta non ricevuta o non valida'}. Eventuali dati precedenti sono di archivio.`,
+          )
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [series])
+  }, [refreshId])
   const snapshot = signals(series, extras, lag)
   return (
     <div className="mi">
@@ -437,11 +458,9 @@ export function MacroIntel({ series, news, stats }: Props) {
         <Scenario stats={stats} replay={snapshot.replay} lag={lag} />
         <Agenda extras={extras} />
       </div>
-      {(loading || !extras?.us.length || !extras.tips.length || !extras.eur2.length) && (
+      {(loading || issue) && (
         <small className="mi-status" role="status">
-          {loading
-            ? 'Aggiornamento curve e agenda…'
-            : 'Copertura parziale · alcune curve richiedono i dati del server.'}
+          {loading ? 'Aggiornamento curve e agenda…' : issue}
         </small>
       )}
       <Watch news={news} stats={stats} />

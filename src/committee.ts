@@ -5,6 +5,7 @@ import { impliedGrowth } from './valuationPaths.ts'
 import { statementKey, statementDelta } from './statementHistory.ts'
 import { dcf } from './dcf.ts'
 import { sectorModel } from './opportunityReview.ts'
+import { metrics } from './thesisMonitor.ts'
 
 function supportingFacts(book: Book, s: Holding['s']) {
   const key = statementKey(s)
@@ -21,6 +22,18 @@ function supportingFacts(book: Book, s: Holding['s']) {
     ...(last
       ? [
           `Ultimo controllo salvato ${last.captured}, ${last.source} al ${last.asOf}${last.partial ? ', parziale' : ''}: ${last.rules.filter((r) => r.breached).length} soglie violate su ${last.rules.filter((r) => r.breached !== null).length} verificabili. Non inferire lo stato attuale.`,
+          ...(['annual', 'quarter'] as const).flatMap((period) => {
+            const row = last[period]
+            if (!row) return []
+            const values = (Object.keys(metrics) as (keyof typeof metrics)[]).flatMap((key) =>
+              row[key] == null ? [] : [`${metrics[key]} ${fmt(row[key])}%`],
+            )
+            return values.length
+              ? [
+                  `${period === 'annual' ? 'Esercizio' : 'Trimestre'} ${row.date}${row.previous ? `, confronto ${row.previous}` : ''} · ${values.join('; ')}.`,
+                ]
+              : []
+          }),
         ]
       : []),
     ...changes.map(

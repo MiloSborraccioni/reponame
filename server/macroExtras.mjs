@@ -21,7 +21,7 @@ const sortDates = (a, b) => a.date.localeCompare(b.date)
 async function euro() {
   const body = await text(
     `https://data-api.ecb.europa.eu/service/data/${ecb2y}?lastNObservations=60&format=csvdata`,
-    35000,
+    8000,
   )
   return csv(body)
     .filter((r) => r.KEY === ecb2y.replace('/', '.') && number(r.OBS_VALUE) && validDate(r.TIME_PERIOD))
@@ -75,7 +75,9 @@ export function fedMeetings(html) {
 }
 
 async function load() {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
+  const today = new Date().toLocaleDateString('sv-SE', {
+    timeZone: 'Europe/Rome',
+  })
   const year = Number(today.slice(0, 4))
   // Include December history across the turn of the year. Each feed may fail independently.
   const years = today.slice(5, 7) <= '04' ? [year - 1, year] : [year]
@@ -107,7 +109,11 @@ export function readExtras() {
     until = Infinity
     pending = load()
       .then(({ us, tips, eur2, events }) => {
-        const complete = us.length && tips.length && eur2.length && events.length
+        const complete =
+          us.length &&
+          tips.length &&
+          eur2.length &&
+          ['BCE', 'Fed'].every((name) => events.some((e) => e.source === name))
         until = Date.now() + (complete ? 900_000 : 60_000)
         return { us, tips, eur2, events }
       })
