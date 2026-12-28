@@ -136,6 +136,7 @@ test('prova privata senza EODHD: solo titoli del catalogo, chiave lato server, c
     process.env = original
   })
   delete process.env.EODHD_API_TOKEN
+  delete process.env.EULERPOOL_API_TOKEN
   delete process.env.EULERPOOL_API_KEY
   const calls: string[] = []
   const responses: Record<string, unknown> = {
@@ -163,7 +164,7 @@ test('prova privata senza EODHD: solo titoli del catalogo, chiave lato server, c
   })
   const q = { action: 'eulerScreen', code: item.symbol }
   assert.equal((await POST(request(q))).status, 503)
-  process.env.EULERPOOL_API_KEY = 'fixture-euler'
+  process.env.EULERPOOL_API_TOKEN = ' fixture-euler '
   const flags = await (await GET(request({}))).json()
   assert.ok(flags.eulerpool && !flags.market)
   assert.equal((await POST(request(q, 'cross-site'))).status, 403)
@@ -186,4 +187,28 @@ test('prova privata senza EODHD: solo titoli del catalogo, chiave lato server, c
   assert.equal(denied.status, 429)
   assert.doesNotMatch(await denied.text(), /fixture-euler/)
   assert.equal(calls.length, 6)
+})
+
+test('Eulerpool: il token ha precedenza, la chiave precedente funziona anche con token vuoto', async (t) => {
+  const original = { ...process.env }
+  t.after(() => {
+    process.env = original
+  })
+  process.env.EULERPOOL_API_KEY = ' fixture-key '
+  const headers: (string | null)[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    headers.push(new Headers(init.headers).get('Authorization'))
+    return Response.json({}, { status: 401 })
+  })
+  for (const token of ['fixture-token', '  ', undefined]) {
+    if (token === undefined) delete process.env.EULERPOOL_API_TOKEN
+    else process.env.EULERPOOL_API_TOKEN = token
+    const flags = await (await GET(request({}))).json()
+    assert.equal(flags.eulerpool, true)
+    assert.doesNotMatch(JSON.stringify(flags), /fixture-/)
+    const res = await POST(request({ action: 'eulerScreen', code: 'ENEL.MI' }))
+    assert.equal(res.status, 502)
+    assert.doesNotMatch(await res.text(), /fixture-/)
+  }
+  assert.deepEqual(headers, ['Bearer fixture-token', 'Bearer fixture-key', 'Bearer fixture-key'])
 })
