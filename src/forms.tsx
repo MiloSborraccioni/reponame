@@ -397,6 +397,10 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<Book>()
   const entry = preview?.trades[0]
+  const confirmation = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (entry) confirmation.current?.scrollIntoView({ block: 'nearest' })
+  }, [entry])
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget),
@@ -468,7 +472,7 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
         >
           {book.stocks.map((s) => (
             <option key={stockKey(s)} value={stockKey(s)}>
-              {s.name} · {s.currency}
+              {s.name} · {stockKey(s)} · {s.currency}
             </option>
           ))}
           <option value="">+ Nuova azione</option>
@@ -534,7 +538,7 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
         </label>
         <label>
           Costi in valuta titolo
-          <input name="fee" inputMode="decimal" defaultValue="0" required />
+          <input key={id} name="fee" inputMode="decimal" defaultValue="0" required />
         </label>
         <label>
           USD per 1 EUR
@@ -562,6 +566,7 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
           <small>
             {dateLabel(entry.date)} · {entry.qty} × {entry.price} {entry.currency} · costi {entry.fee}{' '}
             {entry.currency}
+            {entry.currency === 'USD' && ` · EUR/USD ${entry.fx}`}
           </small>
           <div>
             Flusso netto <b>{eur(entry.cash)}</b>
@@ -586,7 +591,9 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
           <small>Anteprima · imposte escluse. Modifica i campi sopra per ricalcolare.</small>
         </section>
       )}
-      <button className="primary">{entry ? 'Conferma registrazione' : 'Verifica operazione'}</button>
+      <button ref={confirmation} className="primary">
+        {entry ? 'Conferma registrazione' : 'Verifica operazione'}
+      </button>
     </form>
   )
 }
