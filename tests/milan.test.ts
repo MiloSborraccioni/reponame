@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
 import { marketQuery } from '../server/eod.ts'
-import { milanBoard, parseMilanFile } from '../server/milan.ts'
+import { milanBoard, milanListing, milanPrices, parseMilanFile } from '../server/milan.ts'
 import { milanDirectory, searchDirectory } from '../server/directory.ts'
 import { analyze, makeBook } from '../src/book.ts'
 import { feedMapping, markedBook, type Quote } from '../src/market.ts'
@@ -10,7 +10,12 @@ import type { Coverage } from '../src/coverage.ts'
 
 const enel = 'IT0003128367'
 const abb = 'CH0012221716'
-const now = Date.now()
+const pry = 'IT0004176001'
+const nestle = 'CH0038863350'
+const now = Date.parse('2026-12-22T14:00Z')
+const endpoint = 'https://marketdata.euronext.com/data-reporting-service/trades-file/download/EQUITIES'
+const current = `${endpoint}/CURRENT_TRADING_DAY/MIL`
+const previous = `${endpoint}/PREVIOUS_TRADING_DAY/MIL`
 const iso = (offset: number) => new Date(now - offset).toISOString()
 const columns = [
   'TradingDateTime',
@@ -64,10 +69,11 @@ test('Milano: catalogo senza rete, un solo ISIN per codice e GEM separato da Zur
   assert.ok(
     board.items.every((item) => item.currency === 'EUR' && item.isin && item.mic === 'XMIL' && !item.quote),
   )
-  assert.equal(new Set(board.items.map((item) => item.isin)).size, board.items.length)
   assert.equal(new Set(board.items.map((item) => item.symbol)).size, board.items.length)
   assert.equal(searchDirectory('1ABB', 0, '380', 'XMIL').items[0]?.isin, abb)
-  assert.equal(searchDirectory('1NESN', 0, '380', 'XMIL').items[0]?.isin, 'CH0038863350')
+  assert.equal(searchDirectory('1NESN', 0, '380', 'XMIL').items[0]?.isin, nestle)
+  assert.equal(board.items.find((item) => item.symbol === 'PRY.MI')?.isin, pry)
+  assert.deepEqual(await milanPrices(['NESN.SW', 'PRY.F', 'UNKNOWN.MI'], now), [])
   assert.equal(mock.mock.callCount(), 0)
   assert.equal(marketQuery({ action: 'milan', prices: 'yes' }), null)
 })
@@ -111,7 +117,8 @@ test('ultimo scambio ordinario in EUR: scarta prezzi obsoleti, sedi alternative 
   assert.throws(() => parseMilanFile(data, now))
 })
 
-test('quote Euronext, verifica e listino condividono un unico file senza dati personali o chiavi', async (t) => {
+test('quote, verifica, seduta e listino condividono due file senza dati personali o chiavi', async (t) => {
+  t.mock.method(Date, 'now', () => now)
   const env = { ...process.env }
   t.after(() => {
     process.env = env
@@ -123,22 +130,33 @@ test('quote Euronext, verifica e listino condividono un unico file senza dati pe
     if (new URL(url).host === 'marketdata.euronext.com') {
       calls.push(url)
       requests.push(init)
-      return new Response(file(trade()))
+      return new Response(file(url === current ? trade() : trade({ TradingDateTime: iso(86400000) })))
     }
     if (url.includes('/real-time/OTHER.PA'))
       return Response.json({ code: 'OTHER.PA', timestamp: now / 1000, close: 12 })
     return new Response(null, { status: 404 })
   })
-  const [board, raw, check] = await Promise.all([
+  const [board, raw, check, official] = await Promise.all([
     milanBoard(true),
     marketQuery({ action: 'quotes', codes: ['ENEL.MI', 'OTHER.PA'] }),
     marketQuery({ action: 'coverage', code: 'ENEL.MI' }),
+    milanPrices(['ENEL.MI', 'ENEL.MI'], now),
   ])
-  assert.deepEqual(calls, [
-    'https://marketdata.euronext.com/data-reporting-service/trades-file/download/EQUITIES/SINCE_PREVIOUS_TRADING_DAY/MIL',
+  assert.deepEqual(calls, [current, previous])
+  for (const request of requests) {
+    assert.equal(request.headers, undefined)
+    assert.equal(request.body, undefined)
+    assert.equal(request.redirect, 'error')
+    assert.ok(request.signal instanceof AbortSignal)
+  }
+  assert.deepEqual(official, [
+    {
+      code: 'ENEL.MI',
+      isin: enel,
+      source: 'Euronext',
+      trade: { price: 10.25, timestamp: now - 3600000 },
+    },
   ])
-  assert.equal(requests[0].headers, undefined)
-  assert.equal(requests[0].body, undefined)
   const prices = raw as Quote[]
   const coverage = check as Coverage
   assert.equal(coverage.quote, null)
@@ -174,4 +192,112 @@ test('quote Euronext, verifica e listino condividono un unico file senza dati pe
   assert.equal(analyze(book).nav, 16)
   book.stocks[0].isin = abb
   assert.equal(markedBook(book, feedMapping(book), recent, open), null)
+})
+
+test('scambi per ISIN e segmento anche con duplicati; archivio precedente corrotto', async (t) => {
+  const at = Date.parse('2026-12-28T20:00Z')
+  t.mock.method(Date, 'now', () => at)
+  const catalog = milanDirectory()
+  const length = catalog.length
+  t.after(() => {
+    catalog.length = length
+  })
+  const milan = catalog.find((item) => item.symbol === 'PRY.MI')!
+  const gem = catalog.find((item) => item.symbol === '1NESN.MI')!
+  catalog.push({ ...milan }, { ...gem, symbol: 'NESN.MI' })
+  const data = file(
+    trade({ MifidInstrumentID: pry, TradingDateTime: '2026-12-28T16:35:21.899Z', MifidPrice: '106.15' }),
+    trade({
+      MifidInstrumentID: nestle,
+      Venue: 'BGEM',
+      TradingDateTime: '2026-12-28T15:41:32.052Z',
+      MifidPrice: '94.75',
+    }),
+    trade({ MifidInstrumentID: nestle, TradingDateTime: '2026-12-28T16:00:00Z', MifidPrice: '100' }),
+  )
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string) => new Response(url === current ? data : 'truncated'),
+  )
+  const prices = await milanPrices(['PRY.MI', '1NESN.MI', 'NESN.SW'], at)
+  assert.deepEqual(prices, [
+    {
+      code: 'PRY.MI',
+      isin: pry,
+      source: 'Euronext',
+      trade: { price: 106.15, timestamp: Date.parse('2026-12-28T16:35:21.899Z') },
+    },
+    {
+      code: '1NESN.MI',
+      isin: nestle,
+      source: 'Euronext',
+      trade: { price: 94.75, timestamp: Date.parse('2026-12-28T15:41:32.052Z') },
+    },
+  ])
+  assert.equal((await milanBoard(true)).status, 'ok')
+  assert.equal((await milanListing('1NESN.MI'))?.quote?.price, 94.75)
+  catalog.push({ ...milan, symbol: 'AMBIGUOUS.MI' })
+  assert.equal(parseMilanFile(data, at).has('PRY.MI'), false)
+})
+
+test('errore sul file corrente: listino datato, nessuna sostituzione nella seduta e retry separati', async (t) => {
+  let clock = Date.parse('2026-12-28T21:00Z')
+  t.mock.method(Date, 'now', () => clock)
+  const old = '2026-12-23T16:36:05.381Z'
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(url)
+    if (url === previous) return new Response(file(trade({ TradingDateTime: old })))
+    if (calls.length === 1) return new Response(null, { status: 503 })
+    return new Response(file(trade({ TradingDateTime: '2026-12-28T16:00:00Z', MifidPrice: '11' })))
+  })
+  const board = await milanBoard(true)
+  const listing = await milanListing('ENEL.MI')
+  assert.equal(board.status, 'ok')
+  assert.equal(listing?.unavailable, false)
+  assert.equal(listing?.quote?.timestamp, Date.parse(old))
+  assert.deepEqual(board.items.find((item) => item.symbol === 'ENEL.MI')?.quote, listing?.quote)
+  const [missing] = await milanPrices(['ENEL.MI'], clock)
+  assert.equal(missing.trade, undefined)
+  assert.match(missing.issue!, /2026-12-28/)
+  assert.deepEqual(calls, [current, previous])
+  clock += 30_000
+  assert.equal((await milanPrices(['ENEL.MI'], clock))[0].trade?.price, 11)
+  clock += 59_000
+  assert.equal((await milanListing('ENEL.MI'))?.quote?.price, 11)
+  assert.deepEqual(calls, [current, previous, current])
+  clock += 1000
+  await milanBoard(true)
+  assert.deepEqual(calls, [current, previous, current, current])
+})
+
+test('prima dell’apertura vale la data della seduta, non il nome del file', async (t) => {
+  const at = Date.parse('2026-12-29T06:00Z')
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string) =>
+      new Response(url === previous ? file(trade({ TradingDateTime: '2026-12-28T16:00:00Z' })) : file()),
+  )
+  const [price] = await milanPrices(['ENEL.MI'], at)
+  assert.equal(price.trade?.timestamp, Date.parse('2026-12-28T16:00:00Z'))
+  const [open] = await milanPrices(['ENEL.MI'], at + 3 * 3600000)
+  assert.equal(open.trade, undefined)
+})
+
+test('entrambi i file non disponibili: il catalogo resta consultabile', async (t) => {
+  const at = Date.parse('2026-12-30T10:00Z')
+  t.mock.method(Date, 'now', () => at)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw Error('offline')
+  })
+  const board = await milanBoard(true)
+  assert.equal(board.status, 'unavailable')
+  assert.equal(board.items.length, milanDirectory().length)
+  assert.equal((await milanListing('PRY.MI'))?.unavailable, true)
+  const [price] = await milanPrices(['PRY.MI'], at)
+  assert.equal(price.trade, undefined)
+  assert.match(price.issue!, /non disponibili/)
+  assert.equal(fetch.mock.callCount(), 2)
 })

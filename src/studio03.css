@@ -352,6 +352,16 @@
   display: block;
   font-size: 12px;
 }
+.exchange-details {
+  display: block;
+  margin-top: 6px;
+  padding-left: 9px;
+  border-left: 2px solid var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+.exchange-details small:first-child {
+  color: var(--cyan);
+}
 .day-detail {
   width: 100%;
   font-size: 12px;

@@ -16,6 +16,37 @@ import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
 import { calendarConfigured } from '../server/calendar.ts'
 import { eodToken, openAIKey } from '../server/credentials.ts'
+import { officialSource, type OfficialPrice } from '../src/official.ts'
+import { milanPrices } from '../server/milan.ts'
+import { germanPrices } from '../server/germany.ts'
+
+async function officialSession(codes: unknown) {
+  if (
+    !Array.isArray(codes) ||
+    !codes.length ||
+    codes.length > 15 ||
+    new Set(codes).size !== codes.length ||
+    !codes.every(officialSource)
+  )
+    return error('Listini non validi.', 400)
+
+  const listings: string[] = codes
+  const now = Date.now()
+  const prices: OfficialPrice[] = []
+  const issues: string[] = []
+  // One request per group of local codes. Neither exchange receives the watchlist.
+  async function load(source: OfficialPrice['source'], read: typeof milanPrices) {
+    const group = listings.filter((code) => officialSource(code) === source)
+    if (!group.length) return
+    try {
+      prices.push(...(await read(group, now)))
+    } catch {
+      issues.push(`${source} · archivio differito non disponibile`)
+    }
+  }
+  await Promise.all([load('Euronext', milanPrices), load('Deutsche Börse', germanPrices)])
+  return json({ prices, issues })
+}
 
 // Keep the two subscriptions independent. One missing listing cannot reject a
 // whole group, and an account-wide refusal stops subsequent groups on that feed.
@@ -79,6 +110,10 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
+  if (input?.action === 'officialSession') {
+    if (Object.keys(input).length !== 2) return error('Parametri listini non validi.', 400)
+    return officialSession(input.codes)
+  }
   if (input?.action === 'sessionGroup' || input?.action === 'eulerSessionGroup') {
     if (Object.keys(input).length !== 3 || typeof input.trade !== 'boolean')
       return error('Parametri seduta non validi.', 400)
@@ -123,7 +158,7 @@ export async function POST(req: Request) {
       return error('Eulerpool non disponibile.', 502)
     }
   }
-  if (!eodToken() && !(input?.action === 'milan' && eulerConfigured()))
+  if (!eodToken() && input?.action !== 'milan')
     return error('Configura EODHD per interrogare il mercato.', 503)
   try {
     const pending = marketQuery(input)

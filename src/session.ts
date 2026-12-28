@@ -11,6 +11,7 @@ import {
 } from './market.ts'
 import { openingTime, regularTime } from './marketHours.ts'
 import type { Bar } from './priceHistory.ts'
+import type { OfficialPrice } from './official.ts'
 
 // A close is a reference, never a live price. Do not silently skip a missing
 // trading day, or use a preliminary daily candle while the venue is open.
@@ -30,13 +31,14 @@ export function lastSession(code: string, now: number) {
 }
 
 export type Reference = Pick<Bar, 'date' | 'close'> & {
-  source?: 'Eulerpool'
+  source?: 'Eulerpool' | 'Deutsche Börse'
   isin?: string
   indicative?: number
 }
 export type SessionData = {
   bars: Record<string, Reference[]>
   ticks: Quote[]
+  official?: Record<string, OfficialPrice>
   fx?: FxTick
   issues?: Record<string, string>
   conflicts?: string[]
@@ -52,7 +54,7 @@ export function referenceAt(bars: Reference[], date: string, isin?: string) {
   const hits = bars.filter((b) => b.date === date)
   if (hits.length !== 1) return
   const bar = hits[0]
-  if (bar.source === 'Eulerpool' && (!bar.isin || (isin && isin !== bar.isin))) return
+  if (bar.source && (!bar.isin || (isin && isin !== bar.isin))) return
   return bar
 }
 export const validPrice = (price: unknown): price is number =>
@@ -77,6 +79,7 @@ export function sessionReport(
 ) {
   const moves = new Map<string, Move>()
   const gaps = new Map<string, string>()
+  const observations = new Map<string, OfficialPrice>()
   const provisional = new Map<string, { price: number; date: string; change?: number }>()
   const reasons = new Set<string>()
   const conversion = [fx, data.fx]
@@ -105,6 +108,20 @@ export function sessionReport(
       continue
     }
     const { live, date, prior } = sessionDates(code, now)
+    const observed = data.official?.[code]
+    if (
+      observed &&
+      observed.code === code &&
+      s.currency === 'EUR' &&
+      (!s.isin || observed.isin === s.isin) &&
+      date >= priceFloor(book, s)
+    ) {
+      // Even the context-only prices must expire when a new session starts.
+      const current = (t: number) => t <= now && marketDate(code, t) === date
+      const trade = observed.trade && current(observed.trade.timestamp) ? observed.trade : undefined
+      const depth = observed.book && current(observed.book.timestamp) ? observed.book : undefined
+      if (trade || depth) observations.set(s.id, { ...observed, trade, book: depth })
+    }
     const tick = data.ticks
       .filter(
         (q) =>
@@ -115,7 +132,11 @@ export function sessionReport(
       )
       .sort((a, b) => b.timestamp - a.timestamp)[0]
     if (live && !tick) {
-      skip('Manca uno scambio entro 15 min')
+      skip(
+        observations.get(s.id)?.book
+          ? 'Denaro e lettera disponibili, nessuno scambio verificato entro 15 min'
+          : 'Manca uno scambio entro 15 min',
+      )
       continue
     }
     const bars = data.bars[code] ?? []
@@ -139,7 +160,11 @@ export function sessionReport(
               : undefined,
         })
       }
-      skip(`Chiusura del ${date} non ancora disponibile`)
+      skip(
+        observations.get(s.id)?.trade
+          ? `Scambio disponibile, manca il riferimento di chiusura del ${date}`
+          : `Chiusura del ${date} non ancora disponibile`,
+      )
       continue
     }
     if (!validPrice(previous) || (!live && before?.source !== last?.source)) {
@@ -159,7 +184,11 @@ export function sessionReport(
       price,
       previous,
       change: (price / previous - 1) * 100,
-      source: live ? `${tick.source ?? 'EODHD'} · rif. ${reference}` : `Chiusura ${reference}`,
+      source: live
+        ? `${tick.source ?? 'EODHD'} · rif. ${reference}`
+        : reference === 'Deutsche Börse'
+          ? 'Asta Xetra senza scambi · Deutsche Börse'
+          : `Chiusura ${reference}`,
       at: live ? tick.timestamp : undefined,
       amount: rate && !traded ? ((price - previous) * s.quantity) / rate : undefined,
     })
@@ -194,6 +223,7 @@ export function sessionReport(
   return {
     moves,
     gaps,
+    observations,
     provisional,
     conversion,
     reasons: [...reasons],

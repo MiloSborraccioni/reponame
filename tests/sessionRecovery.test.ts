@@ -80,6 +80,17 @@ test('12 sedi: recupero selettivo UE/USA, scambio serale su XFRA e cambio anche 
       return Response.json({ quotes: ['AMD.US', 'HSBC.US'].map(tick), issue: '' })
     }
     if (action === 'sessionFx') return Response.json({ rate: 1.25, timestamp: now })
+    if (action === 'officialSession') {
+      assert.deepEqual(codes.sort(), [...positions.keys()].filter((k) => /\.(MI|XETRA|F)$/.test(k)).sort())
+      return Response.json({
+        prices: codes.map((code: string) => ({
+          code,
+          isin: item(code).isin,
+          source: code.endsWith('.MI') ? 'Euronext' : 'Deutsche Börse',
+        })),
+        issues: [],
+      })
+    }
     const euler = action === 'eulerSessionGroup'
     calls.push([action, trade ? 'trade' : 'bars', ...codes])
     assert.ok(codes.length <= 5)
@@ -119,6 +130,16 @@ test('12 sedi: recupero selettivo UE/USA, scambio serale su XFRA e cambio anche 
 test('la candela provvisoria e il 404 restano associati a PRY; niente somma con importi mancanti', async (t) => {
   mock(t, (_, init) => {
     const { action, codes } = JSON.parse(String(init.body))
+    if (action === 'officialSession')
+      return Response.json({
+        prices: codes.map((code: string) => ({
+          code,
+          isin: item(code).isin,
+          source: 'Euronext',
+          trade: { price: 105, timestamp: Date.parse(date + 'T16:35:21Z') },
+        })),
+        issues: [],
+      })
     return Response.json(
       codes.map((code: string) => {
         if (action === 'sessionGroup') return { code, issue: 'EODHD · strumento assente', status: 404 }
@@ -139,6 +160,7 @@ test('la candela provvisoria e il 404 restano associati a PRY; niente somma con 
   assert.equal(r.amount, null)
   assert.deepEqual(r.partial, { count: 1, amount: 2 })
   assert.equal(r.provisional.get('BIT:PRY')?.price, 102)
+  assert.equal(r.observations.get('BIT:PRY')?.trade?.price, 105)
   assert.match(data.issues['PRY.MI'], /Eulerpool.*EODHD/)
   assert.equal(data.issues['1ABB.MI'], undefined)
   const mixed = [series('1ABB.MI', true)[0], series('1ABB.MI', false)[1]]
@@ -153,11 +175,13 @@ test('quota EODHD al minuto non spegne Eulerpool; il rifiuto della web app ferma
   mock(t, (url, init) => {
     actions.push(JSON.parse(String(init.body)).action ?? 'minutes')
     if (deny) return new Response(null, { status: 403 })
+    if (actions.at(-1) === 'officialSession') return Response.json({ prices: [], issues: [] })
     return Response.json(url === '/api/minutes' ? { quotes: [], issue: 'quota', paused: true } : [])
   })
   const result = await recoverSession(request)
   assert.match(result.issue, /quota/)
-  assert.ok(actions.slice(1).every((a) => a === 'eulerSessionGroup'))
+  assert.ok(actions.slice(1, -1).every((a) => a === 'eulerSessionGroup'))
+  assert.equal(actions.at(-1), 'officialSession')
   assert.ok(actions.length > 1)
   deny = true
   actions.length = 0

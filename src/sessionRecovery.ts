@@ -1,4 +1,6 @@
-import { freshFx, intradayQuote, matchesPosition, type FxTick, type Quote } from './market.ts'
+import { freshFx, intradayQuote, marketDate, matchesPosition, type FxTick, type Quote } from './market.ts'
+import { validIsin } from './isin.ts'
+import { officialSource, type OfficialPrice } from './official.ts'
 import type { Position } from './book.ts'
 import { marketData, MarketError, minutes } from './marketData.ts'
 import { referenceAt, sessionDates, validPrice, type Reference, type SessionData } from './session.ts'
@@ -27,6 +29,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   const now = Date.now()
   const calendar = new Map(codes.map((code) => [code, sessionDates(code, now)]))
   const bars: SessionData['bars'] = {}
+  const official: Record<string, OfficialPrice> = {}
   const issues: Record<string, string> = {}
   const notes = new Set<string>()
   const paused = new Set<Provider>()
@@ -39,7 +42,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   const warn = (code: string, reason: string) => {
     issues[code] = [issues[code], reason].filter(Boolean).join(' · ')
   }
-  function failure(error: unknown, source: Provider) {
+  function failure(error: unknown, source: Provider | 'Listini') {
     signal.throwIfAborted()
     if (error instanceof MarketError && [401, 402, 403, 429].includes(error.status)) stop = true
     const reason = error instanceof MarketError ? error.message : 'Servizio non raggiungibile'
@@ -58,7 +61,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
     return !complete.has(code) && !(tick && !tick.source && validPrice(tick.previous))
   }
   const complete = new Set<string>()
-  function consider(code: string, source: Provider, rows: Reference[]) {
+  function consider(code: string, source: Provider | 'Deutsche Börse', rows: Reference[]) {
     const { live, date, prior } = calendar.get(code)!
     const { isin } = positions.get(code)!
     if (
@@ -170,6 +173,91 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
       failure(error, 'EODHD')
     }
   }
+  // Public files do not consume either subscription's quota. Load once per
+  // snapshot, including when the other providers have no credentials or data.
+  const listings = codes.filter((code) => officialSource(code) && !conflicts.has(code))
+  if (!stop && listings.length) {
+    try {
+      const result = await marketData<{
+        prices: OfficialPrice[]
+        issues: string[]
+      }>({ action: 'officialSession', codes: listings }, signal)
+      for (const note of result.issues) notes.add(note)
+      for (const code of listings) {
+        const source = officialSource(code)
+        const rows = result.prices.filter((r) => r.code === code && r.source === source)
+        const row = rows[0]
+        if (rows.length !== 1 || !validIsin(row.isin)) {
+          warn(code, `${source} · nessun dato per il listino`)
+          continue
+        }
+        const position = positions.get(code)!
+        if (position.currency !== 'EUR' || (position.isin && position.isin !== row.isin)) {
+          conflicts.add(code)
+          continue
+        }
+        if (row.issue) warn(code, `${source} · ${row.issue}`)
+        const { date, prior, live } = calendar.get(code)!
+        const dated = (t: number, day: string) =>
+          Number.isSafeInteger(t) && t > 0 && t <= Date.now() && marketDate(code, t) === day
+        const { trade, book } = row
+        const last = trade && validPrice(trade.price) && dated(trade.timestamp, date) ? trade : undefined
+        const depth =
+          source === 'Deutsche Börse' &&
+          book &&
+          validPrice(book.bid) &&
+          validPrice(book.ask) &&
+          book.ask >= book.bid &&
+          dated(book.timestamp, date)
+            ? book
+            : undefined
+        if (last || depth)
+          official[code] = {
+            code,
+            source: row.source,
+            isin: row.isin,
+            trade: last,
+            book: depth,
+          }
+        if (live && last) {
+          const tick: Quote = {
+            ...last,
+            source,
+            code,
+            isin: row.isin,
+            previous: null,
+          }
+          if (intradayQuote(tick, Date.now())) received.push(tick)
+        }
+        // The server positively identifies Xetra closing auction prices without
+        // turnover. A normal print (including the last Milan trade) is not one.
+        if (code.endsWith('.XETRA') && row.auctions?.length && !complete.has(code)) {
+          const refs = row.auctions
+            .filter(
+              (a) =>
+                validPrice(a.price) && (dated(a.timestamp, prior) || (!live && dated(a.timestamp, date))),
+            )
+            .map((a) => ({
+              source: 'Deutsche Börse' as const,
+              isin: row.isin,
+              date: marketDate(code, a.timestamp),
+              close: a.price,
+            }))
+          if (refs.length) consider(code, 'Deutsche Börse', refs)
+        }
+      }
+    } catch (error) {
+      failure(error, 'Listini')
+    }
+  }
   signal.throwIfAborted()
-  return { bars, ticks: received, fx, issues, conflicts: [...conflicts], issue: [...notes].join(' · ') }
+  return {
+    bars,
+    official,
+    ticks: received,
+    fx,
+    issues,
+    conflicts: [...conflicts],
+    issue: [...notes].join(' · '),
+  }
 }
