@@ -14,6 +14,7 @@ export const outcomes = {
   forbidden: 'Accesso negato a questa funzione',
   limit: 'Limite di richieste raggiunto',
   quota: 'Quota o credito insufficiente',
+  exhausted: 'Accesso verificato · quota inclusa esaurita, controlla gli extra',
   unavailable: 'Servizio non raggiungibile',
   unsupported: 'Risorsa non disponibile per questo account',
   invalid: 'Risposta non verificabile',

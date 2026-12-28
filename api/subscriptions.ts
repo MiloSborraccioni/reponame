@@ -49,13 +49,20 @@ async function probe(name: Provider, token: string): Promise<Check> {
       cache: 'no-store',
     })
     if (!response.ok && response.status !== 403) return failed(response.status)
-    const data = await response.json().catch(() => null)
+    const data = await response.json().catch((e) => {
+      if (e instanceof SyntaxError) return null
+      throw e
+    })
     const blocked = blockingStatus(
       JSON.stringify([data?.error, data?.message, data?.status, data?.code, data?.statusCode]),
     )
     if (blocked) return failed(blocked)
     if (!response.ok) return failed(response.status)
-    if (!data || data.error || data.success === false || data.status === 'error') return result('invalid')
+    for (const field of [data?.status, data?.code, data?.statusCode]) {
+      if (/^[45]\d\d$/.test(String(field))) return failed(Number(field))
+    }
+    if (!data || data.error || data.success === false || /^(error|failed|failure|denied)$/i.test(data.status))
+      return result('invalid')
     if (name === 'OpenAI')
       return result(data.object === 'model' && data.id === analystModel.id ? 'verified' : 'invalid')
     if (metrics) {
@@ -63,12 +70,12 @@ async function probe(name: Provider, token: string): Promise<Check> {
       const remaining = counter(response.headers.get('X-RateLimit-Remaining'))
       const limit = counter(response.headers.get('X-RateLimit-Limit'))
       const daily = counter(response.headers.get('X-RateLimit-Remaining-Day'))
-      return { ...result(remaining === 0 || daily === 0 ? 'quota' : 'verified'), remaining, limit }
+      return { ...result(remaining === 0 || daily === 0 ? 'exhausted' : 'verified'), remaining, limit }
     }
     const { used, limit, date } = parseUsage(data)
     // EODHD lazily resets its counters on the first metered request of the day.
     const remaining = date === new Date().toISOString().slice(0, 10) ? Math.max(0, limit - used) : undefined
-    return { ...result(remaining === 0 ? 'quota' : 'verified'), remaining, limit }
+    return { ...result(remaining === 0 ? 'exhausted' : 'verified'), remaining, limit }
   } catch (e) {
     return result(e instanceof TypeError || e instanceof DOMException ? 'unavailable' : 'invalid')
   }

@@ -121,3 +121,38 @@ test('risposte 200 ambigue, permessi, limiti e assenza di rete non diventano ver
   assert.equal(i, 12)
   assert.equal(validReport({}), false)
 })
+
+test('distingue quota inclusa esaurita e rifiuti anche dopo la rotazione della chiave', async (t) => {
+  setup(t)
+  const start = Date.now()
+  t.mock.method(Date, 'now', () => start + 240000)
+  const account = {
+    apiRequests: 100,
+    dailyRateLimit: 100,
+    apiRequestsDate: new Date().toISOString().slice(0, 10),
+  }
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    switch (new Headers(init.headers).get('Authorization')) {
+      case 'Bearer fixture-market':
+        return Response.json(account)
+      case 'Bearer rotated':
+        return Response.json({ ...account, status: 403 })
+      case 'Bearer fixture-euler':
+        return Response.json(
+          { isin: 'IT0004176001', currency: 'EUR', valuation: { marketCap: 123 } },
+          { headers: { 'X-RateLimit-Remaining-Day': '0' } },
+        )
+      case 'Bearer fixture-ai':
+        throw new DOMException('Timeout', 'TimeoutError')
+      default:
+        throw new Error()
+    }
+  })
+  const a = await (await POST(request())).json()
+  assert.equal(a.EODHD.state, 'exhausted')
+  assert.equal(a.Eulerpool.state, 'exhausted')
+  assert.equal(a.OpenAI.state, 'unavailable')
+  process.env.EODHD_API_TOKEN = 'rotated'
+  const b = await (await POST(request({ eulerpool: false }))).json()
+  assert.equal(b.EODHD.state, 'forbidden')
+})
