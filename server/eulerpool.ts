@@ -26,7 +26,11 @@ export const eulerConfigured = () => !!eulerToken()
 
 export class EulerError extends Error {
   status: number
-  constructor(message: string, status = 422) {
+  constructor(
+    message: string,
+    status = 422,
+    readonly providerStatus?: number,
+  ) {
     super(`Eulerpool · ${message}`)
     this.status = status
   }
@@ -56,6 +60,7 @@ function providerError(resource: Endpoint, status: number) {
   return new Failure(
     `${resource}: ${errors[status] ?? 'Servizio non disponibile.'}`,
     status === 404 ? 422 : status === 429 ? 429 : 502,
+    status,
   )
 }
 

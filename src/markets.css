@@ -160,6 +160,11 @@
   margin: 8px 0 3px;
   font-size: 14px;
 }
+.sub-operation {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
 .sub-monitor .text-button {
   min-height: 44px;
   margin-right: 12px;

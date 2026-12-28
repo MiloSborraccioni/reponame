@@ -13,7 +13,7 @@ const zoneClock = (timeZone: string) =>
   })
 const clocks = { us: zoneClock('America/New_York'), eu: zoneClock('Europe/Rome') }
 
-function regularTime(code: string, t: number) {
+export function regularTime(code: string, t: number) {
   const region = regionOf(code)
   const text = clocks[region].format(t)
   if (/Sat|Sun/.test(text)) return false
