@@ -1080,6 +1080,7 @@ function App({ first }: { first: Book }) {
         {page === 8 && (
           <Analyst
             {...{ book: visibleBook, archive: book, thesisRequest, stats, series, news, open }}
+            feeds={accessIssue ? offline : access}
             enabled={access.ai && !accessIssue}
           />
         )}

@@ -839,7 +839,7 @@ function Assistant({
             </button>
           ) : batch ? (
             <button className="primary" disabled={busy} onClick={onTheses}>
-              Prepara tutte le tesi · {b.holdings.length} posizioni
+              Prepara tutte le tesi
             </button>
           ) : (
             <button
@@ -916,6 +916,7 @@ export function Analyst({
   book,
   archive,
   thesisRequest,
+  feeds,
   stats,
   series,
   news,
@@ -925,6 +926,7 @@ export function Analyst({
   book: Book
   archive: Book
   thesisRequest: number
+  feeds: { market: boolean; eulerpool: boolean }
   stats: Analysis
   series: typeof ecb
   news: typeof releases
@@ -944,7 +946,13 @@ export function Analyst({
   return (
     <>
       {(thesisRequest > 0 || localRequest > 0) && (
-        <CommitteeTheses key={`${thesisRequest}:${localRequest}`} book={archive} open={open} ai={enabled} />
+        <CommitteeTheses
+          key={`${thesisRequest}:${localRequest}`}
+          book={archive}
+          open={open}
+          ai={enabled}
+          feeds={feeds}
+        />
       )}
       <TeamStage
         {...research}

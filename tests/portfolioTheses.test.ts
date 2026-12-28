@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { analyze, makeBook, type Stock, type Thesis } from '../src/book.ts'
-import { portfolioTheses, proposalsText } from '../src/portfolioTheses.ts'
+import { portfolioTheses, proposalsText, reviewGroups } from '../src/portfolioTheses.ts'
 import { statementKey, type StatementObservation } from '../src/statementHistory.ts'
 import { thesisEvidence } from '../src/thesisEvidence.ts'
 
@@ -88,6 +88,17 @@ test('bozze progressive su tutto il registro, senza rete, filtri, troncamento o 
   assert.match(text, /NYSE:TEST/)
   assert.match(text, /NASDAQ:S19/)
   assert.doesNotMatch(text, /Tesi privata|Ordini riservati|Fonte privata|undefined|NaN|Infinity/)
+  const groups = reviewGroups(rows, false)
+  assert.equal(groups.length, 3)
+  assert.equal(groups.flatMap((g) => g.titles).length, 22)
+  assert.equal(groups.find((g) => g.titles.includes('NASDAQ:S0'))?.titles.length, 20)
+  for (const { request } of groups) {
+    assert.equal(request.shareReports, false)
+    assert.doesNotMatch(
+      request.input,
+      /Società|TEST|US0378331005|NASDAQ|Tesi privata|Ordini riservati|Fonte privata|quantity|weight|cost/,
+    )
+  }
   assert.deepEqual(book, before)
   assert.equal(fetch.mock.callCount(), 0)
   assert.deepEqual([...portfolioTheses(makeBook([], 1, day, day), blank, day)], [])
@@ -126,8 +137,35 @@ test('verifiche solo per identità e periodo validi, mai nella demo o per un tic
   assert.match(first, /Copertura di bilancio parziale/)
   assert.doesNotMatch(first, /utile 0,00|margine operativo 0,00/)
   assert.doesNotMatch(proposalsText([rows[1]], false), /EODHD/)
+  assert.ok(reviewGroups(rows, true).every(({ request }) => !request.input.includes('EODHD')))
   assert.ok([...portfolioTheses({ ...book, demo: true }, blank, day)].every((r) => !r.supported))
   assert.ok([...portfolioTheses(book, blank, '2027-01-01')].every((r) => !r.supported))
   observation.key = 'identità diversa'
   assert.ok([...portfolioTheses(book, blank, day)].every((r) => !r.supported))
+})
+
+test('la revisione usa i rapporti di bilancio solo con consenso separato e riscontro recente', () => {
+  const book = makeBook([stock], 1, day, day)
+  const date = new Date().toISOString().slice(0, 10)
+  const report = {
+    source: 'Eulerpool' as const,
+    asOf: date,
+    gaps: [],
+    quarter: {
+      date,
+      previous: null,
+      salesYoY: null,
+      operatingMargin: 22,
+      marginChangePP: null,
+      incomeYoY: null,
+      fcfToIncome: null,
+      fcfMargin: null,
+    },
+  }
+  const rows = [...portfolioTheses(book, blank, date, new Map([['NASDAQ:TEST', report]]))]
+  assert.match(proposalsText(rows, false), /Eulerpool/)
+  assert.doesNotMatch(reviewGroups(rows, false)[0].request.input, /Eulerpool|operatingMargin/)
+  const payload = reviewGroups(rows, true)[0].request
+  assert.equal(payload.shareReports, true)
+  assert.equal(JSON.parse(payload.input).T.operatingMargin, 22)
 })
