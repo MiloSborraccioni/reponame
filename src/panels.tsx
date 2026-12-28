@@ -41,6 +41,7 @@ import { Events } from './markets'
 import { Calendar } from './calendar'
 import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
+import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
 const earnings = (s: Position) => (s.currency === 'EUR' ? '€' : '$')
@@ -83,42 +84,99 @@ export function Alerts({ book, stats, open }: { book: Book; stats: Analysis; ope
     </div>
   )
 }
+const positionLabels = {
+  name: 'Titolo',
+  quantity: 'Quantità',
+  cost: 'Carico',
+  price: 'Prezzo',
+  change: 'Var. 1G',
+  value: 'Valore',
+  weight: 'Peso',
+  pl: 'P/L',
+  ret: 'P/L %',
+} as const
+type PositionKey = keyof typeof positionLabels
+const positionColumns = Object.keys(positionLabels) as PositionKey[]
+const positionMetrics = ['value', 'pl', 'weight', 'price'] as const
+type PositionMetric = (typeof positionMetrics)[number]
+
+function metricForSort(key: PositionKey): PositionMetric {
+  if (key === 'quantity' || key === 'cost' || key === 'price') return 'price'
+  if (key === 'pl' || key === 'ret') return 'pl'
+  return key === 'weight' ? 'weight' : 'value'
+}
+
+function positionFigures(s: Position) {
+  return {
+    quantity: s.quantity.toLocaleString('it-IT', { maximumFractionDigits: 8 }),
+    cost: `${fmt(s.cost, 3)} ${earnings(s)}`,
+    price: `${fmt(s.price)} ${earnings(s)}`,
+    change:
+      s.change == null ? (
+        <abbr className="holding-missing" title="Variazione non disponibile" aria-label="Non disponibile">
+          n.d.
+        </abbr>
+      ) : (
+        <span className={tone(s.change)}>{pct(s.change)}</span>
+      ),
+    value: eur(s.value),
+    weight: `${fmt(s.weight, 1)}%`,
+    pl: <span className={tone(s.pl)}>{signed(s.pl)} €</span>,
+    ret: <span className={tone(s.ret)}>{pct(s.ret)}</span>,
+  }
+}
+
 export function Positions({ book, stats, open, more }: { more?: () => void } & View) {
   const [term, setTerm] = useState(''),
     [sector, setSector] = useState('Tutti')
-  const [sort, setSort] = useState<keyof Position>('value'),
+  const [metric, setMetric] = useState<PositionMetric>('value')
+  const [sort, setSort] = useState<PositionKey>('value'),
     [dir, setDir] = useState(-1)
+  const columns = more
+    ? positionColumns.filter((key) => key !== 'quantity' && key !== 'cost' && key !== 'ret')
+    : positionColumns
+  const query = term.trim().toLowerCase()
   const results = stats.rows
     .filter(
-      (s) =>
-        (sector === 'Tutti' || sector === s.sector) &&
-        `${s.name} ${s.id}`.toLowerCase().includes(term.trim().toLowerCase()),
+      (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
     )
     .sort((a, b) => {
       if (sort === 'name') return dir * a.name.localeCompare(b.name)
-      return dir * (Number(a[sort] ?? 0) - Number(b[sort] ?? 0))
+      const left = a[sort],
+        right = b[sort]
+      if (left == null || right == null) return Number(left == null) - Number(right == null)
+      return dir * (left - right)
     })
-  function head(label: string, key: keyof Position) {
+  function orderBy(key: PositionKey) {
+    setDir(sort === key ? -dir : key === 'name' ? 1 : -1)
+    setSort(key)
+  }
+  function head(key: PositionKey) {
     const Icon = sort === key ? (dir === 1 ? ArrowUp : ArrowDown) : ArrowUpDown
     return (
-      <th>
-        <button
-          onClick={() => {
-            setDir(sort === key ? -dir : key === 'name' ? 1 : -1)
-            setSort(key)
-          }}
-        >
-          {label}
-          <Icon size={12} opacity={sort === key ? 1 : 0.55} />
+      <th
+        key={key}
+        scope="col"
+        aria-sort={sort === key ? (dir === 1 ? 'ascending' : 'descending') : undefined}
+      >
+        <button onClick={() => orderBy(key)}>
+          {positionLabels[key]}
+          <Icon size={13} aria-hidden="true" opacity={sort === key ? 1 : 0.55} />
         </button>
       </th>
     )
   }
+  const Direction = dir === 1 ? ArrowUp : ArrowDown
   return (
     <section className={'panel positions ' + (more ? 'compact' : '')}>
       <div className="panel-title">
         <h2>
-          Posizioni <span className="count">{stats.rows.length}</span>
+          Posizioni{' '}
+          <span className="count" aria-live="polite" aria-atomic="true">
+            {results.length === stats.rows.length
+              ? results.length
+              : `${results.length} di ${stats.rows.length}`}
+          </span>
         </h2>
         {more ? (
           <button className="text-button" onClick={more}>
@@ -133,8 +191,9 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
       {!more && (
         <div className="filters">
           <label className="quick">
-            <Search size={15} />
+            <Search size={17} aria-hidden="true" />
             <input
+              type="search"
               aria-label="Filtra posizioni"
               placeholder="Filtra per titolo o ticker"
               value={term}
@@ -148,62 +207,105 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
               </option>
             ))}
           </select>
+          <select
+            className="holding-sort"
+            aria-label="Ordina per"
+            value={sort}
+            onChange={(e) => {
+              const key = e.target.value as PositionKey
+              orderBy(key)
+              if (key !== 'name') setMetric(metricForSort(key))
+            }}
+          >
+            {columns.map((key) => (
+              <option key={key} value={key}>
+                {positionLabels[key]}
+              </option>
+            ))}
+          </select>
+          <button
+            className="holding-direction"
+            aria-label={
+              dir === 1
+                ? 'Ordine crescente. Ordina in senso decrescente'
+                : 'Ordine decrescente. Ordina in senso crescente'
+            }
+            onClick={() => setDir(-dir)}
+          >
+            <Direction size={18} aria-hidden="true" />
+          </button>
         </div>
       )}
+      <div className="holding-metrics" role="group" aria-label="Dati per posizione">
+        {positionMetrics.map((key) => (
+          <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
+            {positionLabels[key]}
+          </button>
+        ))}
+      </div>
       <div className="table-wrap">
-        <table>
+        <table aria-label="Posizioni">
           <thead>
             <tr>
-              {head('Titolo', 'name')}
-              {!more && head('Quantità', 'quantity')}
-              {!more && head('Carico', 'cost')}
-              {head('Prezzo', 'price')}
-              {head('Var. 1G', 'change')}
-              {head('Valore', 'value')}
-              {head('Peso', 'weight')}
-              {head('P/L', 'pl')}
-              {!more && head('P/L %', 'ret')}
-              {book.demo && <th>30G demo</th>}
+              {columns.map(head)}
+              {book.demo && <th scope="col">30G demo</th>}
             </tr>
           </thead>
           <tbody>
-            {results.slice(0, more ? 6 : undefined).map((s) => (
-              <tr key={s.id} onClick={() => open(s)}>
-                <td>
-                  <button>
-                    <Instrument s={s} />
-                  </button>
-                </td>
-                {!more && (
-                  <>
-                    <td>{s.quantity.toLocaleString('it-IT', { maximumFractionDigits: 8 })}</td>
-                    <td>
-                      {fmt(s.cost, 3)} {earnings(s)}
-                    </td>
-                  </>
-                )}
-                <td>
-                  {fmt(s.price)} {earnings(s)}
-                </td>
-                <td className={tone(s.change ?? 0)}>{s.change == null ? '—' : pct(s.change)}</td>
-                <td>{eur(s.value)}</td>
-                <td>{fmt(s.weight, 1)}%</td>
-                <td className={tone(s.pl)}>{signed(s.pl)} €</td>
-                {!more && <td className={tone(s.pl)}>{pct(s.ret)}</td>}
-                {book.demo && (
+            {results.slice(0, more ? 6 : undefined).map((s) => {
+              const figures = positionFigures(s)
+              return (
+                <tr key={s.id} onClick={() => open(s)}>
                   <td>
-                    <Spark
-                      data={pathFor(
-                        s.name.charCodeAt(0) * s.name.length,
-                        30,
-                        Math.sign(s.change ?? s.pl) * 0.08,
-                      )}
-                      up={(s.change ?? s.pl) >= 0}
-                    />
+                    <button>
+                      <Instrument s={s} />
+                      <span className="holding-figures">
+                        <span className="holding-main">
+                          <span className="holding-sr">{positionLabels[metric]} </span>
+                          {figures[metric]}
+                        </span>
+                        {metric === 'value' && <span>1G {figures.change}</span>}
+                        {metric === 'pl' && figures.ret}
+                        {metric === 'weight' && (
+                          <>
+                            <span className="holding-bar" aria-hidden="true">
+                              <span style={{ width: `${s.weight}%` }} />
+                            </span>
+                            <span>{figures.value}</span>
+                          </>
+                        )}
+                        {metric === 'price' && (
+                          <>
+                            <span>Carico {figures.cost}</span>
+                            <span>Qtà {figures.quantity}</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
                   </td>
-                )}
-              </tr>
-            ))}
+                  {columns.map(
+                    (key) =>
+                      key !== 'name' && (
+                        <td key={key} data-field={key}>
+                          {figures[key]}
+                        </td>
+                      ),
+                  )}
+                  {book.demo && (
+                    <td>
+                      <Spark
+                        data={pathFor(
+                          s.name.charCodeAt(0) * s.name.length,
+                          30,
+                          Math.sign(s.change ?? s.pl) * 0.08,
+                        )}
+                        up={(s.change ?? s.pl) >= 0}
+                      />
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
