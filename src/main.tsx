@@ -17,6 +17,7 @@ import {
   BookOpen,
   ArrowUpRight,
   Radar,
+  Orbit,
   Sparkles,
 } from 'lucide-react'
 import '@fontsource/ibm-plex-mono/latin-500.css'
@@ -72,7 +73,7 @@ const icons = [
   Globe2,
   BookOpen,
   ChartNoAxesCombined,
-  Radar,
+  Orbit,
   Sparkles,
 ]
 const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
@@ -230,7 +231,7 @@ function App({ first }: { first: Book }) {
   const visibleBook = feed.marked ?? book
   const stats = useMemo(() => analyze(visibleBook), [visibleBook])
   const chosen = stats.rows.find((s) => s.id === symbol)
-  function go(i: number, tab = 'Titoli') {
+  function go(i: number, tab = 'Mondo') {
     setPage(i)
     if (i === 7) setMarketTab(tab)
     show(null)
@@ -404,6 +405,11 @@ function App({ first }: { first: Book }) {
             </button>
           </div>
           <div className="actions">
+            {page === 0 && (
+              <button className="world-entry" onClick={() => go(7)}>
+                <Orbit size={20} /> Mondo
+              </button>
+            )}
             <button className="secondary" onClick={() => show('Dati')}>
               <Database />
               Dati
@@ -581,7 +587,7 @@ function App({ first }: { first: Book }) {
               linkTo={stats.rows.find((s) => s.id === link)}
               choose={(item) => {
                 setFocus({ item, link })
-                go(7)
+                go(7, 'Titoli')
               }}
             />
           )}

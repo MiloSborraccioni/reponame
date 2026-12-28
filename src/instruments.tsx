@@ -268,7 +268,9 @@ export function Instruments({
   focus,
   search,
   clear,
+  returnLabel = 'Torna ai tuoi titoli',
 }: ExploreProps & {
+  returnLabel?: string
   book: Book
   enabled: boolean
   lseg: boolean
@@ -329,7 +331,7 @@ export function Instruments({
               <small className="amber">Valuta diversa dalla posizione: collegamento non disponibile.</small>
             )}
             <button className="text-button" onClick={clear}>
-              Torna ai tuoi titoli
+              {returnLabel}
             </button>
           </>
         ) : (
