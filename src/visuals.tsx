@@ -45,6 +45,8 @@ export function Logo({ s }: { s: string }) {
     AMD: ['#fff', '#161b21', 'AMD'],
     RR: ['#172f68', '#fff', 'RR'],
     '1ABB': ['#fff', '#ed202b', 'ABB'],
+    ABJ: ['#fff', '#ed202b', 'ABB'],
+    '1NESN': ['#fff', '#0066a1', 'N'],
     IBE: ['#f6fff6', '#378722', 'ib'],
     ENGIE: ['#1481c6', '#fff', 'E'],
     HO: ['#243972', '#fff', 'TH'],
