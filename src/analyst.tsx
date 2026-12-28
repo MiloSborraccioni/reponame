@@ -36,6 +36,7 @@ import './briefMixer.css'
 import { analystModel, deskNames, type Desk } from './analystModel'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
+import { CommitteeRoom } from './committeeRoom'
 import './committee.css'
 
 function Topic({
@@ -539,7 +540,8 @@ function Assistant({
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState<Desk>()
-  const busy = !!pending
+  const [panelBusy, lock] = useState(false)
+  const busy = !!pending || panelBusy
   const request = useRef<AbortController | null>(null)
   const context = committeeContext(b, markets, symbols, desk, evidence, focus)
   useEffect(() => () => request.current?.abort(), [])
@@ -684,7 +686,7 @@ function Assistant({
           ) : (
             <button
               className="secondary"
-              disabled={!question.trim() || question.length > questionLimit}
+              disabled={busy || !question.trim() || question.length > questionLimit}
               onClick={() => setReview({ question: question.trim(), context, desk })}
             >
               <ScanEye /> Rivedi prima di inviare <ArrowRight />
@@ -692,6 +694,14 @@ function Assistant({
           )}
         </div>
         {pending && <small role="status">In attesa di OpenAI · {deskNames[pending]}…</small>}
+        {desk === 'committee' && (
+          <CommitteeRoom
+            key={JSON.stringify([question, focus, symbols, b.demo])}
+            packet={{ scope: 'analyst', question: question.trim(), context }}
+            disabled={!!pending || !!review}
+            lock={lock}
+          />
+        )}
         {review &&
           review.desk === desk &&
           review.question === question.trim() &&

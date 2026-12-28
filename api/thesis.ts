@@ -1,5 +1,6 @@
 import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/credentials.ts'
+import { specialist } from '../server/openai.ts'
 import { analystModel } from '../src/analystModel.ts'
 import { reviewSchema, validateRequest, validReview } from '../src/thesisProtocol.ts'
 
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'thesis', 4)
   if (denied) return denied
   const body = await payload(req, 40_000)
+  if (body && Object.hasOwn(body, 'round')) return specialist(req, body.round, 'thesis')
   const ctx = validateRequest(body)
   if (!ctx) return error('Controlla anteprima, opzioni e consenso.', 400)
   const token = openAIKey()

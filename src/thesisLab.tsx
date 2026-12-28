@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { analystModel } from './analystModel'
+import { CommitteeRoom } from './committeeRoom'
 import { fmt, pct, type Book, type Position, type Thesis } from './book'
 import { marketDate } from './market'
 import type { Services } from './procurement'
 import { prioritizedReport } from './sourcePriority'
+import { changes, metrics, monitor } from './thesisMonitor'
+import { savedScenarios } from './valuationPaths'
 import {
   archivedPriceDate,
   checkStatements,
@@ -37,6 +40,144 @@ type Props = {
 type Field = keyof Draft
 type Answer = { review: Review; model: string; input: string }
 const defaults = { shareDraft: false, shareReports: false }
+
+function Monitor({
+  book,
+  s,
+  thesis,
+  apply,
+  reports,
+  busy,
+  modeled,
+}: Omit<Props, 'services'> & {
+  reports?: Statements
+  busy: boolean
+  modeled: boolean
+}) {
+  const revisions = book.revisions?.[s.id] ?? []
+  const [index, select] = useState(() =>
+    revisions.length > 1 && !changes(revisions[0], thesis).length ? 1 : 0,
+  )
+  const before = revisions[index]
+  const delta = before ? changes(before, thesis) : []
+  const scenario = modeled ? savedScenarios(book.models?.[s.id], s.price) : []
+  const state = monitor(thesis, reports, scenario[0]?.gap < 0, before?.date)
+  const [period, setPeriod] = useState('Trimestre')
+  const [metric, setMetric] = useState<string>(metrics.salesYoY)
+  const [value, setValue] = useState('0')
+  const line = `[Test] ${period} · ${metric} < ${value.replace('.', ',')}%`
+  return (
+    <div className="tl-monitor tl-stack">
+      <div aria-live="polite">
+        <small>Monitor locale · Bozza</small>
+        <strong>{state.status}</strong>
+        {state.pressure.map((item) => (
+          <small key={String(item)} className="amber">
+            {item}
+          </small>
+        ))}
+      </div>
+      <small>
+        {reports?.conflict
+          ? 'Fonti discordanti · Test sospesi'
+          : reports
+            ? `${reports.source} al ${reports.asOf} · ${reports.gaps.length ? 'Copertura parziale' : 'Periodi disponibili'}`
+            : 'Bilanci non caricati'}{' '}
+        · Il prezzo e le parole chiave non invalidano la tesi. Conferma ogni condizione manualmente.
+      </small>
+      {scenario.length > 0 && (
+        <div>
+          <div className="tl-paths">
+            {scenario.map((p) => (
+              <div key={p.name}>
+                <small>{p.name}</small>
+                <b className={p.gap < 0 ? 'red' : 'green'}>{pct(p.gap)}</b>
+              </div>
+            ))}
+          </div>
+          <small>
+            Scarto valore/prezzo · Crescita ±5 pp e P/E ±20% · Fonte locale: {book.models![s.id].source}
+          </small>
+        </div>
+      )}
+      {state.rules.map((r, i) => (
+        <div key={i}>
+          <b>{r.line}</b>
+          <small className={r.breached ? 'amber' : ''}>{r.status}</small>
+        </div>
+      ))}
+      <details>
+        <summary>Aggiungi test di invalidazione</summary>
+        <div className="tl-stack">
+          <small>
+            Una riga per test. Confronto con l’ultimo periodo verificato, senza interpretare le altre
+            condizioni. Salva la tesi per conservarlo.
+          </small>
+          <label>
+            Periodo
+            <select value={period} onChange={(e) => setPeriod(e.target.value)}>
+              <option>Trimestre</option>
+              <option>Esercizio</option>
+            </select>
+          </label>
+          <label>
+            Indicatore
+            <select value={metric} onChange={(e) => setMetric(e.target.value)}>
+              {Object.values(metrics).map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Inferiore a (%)
+            <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={
+              busy || !/^-?\d{1,5}([.,]\d{1,2})?$/.test(value) || state.rules.some((r) => r.line === line)
+            }
+            onClick={() =>
+              apply({
+                ...thesis,
+                invalid: [thesis.invalid, line].filter(Boolean).join('\n'),
+              })
+            }
+          >
+            Aggiungi alla bozza
+          </button>
+        </div>
+      </details>
+      {before ? (
+        <div>
+          <label>
+            Confronta la bozza con
+            <select value={index} onChange={(e) => select(Number(e.target.value))}>
+              {revisions.map((r, i) => (
+                <option key={i} value={i}>
+                  {r.date} · Revisione {revisions.length - i}
+                </option>
+              ))}
+            </select>
+          </label>
+          {delta.length ? (
+            delta.map((d) => (
+              <p key={d.field}>
+                <b>{d.field}</b> · {d.before || '—'} → {d.after || '—'}
+              </p>
+            ))
+          ) : (
+            <small>Nessuna modifica alla tesi.</small>
+          )}
+          <small>Le revisioni conservano il testo e le soglie, non i bilanci o i prezzi storici.</small>
+        </div>
+      ) : (
+        <small>Salva una prima revisione per confrontare le modifiche.</small>
+      )}
+    </div>
+  )
+}
 
 function Proposal({
   draft,
@@ -130,7 +271,8 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
   const [pending, setPending] = useState<'report' | 'ai'>()
   const running = useRef<AbortController | null>(null)
   const inserted = useRef<Thesis | null>(null)
-  const busy = !!pending
+  const [panelBusy, lock] = useState(false)
+  const busy = !!pending || panelBusy
   const code = reportCode(s)
   const priceDate = archivedPriceDate(book, s)
   const evidence = thesisEvidence(book, s, thesis, reports)
@@ -274,6 +416,7 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
           </p>
           <small>Il comitato usa il registro, anche se la testata mostra la quotazione in diretta.</small>
         </div>
+        <Monitor {...{ book, s, thesis, apply, reports, busy }} modeled={!!model} />
         {evidence.alerts.length > 0 && (
           <small className="amber">{evidence.alerts.join(' · ')}. Avvisi, non prove di invalidazione.</small>
         )}
@@ -318,8 +461,8 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
             </button>
             <small>
               Invia solo il codice alle fonti attive (
-              {[services.market && 'EODHD', services.eulerpool && 'Eulerpool'].filter(Boolean).join(', ')}).
-              Controllo locale: {s.isin} · {s.currency}.
+              {[services.market && 'EODHD', services.eulerpool && 'Eulerpool'].filter(Boolean).join(', ')}
+              ). Controllo locale: {s.isin} · {s.currency}.
             </small>
           </>
         )}
@@ -399,7 +542,10 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
                     checked={choices.shareReports}
                     onChange={(e) => {
                       setConsent('')
-                      setChoices({ ...choices, shareReports: e.target.checked })
+                      setChoices({
+                        ...choices,
+                        shareReports: e.target.checked,
+                      })
                     }}
                   />
                   Includi rapporti e date dei bilanci. Confermo i diritti di elaborazione con AI esterna.
@@ -444,6 +590,12 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
                 </>
               )}
               {message && <small className="amber">{message}</small>}
+              <CommitteeRoom
+                key={JSON.stringify([fingerprint, input, choices])}
+                packet={{ scope: 'thesis', input, ...choices }}
+                disabled={!!pending || !context}
+                lock={lock}
+              />
               {answer && (
                 <>
                   <strong>Revisione · {answer.model}</strong>

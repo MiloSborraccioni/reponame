@@ -166,7 +166,7 @@ export const reviewSchema = {
   additionalProperties: false,
 }
 
-const operational =
+export const operational =
   /\b(compra(?:re|te)?|acquista\w*|acquisto|vend(?:i|ere|ete|ita)|sovrappes\w*|sottopes\w*|investi|liquida\w*|ordine di borsa|stop.loss|take.profit|buy|sell|hold|short|long|target price|prezzo obiettivo|(?:riduci|aumenta|chiudi|apri|mantieni|ridurre|aumentare|chiudere|aprire|mantenere)\s+(?:la |il |una |un |l[’'])?(?:posizione|quota|peso|titolo|esposizione))\b/i
 
 export function validReview(value: unknown, ctx: Context): value is Review {
