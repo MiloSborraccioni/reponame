@@ -247,19 +247,20 @@ function Explorer({
 }: MarketProps) {
   const { market: enabled, institutional, lseg, eulerpool } = services
   const examples = !enabled && !eulerpool && book.demo
-  const [tab, setTab] = useState(initialTab)
+  const firstTab = initialTab === 'Eulerpool' ? 'Opportunità' : initialTab
+  const [tab, setTab] = useState(firstTab)
   const [radar, selectRadar] = useState(() =>
     examples ? radarCodes?.map((_, i) => demo[i].code) : radarCodes,
   )
   const [listingDetail, inspect] = useState<Equity>()
   useEffect(() => {
-    setTab(initialTab)
-  }, [initialTab, focus])
+    setTab(firstTab)
+  }, [firstTab, focus])
   const [venue, setVenue] = useState('MI')
   // Mount the catalog only on demand, then keep its page, search and prices when switching back.
   const [catalog, setCatalog] = useState<boolean>()
   const milan = (enabled || eulerpool) && venue === 'MI'
-  const [trialMode, setTrialMode] = useState(false)
+  const [trialMode, setTrialMode] = useState(initialTab === 'Eulerpool')
   const [trial, setTrial] = useState(emptyTrial)
   const [trialQuery, setTrialQuery] = useState('PRY.MI')
   const [trialReport, setTrialReport] = useState<Report>()
@@ -346,6 +347,12 @@ function Explorer({
     warn('')
   }
   function openTrial(code?: string) {
+    if (venue !== 'MI') {
+      setVenue('MI')
+      setCoverage(undefined)
+      setRows(undefined)
+      setChecks({})
+    }
     if (code) setTrialQuery(code)
     setCatalog((current) => (current === undefined ? undefined : false))
     setTrialMode(true)
@@ -432,7 +439,23 @@ function Explorer({
           clear={clear}
         />
       )}
-      {tab === 'Fonti' && <Sources book={book} services={services} explore={() => setTab('Radar')} />}
+      {tab === 'Fonti' && (
+        <Sources
+          book={book}
+          services={services}
+          explore={() => setTab('Radar')}
+          navigate={(target) => {
+            if (target === 'Eulerpool') {
+              openTrial()
+              setTab('Opportunità')
+            } else {
+              if (target === 'Opportunità') switchMode()
+              setTab(target)
+            }
+            window.scrollTo(0, 0)
+          }}
+        />
+      )}
       {!enabled &&
         !examples &&
         !(tab === 'Opportunità' && eulerpool) &&
