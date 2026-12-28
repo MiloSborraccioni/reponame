@@ -5,11 +5,11 @@ import { inArea } from '../src/geography.ts'
 export async function POST(req: Request) {
   const denied = await authorize(req, 'directory', 150)
   if (denied) return denied
-  const body = await payload(req, 512)
+  const body = await payload(req, 1024)
   if (
     !body ||
     typeof body.q !== 'string' ||
-    body.q.length > 80 ||
+    body.q.length > 200 ||
     (!(body.scope && body.q === '') && !/[\p{L}\p{N}]/u.test(body.q)) ||
     (body.scope !== undefined && (typeof body.scope !== 'string' || !inArea(body.scope).length)) ||
     (body.mic !== undefined &&

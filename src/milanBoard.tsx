@@ -3,7 +3,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import type { Equity } from '../server/directory'
 import { marketData } from './marketData'
 import type { MilanBoard } from './milan'
-import { milanFilter } from './listingSearch'
+import { localMatches } from './listingSearch'
 import './milanBoard.css'
 
 const pageSize = 20
@@ -66,15 +66,19 @@ export function MilanList({
 
   const items = board?.items ?? []
   const priced = items.filter((item) => item.quote).length
-  const filtered = items.filter(milanFilter(search)).sort((a, b) => {
-    if (order !== 'name') {
+  const filtered = localMatches(
+    [...items].sort((a, b) => a.name.localeCompare(b.name, 'it')),
+    search,
+  )
+  if (order !== 'name') {
+    filtered.sort((a, b) => {
       if (a.quote && !b.quote) return -1
       if (!a.quote && b.quote) return 1
       if (a.quote && b.quote && a.quote.price !== b.quote.price)
         return (a.quote.price - b.quote.price) * (order === 'low' ? 1 : -1)
-    }
-    return a.name.localeCompare(b.name, 'it')
-  })
+      return 0
+    })
+  }
   const pages = Math.ceil(filtered.length / pageSize)
   const current = Math.max(0, Math.min(page, pages - 1))
   const start = current * pageSize
@@ -148,7 +152,7 @@ export function MilanList({
                   setPage(0)
                 }}
               >
-                <option value="name">Nome A–Z</option>
+                <option value="name">{search.trim() ? 'Pertinenza e nome' : 'Nome A–Z'}</option>
                 <option value="low">Prezzo crescente</option>
                 <option value="high">Prezzo decrescente</option>
               </select>

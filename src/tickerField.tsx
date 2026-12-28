@@ -18,7 +18,7 @@ export function TickerField({ label, value, list, disabled, change }: Props) {
   const [items, setItems] = useState<Equity[]>()
   const [failed, fail] = useState(false)
   const query = value.trim()
-  const search = query.length >= 2 && !validCode(query) && /[\p{L}\p{N}]/u.test(query)
+  const search = !validCode(query) && /[\p{L}\p{N}]/u.test(query)
   useEffect(() => {
     if (!search) return
     const controller = new AbortController()
@@ -54,7 +54,7 @@ export function TickerField({ label, value, list, disabled, change }: Props) {
         autoComplete="off"
         spellCheck={false}
         placeholder="Nome, ticker o ISIN"
-        maxLength={80}
+        maxLength={200}
         onChange={(e) => {
           const next = e.target.value.toUpperCase()
           if (next.trim() !== query) {

@@ -2,7 +2,7 @@ import { gunzipSync } from 'node:zlib'
 import snapshot from './equities.json' with { type: 'json' }
 import { validIsin } from '../src/isin.ts'
 import { inArea } from '../src/geography.ts'
-import { fold, milanAliases, searchTerm } from '../src/listingSearch.ts'
+import { listingRank, searchKey } from '../src/listingSearch.ts'
 
 const capitals = ['Mega Cap', 'Large Cap', 'Mid Cap', 'Small Cap', 'Micro Cap', 'Nano Cap', '']
 const home: Record<string, string> = {
@@ -23,22 +23,6 @@ const home: Record<string, string> = {
   XSTO: 'Sweden',
   XTSE: 'Canada',
   XASX: 'Australia',
-}
-const brands = new Map([
-  ['GOOGLE', 'ALPHABET'],
-  ['FACEBOOK', 'META PLATFORMS'],
-  ['TSMC', 'TAIWAN SEMICONDUCTOR'],
-])
-const venues: Record<string, string> = {
-  XMIL: milanAliases,
-  XPAR: 'Euronext Parigi',
-  XAMS: 'Euronext Amsterdam',
-  XBRU: 'Euronext Bruxelles',
-  XLIS: 'Euronext Lisbona',
-  XNYS: 'NYSE',
-  XLON: 'Londra',
-  XSWX: 'Zurigo',
-  XFRA: 'Francoforte',
 }
 const sectors: Record<string, string> = {
   Financials: 'Finanza',
@@ -72,14 +56,18 @@ function build() {
         (country && home[mic] === country ? 12 : 0) +
         (symbol === ticker ? 4 : 0) -
         (symbol.endsWith('.IL') ? 12 : 0)
-      return {
-        title: fold(name),
-        code: fold(symbol),
-        ticker: fold(ticker),
-        venue: fold(`${market} ${mic} ${currency} ${venues[mic] ?? ''}`),
-        priority,
-        item: { symbol, name, mic, market, currency, isin, country, sector: sectors[sector] ?? sector, cap },
+      const item = {
+        symbol,
+        name,
+        mic,
+        market,
+        currency,
+        isin,
+        country,
+        sector: sectors[sector] ?? sector,
+        cap,
       }
+      return { key: searchKey(item), priority, item }
     })
     .sort((a, b) => b.priority - a.priority)
 }
@@ -98,37 +86,20 @@ export function milanDirectory() {
 // Rank exact symbols before prefixes, and prefixes before words within a company name.
 // Keep each listing distinct: identical names do not guarantee an identical share class.
 export function searchDirectory(term: string, offset = 0, scope?: string, mic?: string) {
-  const raw = searchTerm(term)
+  const rank = listingRank(term)
   const allowed = scope ? new Set(inArea(scope).flatMap((p) => p.mics)) : undefined
   const exchanges = new Map<string, string>()
-  const query = brands.get(raw) ?? raw
-  const words = query.split(' ')
-  const groups: Equity[][] = Array.from({ length: 6 }, () => [])
+  const groups: Equity[][] = []
   index ??= build()
   for (const row of index) {
-    const { code, title, ticker, item } = row
+    const { item } = row
     if (allowed) {
       if (!allowed.has(item.mic)) continue
       if (!exchanges.has(item.mic)) exchanges.set(item.mic, item.market)
-      if (mic && mic !== item.mic) continue
     }
-    if (!raw || code === raw || item.isin === raw) groups[0].push(item)
-    else if (ticker === raw || title === query) groups[1].push(item)
-    else if (query.length > 1) {
-      if (title.startsWith(query)) groups[2].push(item)
-      else if (code.startsWith(query)) groups[3].push(item)
-      else if (title.includes(query) || item.isin.startsWith(query)) groups[4].push(item)
-      else if (
-        words.length > 1 &&
-        words.some((word) => title.includes(word) || code.startsWith(word) || item.isin === word) &&
-        words.every((word) =>
-          word === 'MI'
-            ? item.mic === 'XMIL'
-            : title.includes(word) || code.includes(word) || item.isin === word || row.venue.includes(word),
-        )
-      )
-        groups[5].push(item)
-    }
+    if (mic && mic !== item.mic) continue
+    const score = rank(row.key)
+    if (score >= 0) (groups[score] ??= []).push(item)
   }
   const matches = groups.flat()
   return {
