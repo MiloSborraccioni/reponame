@@ -3,6 +3,7 @@ import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct } from './book'
 import { marketDate, validCode, venues, type Candidate, type Report } from './market'
 import { MarketError } from './marketData'
+import { Intraday } from './intraday'
 import { incompleteScreen, researchReport } from './sourcePriority'
 import { statementNote } from './statementNote'
 import {
@@ -113,9 +114,10 @@ function Card({
           </div>
         </dl>
         <small>
-          Chiusura rett. {fmt(price, price < 1 ? 4 : 2)} {code.endsWith('.US') ? '$' : '€'} ·{' '}
+          Storico · Chiusura rett. {fmt(price, price < 1 ? 4 : 2)} {code.endsWith('.US') ? '$' : '€'} ·{' '}
           {dateLabel(date)}
         </small>
+        {source && <Intraday code={code} isin={idea.isin} />}
       </div>
       <div className="idea-analysis">
         <p>{review.operations}</p>
@@ -312,8 +314,9 @@ export function Opportunities({
         {demo && <small>Simulazione al {dateLabel(asOf)}</small>}
       </div>
       <p>
-        Il prezzo e il dividendo servono a trovare candidati. In selezione entrano solo le aziende che
-        superano anche i controlli su crescita, margini, cassa, debito e tenuta della valutazione.
+        <b>Chiusure giornaliere storiche, non quotazioni intraday.</b> Il prezzo e il dividendo servono a
+        trovare candidati. In selezione entrano solo le aziende che superano anche i controlli su crescita,
+        margini, cassa, debito e tenuta della valutazione.
       </p>
       {children}
       {!demo && !euler && (
@@ -563,7 +566,7 @@ export function Opportunities({
               <ul className="outcome-list">
                 {items.map(({ idea, reason, issue }) => (
                   <li key={idea.code}>
-                    <span>
+                    <div>
                       {idea.name} · {idea.code}
                       {issue ? (
                         <small>
@@ -572,10 +575,12 @@ export function Opportunities({
                       ) : (
                         <small>
                           P/E {fmt(idea.pe)}× · 5 sedute {pct(idea.week)} · Dividendo{' '}
-                          {idea.yieldPct === null ? 'n.d.' : `${fmt(idea.yieldPct)}%`}
+                          {idea.yieldPct === null ? 'n.d.' : `${fmt(idea.yieldPct)}%`} · Chiusura del{' '}
+                          {dateLabel(idea.date)}
                         </small>
                       )}
-                    </span>
+                      {!demo && <Intraday code={idea.code} isin={idea.isin} />}
+                    </div>
                     {!demo && issue && typeof checks[idea.code] === 'object' && (
                       <button
                         className="text-button"
@@ -619,7 +624,7 @@ export function Opportunities({
                     <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'} ·{' '}
                     {r.recoveredBy ? 'Recuperato da EODHD' : 'Eulerpool'}
                     <small>
-                      {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
+                      Chiusura del {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
                       {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}
                       {r.week !== null ? pct(r.week) : 'n.d.'} · EPS{' '}
                       {r.eps !== null ? `${fmt(r.eps)} €` : 'n.d.'} · Dividendo{' '}

@@ -13,6 +13,7 @@ import { dateLabel, fmt } from './book'
 import { marketData } from './marketData'
 import type { Usage } from './priceHistory'
 import { saveFile } from './forms'
+import { ProviderCheck } from './providerCheck'
 import './sources.css'
 
 const products = [
@@ -200,6 +201,7 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
   const request = letters[key]
   return (
     <>
+      <ProviderCheck book={book} services={services} />
       <div className="source-desk">
         <small>Web privata · Chiave e quota non confermano la copertura dei singoli titoli.</small>
         <section className="panel pad source-plan" aria-label="EODHD">
@@ -225,13 +227,14 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
             <div className="source-setup">
               <Configuration keys="EODHD_API_TOKEN" />
               <p>
-                In Quotazioni conferma codici, sedi e valute. Dopo l’attivazione: fino a 15 posizioni ogni 15
-                minuti con app visibile, a cambio fisso. A Milano si cerca prima il prezzo differito Euronext,
-                che non prova la copertura EODHD.
+                In Quotazioni conferma codici, sedi e valute. All‑In‑One include la diretta Cboe fino a 50
+                sottoscrizioni, condivise tra i dispositivi. Il prezzo al minuto può coprire gli intervalli
+                senza scambi in diretta. Oltre 15 minuti il dato è escluso dal controvalore intraday.
               </p>
               <p>
                 Licenza personale per investimenti propri. Per la holding chiedi Commercial Internal Use con
-                Live (Delayed), Fundamentals e Screener. Verifica ritardi e supplemento server.
+                WebSocket per Europa e USA, Live (Delayed), Fundamentals e Screener. Verifica ritardi e
+                supplemento server.
               </p>
               <a
                 className="vendor-link"
@@ -252,7 +255,8 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
           </div>
           <p>
             Prima scelta in Opportunità sugli otto listini europei in euro. In Bilanci interviene anche negli
-            Stati Uniti se EODHD è incompleto. Non aggiorna i prezzi del portafoglio.
+            Stati Uniti se EODHD è incompleto. In Quotazioni può recuperare uno scambio recente su richiesta.
+            Una chiusura giornaliera non aggiorna mai i prezzi intraday.
           </p>
           <small>
             {services.eulerpool

@@ -23,7 +23,7 @@ export const quotesRequest = `Subject: Commercial Internal Use – API trial for
 
 Please confirm a trial and an itemised quote for a single professional user of an internal, private web and mobile app hosted in the cloud. No redistribution, public display, automated execution or external AI processing.
 
-We need Live (Delayed) REST quotes (/real-time with multiple symbols, close, previousClose and timestamp), Fundamentals, Screener and economic events. We refresh up to 15 listings every 15 minutes while the app is visible. Please confirm symbol, exchange, currency, actual delay and non-trading day behaviour per European and US listing, including secondary listings. Provide sample JSON before subscription.
+We need WebSocket trades (Cboe Europe and EDGX US), recent one-minute bars via /history, Live (Delayed) REST quotes, Fundamentals, Screener and economic events. We stream up to 50 tickers while the app is visible and check minute bars for missing trades every two minutes. Please confirm symbol, exchange, currency, actual delay and non-trading day behaviour per European and US listing, including secondary listings. Provide sample JSON before subscription.
 
 Please confirm whether Commercial Internal Use covers server-side calls, short-lived in-memory caching (up to one hour for statements), private display and calculated portfolio values. Does the corporate server download add-on apply? Please itemise exchange fees, professional user fees, quotas, hosting/IP restrictions, trial terms, cancellation and the total monthly price.`
 

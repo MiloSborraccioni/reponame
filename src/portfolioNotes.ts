@@ -16,7 +16,7 @@ import {
 import { percent } from './brief.ts'
 import type { contributions, Driver } from './flows.ts'
 import type { MacroSeries } from './macroHistory.ts'
-import type { valuationPaths } from './valuationPaths.ts'
+import { impliedGrowth, type valuationPaths } from './valuationPaths.ts'
 
 const money = (n: number) => `${signed(Math.abs(n) < 0.005 ? 0 : n)} €`
 const neutral = (context: string, title: string, watch: string): Note => ({
@@ -53,6 +53,11 @@ export function contributionNote(
   const worst = ranked.find((s) => change(s) < 0)
   const leader = ranked[0]
   const net = driver === 'Tutti' ? gains + losses : driver === 'Positivi' ? gains : losses
+  const unknown = groups.Tutti.filter((s) => day && s.dayEUR == null).sort((a, b) => b.weight - a.weight)
+  const breadth =
+    driver === 'Tutti'
+      ? `${groups.Positivi.length} in guadagno (${money(gains)}), ${groups.Negativi.length} in perdita (${money(losses)}).`
+      : `${rows.length} su ${count - missing} posizioni con dato disponibile: ${money(net)}. Il filtro esclude i contributi di segno opposto.`
   const evidence = (s: Position, sum: number, label: string) =>
     `${s.id} (${money(change(s))}) rappresenta il ${percent((100 * change(s)) / sum)} ${label}${missing ? ' noti' : ''}.`
   return {
@@ -60,13 +65,23 @@ export function contributionNote(
     title: missing
       ? `Seduta parziale: posizioni con importo disponibile ${count - missing} su ${count}`
       : `Contributo della selezione: ${money(net)}`,
+    summary: breadth,
+    limit: missing
+      ? `Mancano importi sul ${percent(total(unknown.map((s) => s.weight)))} del portafoglio. Il saldo e la graduatoria possono cambiare.`
+      : day
+        ? 'Gli importi in euro non separano prezzo e cambio né spiegano il movimento.'
+        : 'Il saldo usa il cambio attuale anche per il carico. Non misura il rendimento storico in euro.',
     positives: best ? [evidence(best, gains, 'dei guadagni')] : [],
     risks: worst ? [evidence(worst, losses, 'dei contributi negativi')] : [],
     watch: missing
-      ? 'I contributi mancanti possono cambiare la graduatoria e il saldo della seduta.'
+      ? `Completa prima la seduta di ${unknown[0].id}, la posizione più pesante tra quelle senza importo.`
       : leader
         ? `Senza ${leader.id} il saldo della selezione sarebbe ${money(net - change(leader))}. Verifica il suo peso (${percent(leader.weight)} del portafoglio).`
         : 'Nessun contributo diverso da zero. Verifica la data dei prezzi caricati.',
+    checks: leader && {
+      growth: `Per ${leader.id} confronta il risultato dal carico (${pct(leader.ret)} in valuta locale) con ricavi e margine operativo sullo stesso periodo, se disponibile.`,
+      tactical: `Un calo dell’1% di ${leader.id} vale oggi ${eur(leader.value / 100)} a cambio fermo. Confrontalo con la perdita massima accettabile per l’operazione.`,
+    },
   }
 }
 
@@ -118,7 +133,10 @@ export function riskNote(
   impact: number,
 ): Note {
   const context = `Stress test · ${sector}`
-  const leader = rows[0]
+  const leader = rows.reduce<(typeof rows)[number] | undefined>(
+    (top, s) => (!top || Math.abs(s.impact) > Math.abs(top.impact) ? s : top),
+    undefined,
+  )
   if (!leader || (!shock && !usd))
     return neutral(
       context,
@@ -131,6 +149,9 @@ export function riskNote(
   const price = (exposure * shock) / 100
   // Attribute the interaction to the dollar, applied after the price shock.
   const fx = usd ? impact - price : 0
+  const nav = total(rows.map((s) => s.value))
+  const offset = price * fx < 0 ? Math.min(Math.abs(price), Math.abs(fx)) : 0
+  const localMove = sector === 'Tutti' || leader.sector === sector ? shock : 0
   const effects = [
     { value: price, text: `Prezzi ${pct(shock)} su ${eur(exposure)}: ${money(price)}.` },
     {
@@ -140,15 +161,32 @@ export function riskNote(
   ]
   return {
     context,
-    title: `Variazione simulata del portafoglio: ${money(impact)}`,
+    title: `Variazione simulata del portafoglio: ${money(impact)}${nav ? ` (${pct((100 * impact) / nav)})` : ''}`,
+    summary:
+      offset >= 0.005
+        ? `Prezzi e dollaro si compensano per ${eur(offset)}. A cambio fermo il saldo sarebbe ${money(price)}.`
+        : `Valore dopo lo shock: ${eur(nav + impact)}, contro ${eur(nav)} oggi.`,
+    limit: 'Lo scenario non misura la probabilità dello shock né il rischio di cambio sui ricavi.',
     positives: effects.filter((e) => e.value >= 0.005).map((e) => e.text),
     risks: effects.filter((e) => e.value <= -0.005).map((e) => e.text),
     watch:
       Math.abs(leader.impact) >= 0.005
-        ? `L’effetto maggiore in valore assoluto è su ${leader.id} (${money(leader.impact)}). Lo scenario non stima la probabilità dello shock.`
+        ? `${leader.id} ha l’impatto maggiore in valore assoluto (${money(leader.impact)}). Senza il suo contributo il saldo sarebbe ${money(impact - leader.impact)}.`
         : usd && !rows.some((s) => s.currency === 'USD')
           ? 'Non ci sono titoli quotati in USD. Il test non misura l’esposizione dei ricavi al cambio.'
           : 'Nessun impatto individuale al centesimo. Verifica settore e valute di quotazione.',
+    checks:
+      Math.abs(leader.impact) >= 0.005
+        ? {
+            growth: localMove
+              ? `Per ${leader.id} prova una variazione del ${pct(localMove)} del P/E a utili invariati. Confrontala con la stessa variazione dell’EPS a multiplo fermo.`
+              : `Per ${leader.id} qui cambia solo il controvalore in euro. Controlla in bilancio ricavi e costi in USD prima di modificare le stime sugli utili.`,
+            tactical:
+              leader.impact < 0
+                ? `Confronta la perdita simulata su ${leader.id} (${eur(-leader.impact)}) con il limite per operazione. Controlla se i volumi permettono di ridurre la posizione.`
+                : `Il guadagno su ${leader.id} non misura il rischio di uscita. Ripeti il test con un calo nel settore ${leader.sector} e cambio fermo.`,
+          }
+        : undefined,
   }
 }
 
@@ -180,10 +218,15 @@ export function macroNote(
     )
   const up = delta > 0
   if (unit !== '%') {
-    const simulated = impact !== null && Math.abs(impact) >= 0.005
+    const simulated = unit === 'USD' && impact !== null && Math.abs(impact) >= 0.005
+    const inverse = (base / current - 1) * 100
     return {
       context,
       title: `${name} ${pct((delta / base) * 100)}: con un euro si acquistano ${up ? 'più' : 'meno'} ${unit}`,
+      summary: `Per chi detiene ${unit}, il valore in euro varia del ${pct(inverse)}. La conversione usa il rapporto inverso.`,
+      limit: simulated
+        ? 'La simulazione usa le posizioni attuali a prezzi locali fermi, non i pesi storici.'
+        : 'La valuta di quotazione non identifica quella dei costi e dei ricavi.',
       positives: [
         simulated && impact > 0
           ? `Ai prezzi attuali, la conversione dei titoli in USD aggiungerebbe ${eur(impact)}.`
@@ -199,27 +242,43 @@ export function macroNote(
             : `Acquisti in ${unit} più costosi a prezzi locali invariati.`,
       ],
       watch: simulated
-        ? 'Verifica il peso dei titoli in USD. È una simulazione sulle posizioni attuali, non il risultato storico.'
-        : `Verifica costi, ricavi e coperture in ${unit}: non si deducono dalla valuta di quotazione.`,
+        ? 'Confronta l’effetto in euro con la variazione dei titoli in dollari nello stesso intervallo.'
+        : `Verifica ricavi, costi e coperture in ${unit} nel bilancio delle partecipate.`,
+      checks: {
+        growth: `Confronta ricavi dichiarati e ricavi a cambi costanti. Verifica se i costi in ${unit} compensano parte dell’effetto sui ricavi.`,
+        tactical: `Per tornare al valore iniziale in euro, un titolo in ${unit} dovrebbe variare del ${pct((100 * delta) / base)} in valuta locale, senza costi o dividendi.`,
+      },
     }
   }
   const title = `${name}: differenza di ${signed(delta * 100)} punti base`
+  const levels = `Dal ${fmt(base)}% al ${fmt(current)}%.`
   if (key.startsWith('HICP/'))
     return {
       context,
       title,
+      summary: `${levels} Su base annua i prezzi ${current > 0 ? 'salgono' : current < 0 ? 'scendono' : 'sono invariati'}.`,
+      limit: 'Il confronto tra due tassi annui non misura la variazione dei prezzi tra i due mesi.',
       positives: up ? [] : ['Un tasso annuo più basso può attenuare la pressione sul potere d’acquisto.'],
-      risks: up
-        ? ['Le imprese che non riescono a trasferire i rincari ai clienti possono perdere margine.']
-        : current > 0
-          ? ['I prezzi restano superiori a un anno prima.']
-          : [],
-      watch: 'Confronta i prossimi dati mensili con i margini delle imprese: l’IPCA non misura i loro costi.',
+      risks:
+        up && current > 0
+          ? ['Le imprese che non riescono a trasferire i rincari ai clienti possono perdere margine.']
+          : current > 0
+            ? ['I prezzi restano superiori a un anno prima.']
+            : [],
+      watch:
+        'Confronta la crescita dei ricavi con volumi e margine operativo: l’IPCA non misura i costi aziendali.',
+      checks: {
+        growth:
+          'Verifica se i ricavi aumentano anche a quantità vendute costanti. Cerca nel bilancio la quota dovuta a prezzi e mix di prodotto.',
+        tactical: `Confronta il ${fmt(current)}% con il consenso disponibile prima della pubblicazione. Lo scarto dalla base non è una sorpresa di mercato.`,
+      },
     }
   if (key.startsWith('FM/'))
     return {
       context,
       title,
+      summary: `${levels} Se il tasso su 100.000 € di debito seguisse l’intera variazione per un anno, gli interessi cambierebbero di ${money(delta * 1000)}.`,
+      limit: 'È un esempio a capitale costante. Il tasso sui depositi BCE non è quello pagato dalle imprese.',
       positives: [
         up
           ? 'La BCE remunera di più i depositi delle banche.'
@@ -230,11 +289,24 @@ export function macroNote(
           ? 'Per chi si rifinanzia il costo del debito potrebbe salire.'
           : 'La BCE remunera meno i depositi delle banche.',
       ],
-      watch: 'Verifica le scadenze del debito: il tasso BCE non coincide con quello pagato dalle imprese.',
+      watch:
+        'Controlla debito a tasso variabile, coperture e prossime scadenze prima di stimare l’effetto sugli utili.',
+      checks: {
+        growth:
+          'Rapporta la variazione degli interessi sul solo debito da rifinanziare al risultato operativo annuo.',
+        tactical: `Verifica quanti dei ${fmt(Math.abs(delta * 100))} punti base erano già attesi. Confronta il titolo con il settore intorno alle decisioni BCE.`,
+      },
     }
+  const present = (rate: number) => 100 / (1 + rate / 100) ** 10
   return {
     context,
     title,
+    summary:
+      base > -100 && current > -100
+        ? `${levels} Con sconto annuo composto, 100 € tra dieci anni valgono oggi ${eur(present(current))} anziché ${eur(present(base))}.`
+        : levels,
+    limit:
+      'Il decennale non include il premio per il rischio azionario. Da solo non spiega i prezzi dei titoli.',
     positives: [
       up
         ? 'Il rendimento di riferimento per chi reinveste a dieci anni è più alto.'
@@ -245,8 +317,13 @@ export function macroNote(
         ? 'Uno sconto più alto ridurrebbe soprattutto il valore dei flussi lontani.'
         : 'Chi reinveste alla stessa scadenza trova un rendimento di riferimento inferiore.',
     ],
-    watch:
-      'Prova un diverso tasso di sconto in Valutazioni: il decennale non include il premio per il rischio azionario.',
+    watch: `In Valutazioni varia solo lo sconto di ${signed(delta)} punti percentuali e lascia fermi utili e multiplo.`,
+    checks: {
+      growth:
+        'Ripeti la prova a cinque e dieci anni. Confronta gli scarti percentuali per isolare quanto pesa la distanza degli utili.',
+      tactical:
+        'Confronta le stesse date sul titolo e sul settore. Controlla se nel frattempo sono usciti risultati o nuove stime.',
+    },
   }
 }
 
@@ -269,7 +346,8 @@ export function valuationNote(
       context,
       title: `Per giustificare ${amount(s.price)} serve un EPS iniziale di ${amount(path.points[model.years - 1])}`,
       positives: [],
-      risks: ['È una soglia di pareggio, non un utile osservato né una stima di consenso.'],
+      risks: [],
+      limit: 'È una soglia di pareggio, non un utile osservato né una stima di consenso.',
       watch:
         'Inserisci l’EPS normalizzato con fonte e periodo per confrontare il valore attuale con il prezzo.',
     }
@@ -283,12 +361,26 @@ export function valuationNote(
     risks.push(`Nello scenario prudente il valore attuale è inferiore al prezzo del ${fmt(-low.gap)}%.`)
   if (low.gap >= 0.005) positives.push(`Anche lo scenario prudente supera il prezzo del ${fmt(low.gap)}%.`)
   else if (high.gap >= 0.005) positives.push(`Lo scenario espansivo supera il prezzo del ${fmt(high.gap)}%.`)
-  if (!model.source) risks.push('Fonte e periodo dell’EPS non indicati.')
+  if (!model.source?.trim()) risks.push('Fonte e periodo dell’EPS non indicati.')
+  const required = impliedGrowth({ ...model, multiple: selected.multiple }, s.price)
+  const cushion = selected.growth - required
+  const terminalEPS = selected.exit / selected.multiple
+  const discounted = selected.value * ((100 + model.discount) / (101 + model.discount)) ** model.years
   return {
     context,
     title: `Valore attuale ${amount(selected.value)} (${pct(selected.gap)} sul prezzo)`,
+    summary: `Per giustificare ${amount(s.price)} al P/E scelto serve una variazione annua dell’EPS del ${pct(required)}. ${
+      Math.abs(cushion) < 0.005
+        ? 'L’ipotesi coincide con la soglia.'
+        : `L’ipotesi è ${fmt(Math.abs(cushion))} punti percentuali ${cushion > 0 ? 'sopra' : 'sotto'} questa soglia.`
+    }`,
+    limit: 'Il modello esclude i dividendi. Lo scarto dal prezzo non è un rendimento atteso.',
     positives,
     risks,
-    watch: `Verifica se crescita annua dell’EPS del ${percent(selected.growth)} e P/E finale di ${fmt(selected.multiple, 1)}× sono sostenibili. Sconto ipotizzato: ${percent(model.discount)}.`,
+    watch: `Verifica se l’EPS può variare del ${percent(selected.growth)} annuo e se il P/E finale di ${fmt(selected.multiple, 1)}× è sostenibile. Sconto: ${percent(model.discount)}.`,
+    checks: {
+      growth: `L’EPS dovrebbe passare da ${amount(model.eps)} a ${amount(terminalEPS)} in ${horizon}. Verifica la coerenza con ricavi, margini e numero di azioni.`,
+      tactical: `Con un punto in più di sconto e le altre ipotesi ferme, il valore scende a ${amount(discounted)} (${pct(100 * (discounted / s.price - 1))} sul prezzo). Non è un livello di uscita.`,
+    },
   }
 }

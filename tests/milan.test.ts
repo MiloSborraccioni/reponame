@@ -161,10 +161,12 @@ test('quote Euronext, verifica e listino condividono un unico file senza dati pe
     1,
     '',
   )
-  const overlay = markedBook(book, feedMapping(book), prices, now)!
+  assert.equal(markedBook(book, feedMapping(book), prices, now), null)
+  const recent = prices.map((q) => ({ ...q, timestamp: now - 10 * 60_000 }))
+  const overlay = markedBook(book, feedMapping(book), recent, now)!
   assert.equal(analyze(overlay).nav, 20.5)
   assert.equal(analyze(overlay).day, null)
   assert.equal(analyze(book).nav, 16)
   book.stocks[0].isin = abb
-  assert.equal(markedBook(book, feedMapping(book), prices, now), null)
+  assert.equal(markedBook(book, feedMapping(book), recent, now), null)
 })

@@ -32,8 +32,16 @@ test('FactSet: revisioni opposte dello stesso EPS, senza trasformare una perdita
   assert.match(note.title, /EPS FY1.*segno opposto/)
   assert.match(note.positives[0], /30 giorni: \+50%/)
   assert.match(note.risks.join(' '), /90 giorni: -25%.*perdita/)
+  assert.match(note.summary!, /Media -1 EUR.*Stime attuali: 4/)
+  assert.match(note.positives[0], /-2 EUR del 1 dic 2025/)
+  assert.match(note.checks!.growth, /P\/E non è significativo/)
+  assert.match(note.limit!, /cambiano gli analisti/)
   const snapshot = { ...row, revision30: null, revision90: null }
   assert.match(consensusNote({ ...data, rows: [snapshot] })!.risks[0], /20%/)
+  const revenue = { ...snapshot, metric: 'SALES' as const, mean: 10, median: 9.5 }
+  const distribution = consensusNote({ ...data, rows: [revenue] })!
+  assert.match(distribution.summary!, /Media 10 mln EUR, mediana 9,5 mln EUR.*0,2 mln EUR/)
+  assert.doesNotMatch(distribution.checks!.growth, /EPS|per azione/)
   assert.equal(consensusNote({ ...data, rows: [{ ...snapshot, currency: null }] }), null)
   assert.equal(consensusNote({ ...data, rows: [] }), null)
 })
@@ -45,6 +53,8 @@ test('LSEG: utile e cassa dello stesso bilancio, nessuna estrapolazione da dati 
   const note = read('fundamentals', ['2024-12-31', 'USD', 100, -30, 40, null], latest)!
   assert.match(note.positives[0], /20%/)
   assert.match(note.risks[0], /-50 EUR/)
+  assert.match(note.summary!, /100 EUR di utile.*-50 EUR/)
+  assert.match(read('fundamentals', [date, 'USD', 500, -10, 4])!.summary!, /non è significativo/)
   assert.equal(read('fundamentals', latest, latest), null)
   assert.equal(read('fundamentals', [date, 'EUR', 500, 100, null, 20]), null)
   assert.match(read('FY1', ['2026-12-31', date, 'EUR', 3, 3, null, 1])!.title, /una sola stima/)

@@ -11,6 +11,7 @@
     14px/1.55 'Inter Variable',
     sans-serif;
   text-align: left;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -41,15 +42,57 @@
   text-wrap: balance;
   color: var(--text);
 }
-.analyst-note .an-summary {
+.analyst-note .an-summary,
+.analyst-note .an-limit {
   margin-top: 9px;
-  max-width: 85ch;
+  max-width: 72ch;
+}
+.analyst-note .an-limit {
+  color: #b5c9db;
+  font-size: 13px;
+}
+.analyst-note .an-limit b {
+  color: #f4ba6b;
+}
+.analyst-note .an-fold {
+  margin: 12px 0 0;
+  border-top: 1px solid #264052;
+  font: inherit;
+  color: inherit;
+}
+.analyst-note .an-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 570;
+  color: var(--cyan);
+  list-style: none;
+}
+.analyst-note .an-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.analyst-note .an-fold > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.analyst-note .an-fold[open] > summary svg {
+  transform: rotate(180deg);
+}
+.analyst-note svg {
+  flex-shrink: 0;
 }
 .analyst-note .an-evidence {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 16px 28px;
-  margin-top: 17px;
+  margin: 0;
+}
+.analyst-note .an-evidence dd {
+  margin: 5px 0 0;
 }
 .analyst-note .an-strength {
   --accent: var(--mint);
@@ -57,9 +100,12 @@
 .analyst-note .an-risk {
   --accent: #f4ba6b;
 }
-.analyst-note .an-evidence b {
+.analyst-note .an-evidence h4,
+.analyst-note .an-evidence dt {
+  margin: 0;
   font-size: 13px;
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--accent, var(--cyan));
 }
 .analyst-note .an-evidence ul {
   display: grid;
@@ -84,7 +130,10 @@
   margin-top: 16px;
   color: #c9d9e6;
 }
-.an-watch svg {
+.analyst-note .an-fold:not([open]) + .an-watch {
+  margin-top: 0;
+}
+.analyst-note .an-watch svg {
   margin-top: 3px;
   color: var(--cyan);
 }

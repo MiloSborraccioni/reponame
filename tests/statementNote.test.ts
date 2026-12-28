@@ -48,6 +48,9 @@ test('ultima chiusura valida, non i dati sintetici del titolo; nessuna mutazione
   assert.deepEqual(data, copy)
   assert.match(note.context, /ABC\.MI.*Esercizio.*31 dic 2025.*EUR/)
   assert.match(note.title, /Ricavi in crescita.*utile.*cassa/)
+  assert.match(note.summary!, /risultato operativo.*3 EUR superiore.*15%/)
+  assert.match(note.checks!.growth, /un punto di margine operativo vale 1,2 EUR/)
+  assert.match(note.limit!, /non separa prezzi, costi/)
   const evidence = note.positives.join(' ')
   assert.match(evidence, /Ricavi 120 EUR \(\+20% a\/a\)/)
   assert.match(evidence, /Margine operativo: 17,5% \(\+2,5 pp a\/a\)/)
@@ -73,6 +76,7 @@ test('selezione storica: solo il trimestre omologo, anche con cambio di valuta s
   assert.deepEqual(note, statementNote(report([], [selected, prior]), false))
   assert.match(note.context, /Trimestre.*1 feb 2025.*USD/)
   assert.match(note.title, /Ricavi in crescita, margine operativo in calo/)
+  assert.match(note.summary!, /3,75 USD inferiore/)
   assert.match(note.positives.join(' '), /\+25% a\/a/)
   assert.match(note.risks.join(' '), /12% \(-3 pp a\/a\)/)
   assert.match(note.watch, /15%/)
@@ -144,6 +148,9 @@ test('distingue flusso operativo e cassa libera quando l’utile non si traduce 
   assert.match(negative.positives.join(' '), /Flusso di cassa operativo/)
   assert.match(negative.risks.join(' '), /-4 EUR; FCF\/utile: -40%/)
   assert.match(negative.watch, /investimenti/)
+  assert.match(negative.summary!, /10 EUR.*-4 EUR.*16 EUR/)
+  assert.match(negative.checks!.growth, /14 EUR/)
+  assert.match(negative.limit!, /non isolano.*circolante, investimenti/)
   const zero = annual({ fcf: 0, operatingCash: 0 })
   assert.match(zero.title, /senza cassa operativa positiva/)
   assert.match(zero.watch, /crediti/)
@@ -156,6 +163,7 @@ test('distingue flusso operativo e cassa libera quando l’utile non si traduce 
 test('distingue il calo del FCF a fronte di utili crescenti dalla conversione parziale', () => {
   const divergent = annual({ income: 12, fcf: 7 })
   assert.match(divergent.title, /utile cresce.*cassa libera diminuisce/)
+  assert.match(divergent.summary!, /da 80 a 58,3 EUR/)
   assert.match(divergent.risks.join(' '), /-12,5% a\/a/)
   const weak = annual({ fcf: 3 })
   assert.match(weak.title, /metà dell’utile/)
@@ -165,6 +173,8 @@ test('distingue il calo del FCF a fronte di utili crescenti dalla conversione pa
 test('passaggi tra utile e perdita senza tassi su basi negative o nulle', () => {
   const loss = annual({ income: -5 })
   assert.match(loss.title, /Cassa libera positiva nonostante la perdita/)
+  assert.match(loss.summary!, /15 EUR.*-5 EUR.*-20 EUR/)
+  assert.match(loss.checks!.growth, /pareggio.*5 EUR/)
   assert.match(loss.watch, /risultato operativo positivo/)
   assert.match(loss.risks.join(' '), /-5 EUR contro 10 EUR/)
   assert.doesNotMatch(JSON.stringify(loss), /FCF\/utile|-150%/)
@@ -177,11 +187,22 @@ test('passaggi tra utile e perdita senza tassi su basi negative o nulle', () => 
 test('pressione sul patrimonio e passaggio da cassa a debito senza percentuali sul cambio di segno', () => {
   const debt = annual({ netDebt: 110, equity: 90 }, { netDebt: -10 })
   assert.match(debt.title, /Più debito netto, meno capitale proprio/)
+  assert.match(debt.summary!, /aumenta di 120 EUR.*riduce di 10 EUR/)
+  assert.match(debt.limit!, /quando scadono/)
   assert.match(debt.risks.join(' '), /debito netto di 110 EUR.*cassa netta di 10 EUR.*oltre il patrimonio/)
   assert.match(debt.watch, /scadenze/)
   for (const equity of [0, -1]) {
     const note = annual({ equity, revenue: 125, income: 40 })
     assert.match(note.title, /Patrimonio netto non positivo/)
     assert.doesNotMatch(JSON.stringify(note), /Infinity|oltre il patrimonio/)
+  }
+})
+
+test('verifica tattica: distingue chiusura, deposito e pubblicazione, scarta date impossibili', () => {
+  const filed = annual({ filed: '2026-02-12' })
+  assert.match(filed.checks!.tactical, /Deposito del 12 feb 2026.*già comunicato/)
+  for (const date of ['2025-12-30', '2026-02-30', null]) {
+    const note = annual({ filed: date })
+    assert.match(note.checks!.tactical, /chiusura del 31 dic 2025.*non indica/)
   }
 })

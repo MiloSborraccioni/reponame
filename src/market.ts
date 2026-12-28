@@ -1,4 +1,7 @@
-import { stockKey, type Book, type Stock } from './book.ts'
+import { stockKey, type Book, type Stock, type PriceMark } from './book.ts'
+
+export const maxTickers = 50
+export const intradayLimit = 15 * 60_000
 
 export const venues = {
   XETRA: 'Xetra',
@@ -75,7 +78,8 @@ export type Quote = {
   previous: number | null
   timestamp: number
   closeDate?: string
-  source?: 'Euronext'
+  source?: 'Euronext' | 'Cboe' | 'Eulerpool' | 'Cboe 1m'
+  session?: 'open' | 'extended-hours'
   segment?: 'MTAA' | 'BGEM' | 'EXGM'
   isin?: string
 }
@@ -110,6 +114,7 @@ export type Period = {
 }
 export type Report = {
   source?: 'Eulerpool'
+  warnings?: string[]
   isin?: string
   exchange?: string
   code: string
@@ -148,7 +153,7 @@ export function validMapping(book: Book, mapping: QuoteMap, allowLocal = false) 
   const stocks = new Map(book.stocks.map((s) => [stockKey(s), s]))
   return (
     entries.length > 0 &&
-    entries.length <= 15 &&
+    entries.length <= maxTickers &&
     (allowLocal === true || entries.length === book.stocks.length) &&
     new Set(Object.values(mapping)).size === entries.length &&
     entries.every(([id, code]) => {
@@ -161,6 +166,8 @@ export function validMapping(book: Book, mapping: QuoteMap, allowLocal = false) 
 export type Feed = {
   id: string
   mapping: QuoteMap
+  intraday?: boolean
+  forex?: boolean
   allowLocal?: boolean
   selectedOnly?: boolean
   suspended?: boolean
@@ -176,6 +183,8 @@ function matchesFeed(book: Book, feed: Feed) {
     feed.id !== feedIdentity(book.stocks) ||
     (feed.allowLocal !== undefined && typeof feed.allowLocal !== 'boolean') ||
     !feed.mapping ||
+    (feed.forex === true && (feed.intraday !== true || Object.keys(feed.mapping).length >= maxTickers)) ||
+    (feed.intraday !== true && Object.keys(feed.mapping).length > 15) ||
     !validMapping(book, feed.mapping, feed.allowLocal === true && feed.selectedOnly === true)
   )
     return false
@@ -206,6 +215,7 @@ export function reconcileFeed(previous: Book, book: Book, feed: Feed | null): Fe
       const mapping = { ...feed.mapping }
       delete mapping[sale.symbol]
       const narrowed = { ...feed, id: feedIdentity(survivors), mapping }
+      if (narrowed.forex && !survivors.some((s) => s.currency === 'USD')) delete narrowed.forex
       if (matchesFeed(book, narrowed)) return narrowed
     }
   }
@@ -220,6 +230,11 @@ export function marketDate(code: string, now: number) {
 
 export function quoteDate(q: Quote, now: number) {
   if (!Number.isFinite(q.price) || q.price <= 0 || q.price > 1e12) return ''
+  if (
+    q.source === 'Cboe' &&
+    (q.closeDate !== undefined || !q.session || q.timestamp > now + 3000 || now - q.timestamp > intradayLimit)
+  )
+    return ''
   if (q.closeDate !== undefined) {
     const date = q.closeDate
     const time = Date.parse(date)
@@ -237,6 +252,7 @@ export function quoteDate(q: Quote, now: number) {
 }
 
 export function matchesPosition(q: Quote, stock: Stock) {
+  if (q.source === 'Eulerpool') return !!q.isin && (!stock.isin || stock.isin === q.isin)
   if (q.source !== 'Euronext') return true
   return (
     q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)
@@ -250,22 +266,43 @@ export function priceFloor(book: Book, stock: Stock) {
   return [book.quoteDate ?? book.asOf, stock.opened ?? '', trade?.date ?? ''].sort().at(-1)!
 }
 
+// Historical series, coverage diagnostics and current valuation have different
+// freshness requirements. Never use retrieval time or a date-only close here.
+export function intradayQuote(q: Quote, now: number) {
+  return (
+    !q.closeDate &&
+    !!quoteDate(q, now) &&
+    q.timestamp <= now + 3000 &&
+    now - q.timestamp <= intradayLimit &&
+    (q.source === 'Cboe' || q.source === 'Cboe 1m' || q.source === 'Eulerpool'
+      ? q.session === 'open'
+      : q.session !== 'extended-hours')
+  )
+}
+export function priceSource(q: Quote, now: number) {
+  if (q.source === 'Cboe') return now - q.timestamp <= 60_000 ? 'Cboe · diretta' : 'Cboe · ultimo scambio'
+  if (q.source === 'Cboe 1m') return 'Cboe · minuto'
+  if (q.source === 'Eulerpool') return 'Eulerpool · intraday'
+  return `${q.source ?? 'EODHD'} · differito`
+}
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
 export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
   if (!validMapping(book, mapping, allowLocal)) return null
   const byCode = new Map(quotes.map((q) => [q.code, q]))
   const dates = new Set<string>()
   const local: string[] = []
+  const marks = new Map<string, PriceMark>()
   const stocks = book.stocks.map((s) => {
     const code = mapping[stockKey(s)]
     const q = code ? byCode.get(code) : undefined
     const date = q && quoteDate(q, now)
-    if (!q || !date || !matchesPosition(q, s) || date < priceFloor(book, s)) {
+    if (!q || !date || !intradayQuote(q, now) || !matchesPosition(q, s) || date < priceFloor(book, s)) {
       local.push(code ?? stockKey(s))
       return { ...s, change: undefined, dayEUR: undefined }
     }
     dates.add(date)
-    const prev = q.closeDate || q.source === 'Euronext' ? null : q.previous
+    marks.set(stockKey(s), { source: priceSource(q, now), timestamp: q.timestamp })
+    const prev = q.closeDate || q.source ? null : q.previous
     return {
       ...s,
       price: q.price,
@@ -281,9 +318,11 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
   const traded =
     stocks.some((s) => s.opened && dates.has(s.opened)) ||
     book.trades.some((t) => t.type !== 'Dividendo' && t.date >= firstDate)
-  const sameSession = !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate)
+  const sameSession =
+    !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate || q.source === 'Cboe')
   return {
     ...book,
+    marks,
     local,
     traded,
     stocks: sameSession ? stocks : stocks.map((s) => ({ ...s, dayEUR: undefined })),

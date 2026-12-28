@@ -16,6 +16,7 @@ import {
 } from './book'
 import { peerResearch, peerSelection, peerShock } from './peerModel'
 import { valuationAmount } from './portfolioNotes'
+import { PriceOrigin } from './priceOrigin'
 import './peerDesk.css'
 
 type Props = { book: Book; stats: Analysis; open: (s: Position) => void }
@@ -347,6 +348,7 @@ export function PeerDesk({ book, stats, open }: Props) {
                       {s.name}
                       <ArrowUpRight size={15} />
                     </button>
+                    <PriceOrigin s={s} book={book} />
                   </div>
                   {research ? (
                     <Thesis s={s} research={notes[i]} day={day} scale={gapScale} />
@@ -359,7 +361,7 @@ export function PeerDesk({ book, stats, open }: Props) {
             <div className="peer-notes">
               {research ? (
                 <small>
-                  Livelli personali e scarti dal prezzo locale. La fascia va dal valore prudente
+                  Livelli personali e scarti dal prezzo indicato. La fascia va dal valore prudente
                   all’espansivo, il punto indica la base e il centro il prezzo. La crescita implicita
                   giustifica il prezzo a parità di P/E finale e sconto. Ipotesi salvate con data e fonte, non
                   previsioni.
@@ -375,8 +377,8 @@ export function PeerDesk({ book, stats, open }: Props) {
                   )}
                   <small>
                     Shock ipotetico a quantità fisse: barre centrate su zero, punto a cambio invariato.
-                    Contributi in punti percentuali (pp) sul portafoglio iniziale. Dal carico: prezzi locali e
-                    P/L in euro, senza dividendi né cambio storico.
+                    Contributi in punti percentuali (pp) sul portafoglio iniziale. Dal carico: prezzi in
+                    valuta di quotazione e P/L in euro, senza dividendi né cambio storico.
                   </small>
                 </>
               )}

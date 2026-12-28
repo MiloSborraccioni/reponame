@@ -7,6 +7,7 @@ import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'
+import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
 import { financialSeries } from './financialMetrics'
@@ -138,6 +139,7 @@ function Statements({
           {dateLabel(data.asOf)}
         </small>
       </div>
+      {!demo && <Intraday code={data.code} isin={data.isin} />}
       <div className="market-stats">
         {[...highlights, ['P/E', value(data.pe, '×')]].map(([k, v]) => (
           <div key={k}>
@@ -146,6 +148,11 @@ function Statements({
           </div>
         ))}
       </div>
+      {data.warnings?.length ? (
+        <p className="amber" role="status">
+          Analisi parziale · {data.warnings.join(' ')}
+        </p>
+      ) : null}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
       <div className="statusrow">
         <div className="tabs">
@@ -842,17 +849,25 @@ function Explorer({
           )}
         </>
       )}
-      {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled }} />}
+      {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled, eulerpool }} />}
     </>
   )
 }
 export function Markets(props: MarketProps) {
   return (
     <div className="markets">
-      <Explorer
-        key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
-        {...props}
-      />
+      <IntradayContext.Provider
+        value={{
+          market: props.services.market,
+          eulerpool: props.services.eulerpool,
+          quotes: props.feed.quotes,
+        }}
+      >
+        <Explorer
+          key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
+          {...props}
+        />
+      </IntradayContext.Provider>
     </div>
   )
 }

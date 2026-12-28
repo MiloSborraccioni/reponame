@@ -76,6 +76,8 @@ test('Eulerpool: candidati in attesa, errore riprovabile e modello non applicabi
     { 'B.MI': 'Dati non disponibili' },
     true,
   )
+  assert.match(html, /Chiusure giornaliere storiche, non quotazioni intraday/)
+  assert.match(html, /Chiusura del 18 mag 2026 · 12,00 € · P\/E/)
   assert.match(html, /<b>1<\/b>Da verificare/)
   assert.match(html, /<b>1<\/b>Non confermate/)
   assert.match(html, /<b>1<\/b>Analisi da completare/)

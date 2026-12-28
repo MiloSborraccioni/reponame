@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Download, FileUp, X } from 'lucide-react'
 import {
   type Book,
@@ -6,6 +6,7 @@ import {
   type Position,
   type Thesis,
   type Trade,
+  analyze,
   readCSV,
   csv,
   makeBook,
@@ -19,11 +20,14 @@ import {
   dateLabel,
 } from './book'
 import { Logo } from './visuals'
+import { PriceOrigin } from './priceOrigin'
 import { sample } from './sample'
 import type { exchange } from './sample'
 import { device, nativeAction } from './ios'
 import { loadOpening, storageKey } from './opening'
 import { DossierHistory } from './lotHistory'
+import { ThesisLab } from './thesisLab'
+import type { Services } from './procurement'
 
 export function Modal({
   title,
@@ -610,12 +614,24 @@ export const blank: Thesis = {
 }
 export function Dossier({
   s,
+  services,
+  expanded,
   book,
   commit,
   trade,
   research,
   dirty,
-}: Props & { s: Position; trade: () => void; research: () => void; dirty: { current: boolean } }) {
+}: Props & {
+  s: Position
+  services: Services
+  expanded: boolean
+  trade: () => void
+  research: () => void
+  dirty: { current: boolean }
+}) {
+  // Streaming prices can change every second. The consent preview and saved
+  // valuation assumptions must refer to the dated, archived position.
+  const originalPosition = useMemo(() => analyze(book).rows.find((row) => row.id === s.id), [book, s.id])
   const [th, setTh] = useState(book.theses[s.id] ?? blank)
   const original = book.theses[s.id] ?? blank
   function edit(next: Thesis) {
@@ -667,11 +683,22 @@ export function Dossier({
         <div>
           Ultimo · {s.currency}
           <b>{fmt(s.price)}</b>
+          <PriceOrigin s={s} book={book} />
         </div>
         <div>
           Dal carico<b>{pct(s.ret)}</b>
         </div>
       </div>
+      {originalPosition && (
+        <ThesisLab
+          book={book}
+          s={originalPosition}
+          thesis={th}
+          apply={edit}
+          services={services}
+          expanded={expanded}
+        />
+      )}
       <button type="button" className="secondary" onClick={research}>
         {book.demo ? 'Cerca sui mercati' : 'Cerca società e listino'}
       </button>

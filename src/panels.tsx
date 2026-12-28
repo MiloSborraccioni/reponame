@@ -29,6 +29,7 @@ import {
   total,
 } from './book'
 import { Logo, Spark } from './visuals'
+import { PriceOrigin } from './priceOrigin'
 import { blank, saveFile } from './forms'
 import { pathFor } from './sample'
 import type ecb from './ecb.json'
@@ -52,7 +53,7 @@ import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
 const earnings = (s: Position) => (s.currency === 'EUR' ? '€' : '$')
-export function Instrument({ s, showDate = false }: { s: Position; showDate?: boolean }) {
+export function Instrument({ s, book }: { s: Position; book?: Book }) {
   return (
     <div className="instrument">
       <Logo s={s.symbol} />
@@ -61,7 +62,8 @@ export function Instrument({ s, showDate = false }: { s: Position; showDate?: bo
         <small>
           {s.symbol} <em>·</em> {s.exchange}
         </small>
-        {showDate && s.opened && <small>Dal {dateLabel(s.opened)}</small>}
+        {book && s.opened && <small>Dal {dateLabel(s.opened)}</small>}
+        {book && <PriceOrigin s={s} book={book} />}
       </b>
     </div>
   )
@@ -302,7 +304,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
                 <tr key={s.id} onClick={() => open(s)}>
                   <td>
                     <button>
-                      <Instrument s={s} showDate />
+                      <Instrument s={s} book={book} />
                       <span className="holding-figures">
                         <span className="holding-main">
                           <span className="holding-sr">{positionLabels[metric]} </span>
@@ -359,7 +361,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
       {!more && (
         <p className="caption">
           P/L di prezzo al cambio corrente impostato, senza effetto cambio storico né fiscalità. 1G:
-          variazione dell’ultima seduta importata.
+          variazione della seduta di riferimento del prezzo indicato.
         </p>
       )}
       {!more && <AnalystNote {...contributionNote(flow, day, driver)} />}

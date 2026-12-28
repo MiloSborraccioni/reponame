@@ -108,6 +108,89 @@
   line-height: 1.5;
   text-align: left;
 }
+.markets .intraday-check {
+  display: block;
+  grid-column: 1/-1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+}
+.markets .intraday-check summary {
+  cursor: pointer;
+  color: var(--cyan);
+  padding-block: 8px;
+}
+.markets .intraday-check small {
+  display: block;
+  line-height: 1.6;
+}
+.markets .intraday-check button {
+  min-height: 44px;
+  width: auto;
+  margin-right: 12px;
+}
+.fresh-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--cyan);
+}
+.fresh-summary small {
+  display: block;
+  line-height: 1.5;
+  margin-top: 5px;
+}
+.fresh-summary strong {
+  font-size: 22px;
+  color: var(--cyan);
+}
+.live-deck {
+  background: linear-gradient(115deg, #102d35, var(--chrome) 70%);
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #24505b;
+  border-radius: 16px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.live-deck .statusrow {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.live-deck > small {
+  display: block;
+  line-height: 1.7;
+}
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.print-grid > div {
+  display: grid;
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.print-grid [data-print='true'] strong {
+  color: var(--mint);
+  font-size: 18px;
+}
+.print-grid [data-print='true'] b:before {
+  content: '●';
+  color: var(--mint);
+  margin-right: 7px;
+}
+.market-feed td small.amber {
+  white-space: normal;
+  max-width: 18rem;
+}
 @media (max-width: 720px) {
   .market-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -132,5 +215,56 @@
   }
   .markets .market-query {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .feed-list table,
+  .feed-list tbody {
+    display: block;
+    white-space: normal;
+  }
+  .feed-list thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .feed-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 12px;
+    border-top: 1px solid var(--line);
+    padding: 14px 2px;
+    align-items: start;
+  }
+  .markets .feed-list tr td {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .feed-list td:is(:first-child, :nth-child(2), :last-child) {
+    grid-column: 1/-1;
+  }
+  .markets .feed-list td:first-child small {
+    max-width: none;
+  }
+  .feed-list td[data-title]:before {
+    display: block;
+    content: attr(data-title);
+    color: var(--sub);
+    margin-bottom: 4px;
+    font-size: 11px;
+  }
+  .market-feed .feed-list input:not([type='checkbox']) {
+    width: 100%;
+  }
+  .feed-list .text-button {
+    white-space: normal;
+    text-align: left;
+    min-height: 44px;
+    scroll-margin-block: 100px;
   }
 }

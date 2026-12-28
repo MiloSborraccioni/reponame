@@ -168,6 +168,10 @@ export async function prioritizedReport(
     if (
       gap &&
       first &&
+      ((first.isin && validIsin(first.isin)) ||
+        !second.isin ||
+        !validIsin(second.isin) ||
+        !second.yearly.length) &&
       first.yearly.length &&
       (second.yearly.length < Math.min(2, first.yearly.length) ||
         second.yearly[0].date < first.yearly[0].date)

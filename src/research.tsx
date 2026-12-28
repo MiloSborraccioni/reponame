@@ -470,7 +470,7 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
   return (
     <section className="panel pad">
       <div className="panel-title">
-        <Instrument s={s} />
+        <Instrument s={s} book={book} />
         <b>
           {fmt(s.price)} {s.currency}
         </b>
@@ -536,7 +536,7 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
       <small>
         Prezzo futuro = EPS capitalizzato × P/E finale. Valore attuale = prezzo futuro scontato, senza
         dividendi. Gli scenari laterali variano la crescita di ±5 punti e il multiplo di ±20%. Lo scarto è
-        rispetto all’ultimo prezzo in {s.currency}.
+        rispetto al prezzo indicato in {s.currency}.
       </small>
       <div className="statusrow">
         <small>{saved ? 'Ultimo salvataggio: ' + dateLabel(saved.date) : 'Ipotesi non salvate'}</small>

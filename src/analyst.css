@@ -1,3 +1,32 @@
+.thesis-selector {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
+  gap: 18px;
+  margin-bottom: 18px;
+  border-color: #275058;
+  background: linear-gradient(110deg, #10313a, var(--card) 60%);
+}
+.thesis-selector select {
+  min-width: 0;
+  width: 100%;
+}
+.thesis-selector small {
+  line-height: 1.55;
+}
+.thesis-selector h2 {
+  margin: 0 0 6px;
+}
+.thesis-selector button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .thesis-selector {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
 .analyst {
   --inset: 22px;
   display: grid;

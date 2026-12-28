@@ -29,17 +29,17 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
   const note = (title: string, watch: string) => ({ context, title, positives, risks, watch })
 
   if (!current || (date !== undefined && current.date !== date))
-    return note('Chiusura non disponibile', 'Selezionare una data presente nei bilanci di questa frequenza.')
+    return note('Chiusura non disponibile', 'Scegli una data presente nei bilanci di questa frequenza.')
   context += ` al ${dateLabel(current.date)}`
   if (periods[1]?.date === current.date)
-    return note('Chiusura ambigua', 'Verificare quale dei bilanci con la stessa data utilizzare.')
+    return note('Chiusura ambigua', 'Verifica quale dei bilanci con la stessa data utilizzare.')
 
   // Anchor both currency and comparisons to the selected filing, never to a newer one or to TTM highlights.
   const { currency } = financialSeries([current], 'revenue')
   if (!currency)
     return note(
       'Valuta di bilancio non indicata',
-      'Verificare la valuta del periodo prima di confrontare gli importi.',
+      'Verifica la valuta del periodo prima di confrontare gli importi.',
     )
   context += ` · ${currency}`
   const amount = (n: number) => `${compact.format(n || 0)} ${currency}`
@@ -55,7 +55,8 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
   const income = profit.value
   const cash = point('operatingCash').value
   const fcf = point('fcf')
-  const conversion = point('conversion').value
+  const cashRatio = point('conversion')
+  const conversion = cashRatio.value
   const debt = point('netDebt')
   const equity = point('equity')
   const growth = sales.change
@@ -115,56 +116,91 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
     }
   }
 
+  const result = margin === operating ? 'risultato operativo' : 'risultato netto'
+  const shift = margin.change !== null && sales.value !== null ? (margin.change / 100) * sales.value : null
+  const weakCash = profitable && ((cash !== null && cash <= 0) || weakConversion || fcfDown)
+  const debtPressure = debtUp && debt.value !== null && debt.value > 0 && equityDown
+
   function interpretation() {
     if (equity.value !== null && equity.value <= 0)
-      return 'Il patrimonio contabile non offre un cuscinetto positivo contro ulteriori perdite. Il solo dato non basta a stabilire la solvibilità.'
+      return `Patrimonio netto: ${amount(equity.value)}. Non resta capitale contabile positivo per assorbire altre perdite.`
     if (profitable && cash !== null && cash <= 0)
-      return 'La gestione non ha generato liquidità netta nonostante l’utile. Se il divario persiste, l’impresa dipende di più dalla cassa già disponibile o da nuovi finanziamenti.'
+      return `A fronte di ${amount(income)} di utile, la gestione genera ${amount(cash)}. Il divario è di ${amount(income - cash)} già prima degli investimenti.`
     if (profitable && fcf.value !== null && fcf.value <= 0)
-      return 'Dopo gli investimenti non resta cassa libera per ridurre il debito o remunerare gli azionisti. Un singolo periodo può riflettere investimenti temporaneamente elevati.'
-    if (loss || (operatingResult !== null && operatingResult < 0))
-      return 'La redditività è il punto debole. Per distinguere un problema ricorrente da uno temporaneo servono il dettaglio dei costi e le componenti straordinarie.'
-    if (debtUp && debt.value !== null && debt.value > 0 && equityDown)
-      return 'Il debito netto aumenta mentre si riduce il capitale che può assorbire perdite. Questo rende più importante la capacità di finanziare le scadenze con la gestione.'
-    if (margin.change && margin.value !== null && margin.previous) {
-      const result = margin === operating ? 'il risultato operativo' : 'il risultato netto'
-      return `Per ogni 100 ${currency} di ricavi, ${result} passa da ${number(margin.previous.value)} a ${number(margin.value)} ${currency}. ${
-        erosion
-          ? 'Ogni unità di fatturato rende meno di un anno prima.'
-          : 'A parità di fatturato, la redditività è migliorata.'
-      }`
-    }
+      return `Utile di ${amount(income)}, cassa libera di ${amount(fcf.value)}. ${cash === null ? 'Manca il flusso operativo per ricostruire il divario.' : `Tra flusso operativo e cassa libera ci sono ${amount(cash - fcf.value)}.`}`
+    if (income !== null && operatingResult !== null && (loss || operatingResult < 0))
+      return `Dal risultato operativo di ${amount(operatingResult)} al netto di ${amount(income)}: scarto di ${amount(income - operatingResult)}.`
+    if (loss) return `Perdita netta di ${amount(-income)}.`
+    if (operatingResult !== null && operatingResult < 0)
+      return `Perdita operativa di ${amount(-operatingResult)}.`
+    if (debtPressure && debt.value !== null && debt.previous && equity.previous && equity.value !== null)
+      return `Rispetto a un anno prima, il debito netto aumenta di ${amount(debt.value - debt.previous.value)} e il patrimonio netto si riduce di ${amount(equity.previous.value - equity.value)}.`
+    if (weakCash && conversion !== null && cashRatio.previous)
+      return `Su 100 ${currency} di utile, la cassa libera passa da ${number(cashRatio.previous.value)} a ${number(conversion)} ${currency} rispetto allo stesso periodo di un anno prima.`
+    if (shift && Number.isFinite(shift) && margin.previous)
+      return `Sui ricavi del periodo, il ${result} è di ${amount(Math.abs(shift))} ${erosion ? 'inferiore' : 'superiore'} a quello che avresti con il margine di un anno prima (${number(margin.previous.value)}%).`
     if (profitable && conversion !== null)
-      return `Per ogni 100 ${currency} di utile, ${number(conversion)} ${currency} si traducono in cassa libera. ${
-        weakConversion || fcfDown
-          ? 'Per valutare la liquidità disponibile occorre seguire anche il circolante e gli investimenti, non solo l’utile.'
-          : 'È una risorsa per investimenti futuri, rimborso del debito o distribuzioni. Non indica da sola se il titolo è conveniente.'
-      }`
+      return `Per ogni 100 ${currency} di utile, ${number(conversion)} ${currency} si traducono in cassa libera.`
+    if (sales.value !== null && growth !== null) return `Ricavi: ${amount(sales.value)}${delta(growth)}.`
     return undefined
+  }
+
+  function limitation() {
+    if (equity.value !== null && equity.value <= 0)
+      return 'Il patrimonio da solo non basta a stabilire se l’impresa può pagare le scadenze.'
+    if (debtPressure) return 'Debito netto e patrimonio non indicano quando scadono i finanziamenti.'
+    if (weakCash)
+      return 'I soli flussi non isolano gli effetti di circolante, investimenti e voci non monetarie.'
+    if (loss || (operatingResult !== null && operatingResult < 0))
+      return 'Il solo risultato non distingue perdite ricorrenti e voci straordinarie.'
+    if (shift) return 'Lo scarto è aritmetico: non separa prezzi, costi, cambi e mix di prodotti.'
+    if (conversion !== null) return 'Un solo periodo non indica quanta cassa sarà disponibile ogni anno.'
+    return undefined
+  }
+
+  function growthCheck() {
+    if (weakCash && income !== null && fcf.value !== null && income > fcf.value)
+      return `Spiega il divario di ${amount(income - fcf.value)} tra utile e cassa libera. Controlla quanto dipende da crediti e scorte e se rientra nel periodo successivo.`
+    if (loss)
+      return `Per tornare al pareggio servono ${amount(-income)} di risultato netto in più. Verifica quali costi sono ricorrenti.`
+    if (sales.value !== null && sales.value > 0 && margin.value !== null)
+      return `Sui ricavi attuali, un punto di ${label.toLowerCase()} vale ${amount(sales.value / 100)} di ${result}. Verifica se il piano richiede più volumi o più margine.`
+    return 'Verifica ricavi e risultato operativo nello stesso perimetro prima di stimare i margini futuri.'
   }
 
   // Lead with the most consequential contradiction, keeping the other evidence visible.
   const verdict = (title: string, watch: string) => {
-    const limit =
+    const warning =
       growth === null && sales.warning ? ` Ricavi non confrontabili a/a: ${sales.warning.toLowerCase()}` : ''
-    return { ...note(title, watch + limit), summary: interpretation() }
+    const filed = calendarDate(current.filed) && current.filed >= current.date ? current.filed : null
+    return {
+      ...note(title, watch + warning),
+      summary: interpretation(),
+      limit: limitation(),
+      checks: {
+        growth: growthCheck(),
+        tactical: filed
+          ? `Deposito del ${dateLabel(filed)}. Controlla se ${data.code} aveva già comunicato i risultati prima di confrontare prezzo e volumi con il settore.`
+          : `La chiusura del ${dateLabel(current.date)} non indica quando i dati erano pubblici. Cerca il comunicato di ${data.code} prima di misurare la reazione del prezzo.`,
+      },
+    }
   }
   if (equity.value !== null && equity.value <= 0)
     return verdict(
       'Patrimonio netto non positivo',
-      'Verificare nel prospetto patrimoniale perdite accumulate e movimenti di capitale.',
+      'Verifica nel prospetto patrimoniale perdite accumulate e movimenti di capitale.',
     )
   if (profitable && cash !== null && cash <= 0)
     return verdict(
       'Utile senza cassa operativa positiva',
-      'Riconciliare utile e flusso operativo: controllare crediti, scorte e debiti commerciali.',
+      'Riconcilia utile e flusso operativo: controlla crediti, scorte e debiti commerciali.',
     )
   if (profitable && fcf.value !== null && fcf.value <= 0)
     return verdict(
       fcf.value < 0 ? 'Utile positivo ma cassa libera negativa' : 'Utile positivo ma cassa libera nulla',
       cash !== null && cash > 0
-        ? 'Verificare nel rendiconto quanto assorbono gli investimenti rispetto al flusso operativo.'
-        : 'Separare il contributo della gestione operativa da quello degli investimenti nel rendiconto.',
+        ? 'Verifica nel rendiconto quanto assorbono gli investimenti rispetto al flusso operativo.'
+        : 'Separa il contributo della gestione operativa da quello degli investimenti nel rendiconto.',
     )
   if (loss)
     return verdict(
@@ -174,62 +210,62 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
           ? 'Cassa libera positiva nonostante la perdita'
           : 'Chiusura in perdita',
       operatingResult !== null && operatingResult > 0
-        ? 'Verificare quali voci trasformano il risultato operativo positivo in una perdita netta.'
-        : 'Controllare se la perdita si riduce e con quale flusso di cassa operativo.',
+        ? 'Verifica quali voci trasformano il risultato operativo positivo in una perdita netta.'
+        : 'Controlla se la perdita si riduce e con quale flusso di cassa operativo.',
     )
   if (profitable && operatingResult !== null && operatingResult < 0)
     return verdict(
       'Utile netto nonostante la perdita operativa',
-      'Verificare quali voci non operative sostengono l’utile e se sono ricorrenti.',
+      'Verifica quali voci non operative sostengono l’utile e se sono ricorrenti.',
     )
-  if (debtUp && debt.value !== null && debt.value > 0 && equityDown)
+  if (debtPressure)
     return verdict(
       'Più debito netto, meno capitale proprio',
-      'Confrontare le scadenze del debito con liquidità disponibile e flussi operativi.',
+      'Confronta le scadenze del debito con liquidità disponibile e flussi operativi.',
     )
   if (profit.change !== null && profit.change > 0 && fcfDown)
     return verdict(
       'L’utile cresce ma la cassa libera diminuisce',
-      'Confrontare la dinamica del circolante e degli investimenti con quella dell’utile.',
+      'Confronta la dinamica del circolante e degli investimenti con quella dell’utile.',
     )
   if (erosion && margin.previous)
     return verdict(
       rising ? `Ricavi in crescita, ${label.toLowerCase()} in calo` : `${label} in flessione`,
-      `Confrontare l’incidenza dei costi sui ricavi con quella di un anno prima (${label.toLowerCase()}: ${number(margin.previous.value)}%).`,
+      `Confronta l’incidenza dei costi sui ricavi con quella di un anno prima (${label.toLowerCase()}: ${number(margin.previous.value)}%).`,
     )
   if (weakConversion)
     return verdict(
       'Meno della metà dell’utile si traduce in cassa libera',
-      'Controllare se il divario tra utile e FCF si ripete e quanto pesano circolante e investimenti.',
+      'Controlla se il divario tra utile e FCF si ripete e quanto pesano circolante e investimenti.',
     )
   if (profitable && profit.previous && profit.previous.value < 0)
     return verdict(
       'Dalla perdita all’utile',
-      'Verificare se il ritorno all’utile si conferma anche nei flussi di cassa operativi.',
+      'Verifica se il ritorno all’utile si conferma anche nei flussi di cassa operativi.',
     )
   if (falling)
     return verdict(
       margin.change !== null && margin.change > 0
         ? `Ricavi in calo, ${label.toLowerCase()} in recupero`
         : 'Ricavi in contrazione',
-      'Distinguere nelle note di bilancio l’effetto dei volumi da quello dei prezzi sui ricavi.',
+      'Distingui nelle note di bilancio l’effetto dei volumi da quello dei prezzi sui ricavi.',
     )
   if (profitable && profit.change !== null && profit.change < 0)
     return verdict(
       rising ? 'Ricavi in crescita ma utile in calo' : 'Utile in calo',
-      'Confrontare il margine operativo con quello netto per localizzare la flessione.',
+      'Confronta il margine operativo con quello netto per localizzare la flessione.',
     )
   if (fcfDown)
     return verdict(
       'Cassa libera in calo',
-      'Verificare se il calo si osserva già nel flusso operativo o emerge dopo gli investimenti.',
+      'Verifica se il calo si osserva già nel flusso operativo o emerge dopo gli investimenti.',
     )
   if (rising && profitable && conversion !== null && margin.value !== null && margin.value > 0)
     return verdict(
       'Ricavi in crescita con utile e cassa libera positivi',
       debtUp
-        ? 'Riconciliare la variazione della posizione finanziaria con il FCF e le altre uscite di cassa.'
-        : `Verificare nel periodo omologo successivo se si conferma la conversione dell’utile in FCF (${number(conversion)}%).`,
+        ? 'Riconcilia la variazione della posizione finanziaria con il FCF e le altre uscite di cassa.'
+        : `Verifica nel prossimo periodo omologo se la conversione dell’utile in FCF si conferma al ${number(conversion)}%.`,
     )
   if (income === null || fcf.value === null)
     return verdict(
@@ -238,6 +274,6 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
     )
   return verdict(
     profitable ? 'Utile e cassa libera positivi' : 'Risultato netto in pareggio',
-    'Confrontare il risultato netto con il flusso operativo nel prossimo periodo omologo.',
+    'Confronta il risultato netto con il flusso operativo nel prossimo periodo omologo.',
   )
 }
