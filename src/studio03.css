@@ -381,6 +381,86 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
+.studio .chart-desk .panel.tv-profile {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px 32px;
+  padding: clamp(16px, 2vw, 24px);
+  border-color: #366061;
+  background:
+    radial-gradient(ellipse at top right, #20686048, transparent 65%),
+    linear-gradient(125deg, #152a38, #0a171f);
+}
+.tv-profile h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.tv-profile h2 svg,
+.tv-profile summary,
+.tv-actions a:not(.primary) {
+  color: var(--cyan);
+}
+.tv-actions,
+.tv-profile form {
+  display: grid;
+  gap: 12px;
+}
+.tv-actions a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 550;
+  font-size: 14px;
+  min-height: 32px;
+  text-decoration: none;
+}
+.tv-actions a.tv-tab {
+  display: none;
+  font-size: 12px;
+}
+.tv-profile details {
+  padding-top: 14px;
+  border-top: 1px solid #8baab737;
+  grid-column: 1 / -1;
+}
+.tv-profile summary {
+  font-size: 14px;
+  cursor: pointer;
+}
+.tv-profile form {
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tv-profile input {
+  min-width: 0;
+  padding: 11px;
+  font-size: 16px;
+}
+.tv-profile form > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.tv-profile small[role='alert'] {
+  color: #ffae9f;
+}
+@media (min-width: 960px) and (pointer: fine) {
+  .studio .chart-desk .panel.tv-profile {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .tv-actions {
+    grid-template-columns: auto auto;
+    gap: 5px 16px;
+  }
+  .tv-actions a.tv-tab {
+    display: flex;
+  }
+}
 .chart-lab,
 .tv-panel {
   padding: clamp(12px, 2vw, 22px);

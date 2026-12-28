@@ -15,6 +15,7 @@ import { marketData } from './marketData'
 import type { Bar } from './priceHistory'
 import { askOnline } from './askOnline'
 import { analystModel } from './analystModel'
+import { TradingViewProfile } from './tradingViewProfile'
 
 type Props = {
   rows: Position[]
@@ -312,7 +313,9 @@ export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
   }, [])
   return (
     <div className="chart-desk">
+      <TradingViewProfile />
       <section className={'panel tv-panel' + (wide ? ' expanded' : '')}>
+        {!wide && <h2>Widget TradingView · senza profilo</h2>}
         <div className="tv-select">
           <ChartCandlestick />
           <select
@@ -373,21 +376,18 @@ export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
                 <ChartCandlestick size={38} />
                 <strong>{symbol}</strong>
                 <p>
-                  TradingView riceve il simbolo e l’IP. Controlla la piazza prima di aprire il grafico. Dati
-                  del widget anche ritardati o limitati.
+                  Grafico standard senza Ultimate. Dati anche ritardati o limitati. TradingView riceve il
+                  simbolo e l’IP.
                 </p>
                 <button className="primary" onClick={() => connect(symbol)}>
-                  Apri grafico interattivo
+                  Apri widget interattivo
                 </button>
               </div>
             )}
             <a href={external} target="_blank" rel="noopener noreferrer">
               {symbol} su TradingView <ArrowUpRight size={15} />
             </a>
-            <small>
-              Per il tuo profilo Ultimate, layout e Pine apri il sito. Il widget non eredita l’abbonamento.
-              Cambiando intervallo qui ricarichi il grafico e perdi i disegni temporanei.
-            </small>
+            <small>Cambiando intervallo qui ricarichi il widget e perdi i disegni temporanei.</small>
           </>
         ) : (
           <p>
