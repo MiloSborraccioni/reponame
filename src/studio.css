@@ -94,6 +94,7 @@ body {
 .studio .tape .wrap {
   height: 52px;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--edge);
 }
 .studio .tape button {
   font-size: 12px;
@@ -315,6 +316,32 @@ body {
 .studio .metric {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.studio .positions .instrument {
+  min-width: min(145px, 100%);
+}
+@media screen and (min-width: 951px) {
+  .studio .positions .instrument {
+    min-width: 145px;
+  }
+  .studio .positions.compact {
+    container-type: inline-size;
+  }
+  @container (max-width: 680px) {
+    .studio .compact td:has(.spark),
+    .studio .compact table:has(.spark) th:last-child {
+      display: none;
+    }
+    .studio .compact :is(td, th) {
+      padding-inline: 5px;
+    }
+    .studio .compact :is(td, th):first-child {
+      padding-left: 12px;
+    }
+    .studio .compact :is(td[data-field='price'], th:nth-child(2)) {
+      display: none;
+    }
+  }
 }
 .studio .metric strong {
   letter-spacing: -0.04em;
@@ -603,6 +630,9 @@ body {
   }
 }
 @media screen and (max-width: 1320px) {
+  .studio .risk-lab {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
   .studio .pulse button {
     padding: 13px;
     gap: 5px;
@@ -618,6 +648,11 @@ body {
   }
   .studio .metric {
     padding-inline: 14px;
+  }
+}
+@media screen and (max-width: 950px) {
+  .studio .risk-lab {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media screen and (max-width: 1099px) {

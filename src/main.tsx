@@ -760,6 +760,16 @@ function App({ first }: { first: Book }) {
             <Finder
               rows={stats.rows}
               pages={pages}
+              tools={[
+                ...['Opportunità', 'Bilanci', 'Radar', 'Quotazioni', 'Mondo', 'Fonti'].map((name) => ({
+                  name,
+                  run: () => go(7, name),
+                })),
+                { name: 'Qualità dei dati', run: () => show('Qualità dei dati') },
+                { name: 'Agenda tesi', run: () => show('Avvisi') },
+                { name: 'Operazione', run: trade },
+                { name: 'Dati', run: () => show('Dati') },
+              ]}
               go={go}
               open={open}
               linkTo={stats.rows.find((s) => s.id === link)}
