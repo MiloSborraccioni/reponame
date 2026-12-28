@@ -866,6 +866,22 @@ body {
     font-size: 19px;
   }
 }
+.studio .dossier-filters {
+  margin-bottom: 16px;
+}
+.studio .dossier-filters input {
+  flex: 1 1 215px;
+}
+.studio .filters select,
+.studio .cm-online select {
+  max-width: 100%;
+  min-width: 0;
+}
+.studio .cm-online label:has(select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
 .sensitivity {
   border-block: 1px solid var(--line);
   display: grid;

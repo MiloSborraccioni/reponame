@@ -17,11 +17,11 @@ export function contributions(rows: Position[], day: boolean) {
   }
 }
 
-export function cashMonths(trades: Execution[]) {
+export function cashMonths(trades: Execution[], metric: 'cash' | 'realized' = 'cash') {
   const months = new Map<string, number>()
   for (const t of trades) {
     const month = t.date.slice(0, 7)
-    months.set(month, (months.get(month) ?? 0) + t.cash)
+    months.set(month, (months.get(month) ?? 0) + t[metric])
   }
   return [...months].sort(([a], [b]) => b.localeCompare(a))
 }

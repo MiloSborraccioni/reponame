@@ -58,4 +58,9 @@ test('diario: i flussi mensili includono il capitale e sono ordinati dal più re
     ['2024-01', 4],
   ])
   assert.deepEqual(cashMonths([]), [])
+  const paid = execute(final, { ...buy, type: 'Dividendo', date: '2025-01-02', price: 3 })
+  assert.deepEqual(cashMonths(paid.trades, 'realized'), [
+    ['2025-01', 2],
+    ['2024-01', 15 - 91 / 11],
+  ])
 })
