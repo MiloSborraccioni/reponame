@@ -340,6 +340,7 @@ function App({ first }: { first: Book }) {
           allowOpening(a.privateOpening === true && a.preview !== true)
           setAccess({
             market: a.market === true,
+            eulerpool: a.eulerpool === true,
             ai: a.ai === true,
             institutional: a.institutional === true,
             lseg: a.lseg === true,

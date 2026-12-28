@@ -15,7 +15,7 @@ export async function authorize(request: Request, service: string, limit: number
   )
     return error('Accedi alla versione privata di Meridian.', 401)
   if (service === 'market' && !viewer.simulated && viewer.appVisibility !== 'private')
-    return error('EODHD è disponibile solo nella versione privata di Meridian.', 403)
+    return error('I dati di mercato sono disponibili solo nella versione privata di Meridian.', 403)
   const site = request.headers.get('sec-fetch-site')
   const origin = request.headers.get('origin')
   if (site ? site !== 'same-origin' : !origin || origin === 'null')

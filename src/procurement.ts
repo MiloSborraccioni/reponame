@@ -4,6 +4,7 @@ import type { Book } from './book.ts'
 
 export type Services = {
   market: boolean
+  eulerpool: boolean
   institutional: boolean
   lseg: boolean
   calendar: boolean
@@ -11,6 +12,7 @@ export type Services = {
 }
 export const offline: Services = {
   market: false,
+  eulerpool: false,
   institutional: false,
   lseg: false,
   calendar: false,

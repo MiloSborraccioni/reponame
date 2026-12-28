@@ -103,6 +103,7 @@ export type Period = {
   fcf: number | null
 }
 export type Report = {
+  source?: 'Eulerpool'
   code: string
   name: string
   asOf: string
