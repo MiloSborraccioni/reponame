@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct, signed, today, tone } from './book'
 import { validCode, validLookup, venues, type ListingMatch } from './market'
@@ -11,9 +11,10 @@ type Series = { code: string; history: Bar[] }
 const ranges = [1, 3, 6, 12, 36, 60]
 
 function simulated(code: string): Bar[] {
-  const seed = code.charCodeAt(0)
+  const seed = ([...code].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 57) + 32
+  const end = Date.parse(today())
   return Array.from({ length: 1860 }, (_, i) => {
-    const date = new Date(Date.UTC(2020, 11, i + 1))
+    const date = new Date(end - (1859 - i) * 86400000)
     if ([0, 6].includes(date.getUTCDay())) return []
     const close = 64 + i * 0.036 + 12 * Math.sin(i / seed) + 3 * Math.cos(i / 9 + seed) + Math.sin(i * seed)
     return [
@@ -44,9 +45,20 @@ function shape(points: Points, underwater: boolean) {
   return { x, y, low, high, values, peer, path: path(values), other: path(peer), volume }
 }
 
-function Plot({ points, code, peer }: { points: Points; code: string; peer?: string }) {
+function Plot({
+  points,
+  code,
+  peer,
+  underwater,
+  risk,
+}: {
+  points: Points
+  code: string
+  peer?: string
+  underwater: boolean
+  risk: (on: boolean) => void
+}) {
   const id = useId()
-  const [underwater, risk] = useState(false)
   const last = points.length - 1
   const [index, seek] = useState(last)
   const current = points[index]
@@ -182,7 +194,7 @@ function Plot({ points, code, peer }: { points: Points; code: string; peer?: str
       </div>
       <div className="radar-numbers">
         <div>
-          <small>Chiusura · {code.endsWith('.US') ? 'USD' : 'EUR'}</small>
+          <small>Chiusura locale</small>
           <b>{current.close === null ? '—' : fmt(current.close, 3)}</b>
         </div>
         <div>
@@ -209,6 +221,7 @@ function Plot({ points, code, peer }: { points: Points; code: string; peer?: str
 
 function History({ main, peer }: { main: Series; peer?: Series }) {
   const [months, range] = useState(6)
+  const [underwater, risk] = useState(false)
   const points = useMemo(() => trace(main.history, peer?.history, months), [main, peer, months])
   const last = points.at(-1)
   return (
@@ -232,7 +245,14 @@ function History({ main, peer }: { main: Series; peer?: Series }) {
         </div>
       </div>
       {points.length > 1 ? (
-        <Plot key={months} points={points} code={main.code} peer={peer?.code} />
+        <Plot
+          key={months}
+          points={points}
+          code={main.code}
+          peer={peer?.code}
+          underwater={underwater}
+          risk={risk}
+        />
       ) : (
         <p role="status">
           Meno di due sedute{peer && ' comuni'} nel periodo. Prova un intervallo più ampio o un altro listino.
@@ -361,20 +381,33 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
   const [code, setCode] = useState(initial?.[0] ?? codes[0] ?? '')
   const [other, setOther] = useState(initial?.[1] ?? '')
   const [result, setResult] = useState<{ main: Series; peer?: Series } | undefined>(() =>
-    demo ? { main: { code, history: simulated(code) } } : undefined,
+    demo
+      ? {
+          main: { code, history: simulated(code) },
+          peer: other ? { code: other, history: simulated(other) } : undefined,
+        }
+      : undefined,
   )
   const [busy, wait] = useState(false)
   const [error, warn] = useState('')
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
   async function load() {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
     setResult(undefined)
     wait(true)
     warn('')
     const query = async (ticker: string) => ({
       code: ticker,
-      history: demo ? simulated(ticker) : await marketData<Bar[]>({ action: 'history', code: ticker }),
+      history: demo
+        ? simulated(ticker)
+        : await marketData<Bar[]>({ action: 'history', code: ticker }, controller.signal),
     })
     try {
       const main = await query(code)
+      if (controller.signal.aborted) return
       if (!main.history.length) return warn(`Nessuna chiusura rettificata per ${code}. Verifica il listino.`)
       if (!other) return setResult({ main })
       try {
@@ -388,6 +421,7 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
     } catch (e) {
       warn((e as Error).message)
     } finally {
+      request.current = null
       wait(false)
     }
   }

@@ -194,14 +194,16 @@ function Explorer({
   radarCodes,
 }: MarketProps) {
   const { market: enabled, institutional, lseg } = services
+  const examples = !enabled && book.demo
   const [tab, setTab] = useState(initialTab)
-  const [radar, selectRadar] = useState(radarCodes)
+  const [radar, selectRadar] = useState(() =>
+    examples ? radarCodes?.map((_, i) => demo[i].code) : radarCodes,
+  )
   const [listingDetail, inspect] = useState<Equity>()
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab, focus])
   const [venue, setVenue] = useState('MI')
-  const examples = !enabled && book.demo
   const [rows, setRows] = useState<Candidate[]>(examples ? demo : [])
   const [filter, search] = useState(''),
     [maxPE, limit] = useState(''),

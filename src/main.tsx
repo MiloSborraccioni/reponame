@@ -474,12 +474,11 @@ function App({ first }: { first: Book }) {
               }}
               macro={() => go(4)}
               analyst={() => go(8)}
+              radarDemo={book.demo && !access.market}
               radar={(selected, peer) => {
                 go(7, 'Radar')
-                if (!book.demo) {
-                  const ticker = (s: Position) => feed.active?.mapping[s.id] ?? listing(s)
-                  setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
-                }
+                const ticker = (s: Position) => feed.active?.mapping[s.id] ?? listing(s)
+                setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
               }}
               trade={(s) => {
                 setSymbol(s.id)

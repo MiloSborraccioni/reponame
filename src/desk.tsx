@@ -36,6 +36,7 @@ type Props = {
   macro: () => void
   analyst: () => void
   radar: (selected: Position, second?: Position) => void
+  radarDemo: boolean
 }
 
 function Simulation({
@@ -124,7 +125,19 @@ function Compare({ a, b, hidden, open }: { a: Position; b: Position; hidden: boo
   )
 }
 
-export function Desk({ stats, hidden, toggle, open, trade, stress, estimate, macro, analyst, radar }: Props) {
+export function Desk({
+  stats,
+  hidden,
+  toggle,
+  open,
+  trade,
+  stress,
+  estimate,
+  macro,
+  analyst,
+  radar,
+  radarDemo,
+}: Props) {
   const { rows, nav, pl, basis } = stats
   const [metric, measure] = useState<(typeof measures)[number]>(() =>
     rows.some((s) => s.change != null) ? 'Seduta' : 'Peso',
@@ -278,8 +291,8 @@ export function Desk({ stats, hidden, toggle, open, trade, stress, estimate, mac
         </div>
         {mode !== 'Simula' && !hidden && (
           <button className="radar-link" onClick={() => radar(selected, second)}>
-            <Radar size={17} /> Radar · {selected.symbol}
-            {second && ` / ${second.symbol}`}
+            <Radar size={17} /> Radar · {radarDemo ? 'Esempio simulato' : selected.symbol}
+            {!radarDemo && second && ` / ${second.symbol}`}
             <ChevronRight size={15} />
           </button>
         )}
