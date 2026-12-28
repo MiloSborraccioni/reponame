@@ -95,39 +95,52 @@ export function parseReport(data: unknown, code: string): Report {
   }
 }
 export function parseScreen(data: unknown, venue: string): Candidate[] {
+  return parseScreenCoverage(data, venue).rows
+}
+
+function parseScreenCoverage(data: unknown, venue: string) {
   const list = row(data).data
   if (!Array.isArray(list)) throw Error()
-  const items: Candidate[] = []
-  for (const entry of list.slice(0, 100)) {
+  const rows: Candidate[] = []
+  const sample = list.slice(0, 100)
+  const currencies = venue === 'US' ? ['$', 'USD'] : ['€', 'EUR']
+  let wrongVenue = 0,
+    wrongCurrency = 0,
+    invalid = 0
+  for (const entry of sample) {
     const r = row(entry),
-      code = `${text(r.code)}.${venue}`,
-      price = num(r.adjusted_close),
-      cap = num(r.market_capitalization)
-    if (
-      !validCode(code) ||
-      text(r.exchange).toUpperCase() !== venue ||
-      !price ||
-      price < 0 ||
-      !cap ||
-      cap < 0 ||
-      !day(r.last_day_data_date)
-    )
+      exchange = text(r.exchange).toUpperCase(),
+      currency = text(r.currency_symbol)
+    if (exchange && exchange !== venue) {
+      wrongVenue++
       continue
-    if (!(venue === 'US' ? ['$', 'USD'] : ['€', 'EUR']).includes(text(r.currency_symbol))) continue
+    }
+    if (currency && !currencies.includes(currency)) {
+      wrongCurrency++
+      continue
+    }
+    const code = `${text(r.code)}.${venue}`,
+      price = num(r.adjusted_close),
+      cap = num(r.market_capitalization),
+      date = day(r.last_day_data_date)
+    if (!exchange || !currency || !validCode(code) || !price || price < 0 || !cap || cap < 0 || !date) {
+      invalid++
+      continue
+    }
     const yieldPct = percent(r.dividend_yield)
-    items.push({
+    rows.push({
       code,
       price,
       cap,
       name: text(r.name),
-      date: day(r.last_day_data_date),
+      date,
       sector: text(r.sector),
       eps: num(r.earnings_share),
       week: num(r.refund_5d_p),
       yieldPct: yieldPct !== null && yieldPct >= 0 && yieldPct <= 100 ? yieldPct : null,
     })
   }
-  return items
+  return { rows, received: sample.length, wrongVenue, wrongCurrency, invalid }
 }
 
 function sessionDate(value: unknown) {
@@ -416,14 +429,21 @@ export function marketQuery(input: unknown) {
     return prices(codes)
   }
   if (action === 'report' && validCode(code)) return statements(code)
-  if (action === 'screen' && typeof venue === 'string' && Object.hasOwn(venues, venue)) {
-    const filters = JSON.stringify([
-      ['exchange', '=', venue.toLowerCase()],
-      ['market_capitalization', '>', 0],
-    ])
-    return load('screener', { filters, sort: 'market_capitalization.desc', limit: '100' }, 900000, (d) =>
-      parseScreen(d, venue),
+  if (
+    (action === 'screen' || action === 'screenCoverage') &&
+    typeof venue === 'string' &&
+    Object.hasOwn(venues, venue)
+  ) {
+    const filters: [string, string, string | number][] = [['exchange', '=', venue.toLowerCase()]]
+    // EODHD filters exclude absent values. Count missing Milan caps before discarding those rows.
+    if (venue !== 'MI') filters.push(['market_capitalization', '>', 0])
+    const screen = load(
+      'screener',
+      { filters: JSON.stringify(filters), sort: 'market_capitalization.desc', limit: '100' },
+      900000,
+      (d) => parseScreenCoverage(d, venue),
     )
+    return action === 'screen' ? screen.then(({ rows }) => rows) : screen
   }
   if (
     action === 'events' &&
