@@ -1,0 +1,199 @@
+.stress-map {
+  --probe-x: calc(var(--x) * 1%);
+  --probe-y: calc(var(--y) * 1%);
+  container-type: inline-size;
+  margin-block: -7px 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.stress-settings,
+.stress-key,
+.stress-settings span,
+.stress-key span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.stress-settings,
+.stress-key {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.stress-settings b {
+  font: 500 13px var(--mono);
+  color: var(--cyan);
+  min-width: 4ch;
+}
+.stress-map button {
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 550;
+}
+.stress-settings button {
+  min-width: 40px;
+  margin-right: -5px;
+}
+
+/* Follow the probe in a dedicated rail so the thumb never hides the result. */
+.stress-impact {
+  display: flex;
+  margin: 2px 0 13px;
+  font: 500 clamp(14px, 4.6cqi, 17px) / 1.45 var(--mono);
+  color: var(--text);
+}
+.stress-impact::before,
+.stress-impact::after {
+  content: '';
+  flex-grow: var(--x);
+}
+.stress-impact::after {
+  flex-grow: calc(100 - var(--x));
+}
+.stress-impact span {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.stress-impact b {
+  display: inline-block;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 0.86em;
+  font-weight: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.stress-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 13px;
+  margin-right: 8px;
+  font: 500 11px var(--mono);
+}
+.stress-vertical,
+.stress-horizontal {
+  display: flex;
+  justify-content: space-between;
+}
+.stress-vertical {
+  flex-direction: column;
+  text-align: right;
+  margin-block: -6px;
+}
+.stress-horizontal {
+  grid-column: 2;
+  margin-inline: -6px;
+}
+.stress-field {
+  position: relative;
+  height: clamp(166px, 56cqi, 250px);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  border-radius: 7px;
+  background:
+    radial-gradient(#bdeeff42 0.8px, transparent 1px) center / 12px 12px,
+    #071321;
+  box-shadow: 0 0 0 1px #35526a;
+}
+.stress-field > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  stroke-width: 0.85;
+}
+.stress-field path {
+  vector-effect: non-scaling-stroke;
+}
+.stress-field::before,
+.stress-field::after,
+.stress-probe {
+  position: absolute;
+  pointer-events: none;
+  left: var(--probe-x);
+  top: var(--probe-y);
+  background: var(--cyan);
+  box-shadow: 0 0 6px #00eaff99;
+}
+.stress-field::before,
+.stress-field::after {
+  content: '';
+}
+.stress-field::before {
+  top: -6px;
+  width: 1px;
+  height: calc(100% + 9px);
+}
+.stress-field::after {
+  left: -3px;
+  width: calc(100% + 6px);
+  height: 1px;
+}
+.stress-probe {
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  height: 15px;
+  width: 15px;
+  border-radius: 50%;
+  border: 2px solid #cbfbff;
+  box-shadow:
+    inset 0 0 0 3px #062438,
+    0 0 0 5px #4ceaff33,
+    0 0 16px 4px #00eaff77;
+}
+.stress-field:active .stress-probe {
+  transform: translate(-50%, -50%) scale(1.35);
+}
+
+.stress-key {
+  font-size: 11px;
+  margin-block: 13px 10px;
+}
+.stress-key svg {
+  color: var(--cyan);
+}
+.stress-zero::before {
+  content: '';
+  background: #edfbff;
+  box-shadow: 0 0 5px #b5eeff;
+  width: 16px;
+  height: 2px;
+}
+.stress-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.stress-presets button {
+  color: #d2e6f4;
+  background: #102638;
+  border: 1px solid var(--line);
+}
+.stress-map button[aria-pressed='true'],
+.stress-map button:hover {
+  color: var(--cyan);
+  background: #103749;
+  border-color: #31677c;
+}
+@container (max-width: 255px) {
+  .stress-map :is(.stress-settings, .stress-presets, .stress-key) {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .stress-settings b {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stress-probe {
+    transition: transform 130ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stress-map button {
+    transition: none;
+  }
+}

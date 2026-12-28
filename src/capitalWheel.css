@@ -1,0 +1,164 @@
+.wheel-stage {
+  position: relative;
+  width: min(100%, 445px);
+  aspect-ratio: 1;
+  margin: auto;
+  container-type: inline-size;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  background:
+    radial-gradient(circle, #0c233d 0 22%, #00d4ff18 28%, transparent 62%),
+    radial-gradient(1px 1px at 16px 9px, #90edff9e, transparent) 0 0/53px 47px,
+    radial-gradient(1px 1px at 3px 19px, #66cbff9c, transparent) 0 0/37px 61px;
+}
+.wheel-stage > svg {
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.wheel-weight,
+.wheel-stream {
+  filter: drop-shadow(0 0 4px #38daffb0);
+}
+.wheel-stage button {
+  z-index: 1;
+  scroll-margin-block: 85px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  line-height: 1.1;
+  -webkit-tap-highlight-color: transparent;
+}
+@property --wheel-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.wheel-stage .wheel-node {
+  width: 15.5556%;
+  left: calc(42.2222% + 38.8889% * sin(var(--wheel-angle)));
+  top: calc(42.2222% - 38.8889% * cos(var(--wheel-angle)));
+  background: radial-gradient(circle at 40% 15%, color-mix(in srgb, var(--signal) 22%, #071827), #061625 88%);
+  border: 1px solid color-mix(in srgb, var(--signal) 53%, #092136);
+  box-shadow: 0 0 12px #030b14;
+}
+.wheel-node b,
+.wheel-focus strong,
+.wheel-focus small,
+.wheel-node span,
+.wheel-controls b {
+  max-width: 98%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wheel-node b {
+  font-size: clamp(10px, 3.6cqw, 16px);
+  letter-spacing: -0.03em;
+}
+.wheel-node span {
+  color: var(--signal);
+  font: 500 clamp(9px, 2.95cqw, 13px) var(--mono);
+  letter-spacing: -0.05em;
+}
+.wheel-node[aria-pressed='true'],
+.wheel-node.pinned {
+  border-color: #b7fbff;
+  box-shadow:
+    0 0 0 2px var(--cyan),
+    0 0 22px #00e5ff9c,
+    inset 0 0 15px #44caff4a;
+}
+.wheel-node.pinned {
+  box-shadow:
+    0 0 0 2px #ffce80,
+    0 0 13px #ffbc4666;
+}
+.wheel-stage .wheel-focus {
+  top: 31.5%;
+  left: 31.5%;
+  width: 37%;
+}
+.wheel-stage button > * {
+  pointer-events: none;
+}
+.wheel-focus small {
+  font: 500 clamp(10px, 3cqw, 13px) var(--mono);
+  letter-spacing: 0.09em;
+}
+.wheel-focus strong {
+  max-width: 92%;
+  font-size: clamp(19px, 7cqw, 31px);
+  letter-spacing: -0.04em;
+}
+.wheel-focus span,
+.wheel-focus b {
+  font-size: clamp(11px, 3.45cqw, 15px);
+}
+.wheel-focus b {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--cyan);
+}
+.wheel-controls {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  max-width: 500px;
+  margin: 6px auto 0;
+  text-align: center;
+}
+.wheel-controls button,
+.desk-lens {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #32738f;
+  color: var(--cyan);
+  background: #0b263e;
+}
+.desk-lens {
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.wheel-controls b {
+  display: block;
+  font-size: 16px;
+}
+.wheel-controls small {
+  overflow-wrap: anywhere;
+}
+.wheel-stage.turning,
+.wheel-stage.turning button {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wheel-stage:not(.turning) .wheel-node {
+    transition: --wheel-angle 0.38s cubic-bezier(0.19, 0.78, 0.18, 1);
+  }
+  .wheel-stage:not(.turning) .wheel-rotor {
+    transition: transform 0.38s cubic-bezier(0.19, 0.78, 0.18, 1);
+  }
+  .wheel-stage:not(.turning) .wheel-weight {
+    transition: stroke-dasharray 0.38s;
+  }
+  .wheel-stream {
+    stroke-dasharray: 4 7;
+    animation: wheel-signal 1.1s linear infinite;
+  }
+  @keyframes wheel-signal {
+    to {
+      stroke-dashoffset: -22;
+    }
+  }
+}

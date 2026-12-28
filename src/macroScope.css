@@ -1,0 +1,381 @@
+.panel.macro-scope {
+  --ms-pad: clamp(12px, 2vw, 24px);
+  --ms-line: #234158;
+  container-type: inline-size;
+  margin: 14px 0 18px;
+  background:
+    linear-gradient(90deg, transparent, #4ceaff96, transparent) 15% 0 / 50% 1px no-repeat,
+    radial-gradient(ellipse at 25% 0%, #12436766, transparent 65%),
+    #081725;
+}
+.macro-scope h2 {
+  padding: 16px var(--ms-pad) 12px;
+  font-size: 15px;
+}
+.macro-scope h2 small {
+  margin-left: auto;
+  font-weight: 480;
+  letter-spacing: 0;
+}
+.ms-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.macro-scope h2 svg,
+.ms-detail a,
+.ms-date {
+  color: var(--cyan);
+}
+.macro-scope :is(button, a, .ms-plot):focus-visible,
+.ms-date:focus-within {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+.ms-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(145px, 1fr);
+  gap: 7px;
+  padding: 4px var(--ms-pad) 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding: var(--ms-pad);
+  scrollbar-width: thin;
+  scrollbar-color: #35607b transparent;
+}
+.ms-strip button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  justify-items: start;
+  gap: 5px 8px;
+  text-align: left;
+  padding: 10px;
+  border: 1px solid var(--ms-line);
+  border-radius: 9px;
+  background: #091825bd;
+  color: #b4c9da;
+  font-size: 12px;
+  scroll-snap-align: center;
+}
+.ms-strip button[aria-pressed='true'] {
+  color: var(--cyan);
+  border-color: #4294a9;
+  background: linear-gradient(125deg, #124a62, #0a2537);
+  box-shadow: inset 0 -2px var(--cyan);
+}
+.ms-strip b,
+.ms-reading small b,
+.ms-detail b {
+  font: 500 13px var(--mono);
+  color: var(--text);
+}
+.ms-strip svg {
+  grid-area: 1 / 2 / 3;
+  width: 100%;
+  min-width: 0;
+  height: 29px;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  color: #7eacca;
+}
+.ms-strip [aria-pressed='true'] svg {
+  color: var(--cyan);
+  filter: drop-shadow(0 1px 4px #60dcff80);
+}
+.ms-stage {
+  min-width: 0;
+  padding: 0 var(--ms-pad) 14px;
+}
+.ms-reading,
+.ms-axis,
+.ms-base,
+.ms-impact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.ms-reading {
+  align-items: end;
+  margin-bottom: 12px;
+}
+.ms-reading > div:first-child {
+  flex: 1;
+}
+.ms-reading > div:last-child {
+  text-align: right;
+  padding-bottom: 4px;
+}
+.ms-reading b {
+  font-size: clamp(12px, 4cqi, 16px);
+}
+.ms-reading strong {
+  display: block;
+  font-size: clamp(24px, 9cqi, 40px);
+  letter-spacing: -0.045em;
+  margin-top: 4px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.ms-reading strong span {
+  font: 500 0.52em var(--mono);
+  letter-spacing: normal;
+  color: var(--sub);
+}
+.ms-date {
+  display: inline-flex;
+  flex-direction: row;
+  position: relative;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  font: 500 clamp(12px, 4cqi, 15px) var(--mono);
+  border-radius: 4px;
+}
+.ms-date select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ms-reading small,
+.ms-reading small b {
+  font-size: clamp(11px, 3.2cqi, 13px);
+}
+
+/* Coordinates match the normalized SVG trace. Keep labels and reticle in CSS pixels. */
+.ms-plot {
+  --ms-scale: 68px;
+  position: relative;
+  height: clamp(166px, 42cqi, 235px);
+  margin: 0 var(--ms-scale) 0 6px;
+  touch-action: pan-y pinch-zoom;
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+  background:
+    linear-gradient(90deg, #4784a02e 1px, transparent 1px) 0 0 / 25% 100%,
+    radial-gradient(#76c7ef22 0.8px, transparent 1px) 0 0 / 10px 10px,
+    radial-gradient(ellipse at 50% 95%, #12539540, transparent 85%);
+}
+.ms-plot > * {
+  position: absolute;
+  pointer-events: none;
+}
+.ms-plot svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke-linejoin: round;
+}
+.ms-grid,
+.ms-level {
+  width: 100%;
+  border-top: 1px dashed #31536e99;
+}
+.ms-grid span,
+.ms-level span {
+  position: absolute;
+  right: calc(-1 * var(--ms-scale));
+  transform: translateY(-50%);
+  font: 500 11px var(--mono);
+  color: var(--sub);
+}
+.ms-level {
+  border-color: #72ecffa8;
+}
+.ms-level span {
+  padding: 3px 4px;
+  color: #021b2c;
+  background: #80efff;
+  border-radius: 4px;
+}
+.ms-needle,
+.ms-anchor {
+  height: 100%;
+  border-left: 1px solid #76f2ff;
+  box-shadow: 0 0 10px 1px #19ccff80;
+}
+.ms-needle::before {
+  content: '';
+  position: absolute;
+  inset: 0 -17px;
+  background: linear-gradient(90deg, transparent, #46caff22, transparent);
+}
+.ms-needle::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -5px;
+  border: 5px solid transparent;
+  border-bottom-color: var(--cyan);
+}
+.ms-anchor {
+  border-left: 1px dashed #ffc57c;
+  box-shadow: none;
+}
+.ms-anchor i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  transform: translate(-55%, -50%) rotate(45deg);
+  background: #ffc57c;
+}
+.ms-target {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  border: 2px solid #08799f;
+  transform: translate(-50%, -50%);
+  box-shadow:
+    0 0 0 4px #31dcff40,
+    0 0 0 5px #85faffb0,
+    0 0 20px 5px #14ccff85;
+}
+.ms-axis {
+  padding-top: 6px;
+  border-top: 1px solid var(--ms-line);
+  color: var(--sub);
+  font: 500 11px var(--mono);
+}
+.ms-axis span {
+  color: var(--cyan);
+}
+.ms-transport,
+.ms-transport > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.ms-transport {
+  margin-top: 12px;
+  gap: 8px;
+}
+.ms-transport button,
+.ms-base button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  color: #cee5f6;
+}
+.ms-transport .ms-play {
+  background: linear-gradient(145deg, #aaf9ff, #3ed8fb);
+  color: #041c2c;
+  box-shadow: 0 0 16px #3acafc33;
+}
+.ms-detail {
+  padding: 14px var(--ms-pad) 6px;
+  border-top: 1px solid var(--ms-line);
+  background: #07142099;
+  overflow-wrap: anywhere;
+}
+.ms-base button,
+.ms-limits button {
+  border-radius: 8px;
+  background: #10293d;
+  font-size: 12px;
+  color: var(--cyan);
+  padding: 0 11px;
+}
+.ms-base b,
+.ms-impact b {
+  font-size: 16px;
+}
+.ms-base b {
+  display: block;
+  margin-top: 3px;
+}
+.ms-impact {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ms-line);
+  font-size: 13px;
+}
+.ms-impact small {
+  width: 100%;
+}
+.ms-limits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+.ms-limits button {
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  padding: 8px 10px;
+  gap: 3px;
+  background: #0c2031;
+  border: 1px solid var(--ms-line);
+}
+.ms-limits small {
+  font-size: 11px;
+}
+.ms-limits small:first-child {
+  color: var(--cyan);
+}
+.ms-detail a {
+  min-height: 44px;
+  font-weight: 560;
+  font-size: 12px;
+}
+@container (max-width: 340px) {
+  .ms-impact b {
+    width: 100%;
+  }
+}
+@container (min-width: 480px) {
+  .ms-transport {
+    justify-content: space-between;
+  }
+}
+@container (min-width: 780px) {
+  .ms-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 31%, 410px);
+    border-top: 1px solid var(--ms-line);
+  }
+  .ms-stage {
+    padding-block: 12px 18px;
+  }
+  .ms-detail {
+    padding-top: 24px;
+    border-top: none;
+    border-left: 1px solid var(--ms-line);
+  }
+  .ms-impact {
+    margin-top: 18px;
+    padding-top: 18px;
+  }
+  .ms-limits {
+    margin-block: 20px;
+  }
+}
+@media (hover: hover) {
+  .macro-scope button:not(:disabled):hover {
+    background-color: #173649;
+    filter: brightness(1.15);
+  }
+  .macro-scope :is(a, .ms-date):hover {
+    color: white;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .macro-scope :is(button, a) {
+    transition: none;
+  }
+  .ms-strip {
+    scroll-snap-type: none;
+  }
+}
