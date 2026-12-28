@@ -1,0 +1,113 @@
+import { gunzipSync } from 'node:zlib'
+import snapshot from './equities.json' with { type: 'json' }
+import { validIsin } from '../src/isin.ts'
+
+const fold = (s: string) =>
+  s
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+const capitals = ['Mega Cap', 'Large Cap', 'Mid Cap', 'Small Cap', 'Micro Cap', 'Nano Cap', '']
+const primary = new Set([
+  'XNAS',
+  'XNYS',
+  'XETR',
+  'XPAR',
+  'XAMS',
+  'XMIL',
+  'XMAD',
+  'XLON',
+  'XSWX',
+  'XJPX',
+  'XHKG',
+  'XKRX',
+  'XCSE',
+  'XSTO',
+  'XTSE',
+  'XTAI',
+  'XASX',
+])
+const home: Record<string, string> = {
+  XMIL: 'Italy',
+  XPAR: 'France',
+  XAMS: 'Netherlands',
+  XETR: 'Germany',
+  XMAD: 'Spain',
+  XLON: 'United Kingdom',
+  XSWX: 'Switzerland',
+  XJPX: 'Japan',
+  XHKG: 'Hong Kong',
+  XNAS: 'United States',
+  XNYS: 'United States',
+  XCSE: 'Denmark',
+  XKRX: 'South Korea',
+  XTAI: 'Taiwan',
+  XSTO: 'Sweden',
+  XTSE: 'Canada',
+  XASX: 'Australia',
+}
+const brands = new Map([
+  ['GOOGLE', 'ALPHABET'],
+  ['FACEBOOK', 'META PLATFORMS'],
+  ['TSMC', 'TAIWAN SEMICONDUCTOR'],
+])
+
+function build() {
+  return gunzipSync(Buffer.from(snapshot.data, 'base64'))
+    .toString()
+    .split('\n')
+    .map((line) => {
+      const [symbol, name, mic, market, currency, id, country, sector, cap] = line.split('\t')
+      const isin = validIsin(id) ? id : ''
+      const ticker = symbol.split('.')[0]
+      const priority =
+        (primary.has(mic) ? 12 : mic === 'OTCM' ? -10 : 0) +
+        (isin ? 6 : 0) -
+        capitals.indexOf(cap) * 3 +
+        (country && home[mic] === country ? 12 : 0) +
+        (symbol === ticker ? 4 : 0) -
+        (symbol.endsWith('.IL') ? 12 : 0)
+      return {
+        title: fold(name),
+        code: fold(symbol),
+        ticker: fold(ticker),
+        venue: fold(`${market} ${mic} ${currency}`),
+        priority,
+        item: { symbol, name, mic, market, currency, isin, country, sector, cap },
+      }
+    })
+    .sort((a, b) => b.priority - a.priority)
+}
+type Index = ReturnType<typeof build>
+export type Equity = Index[number]['item']
+let index: Index | undefined
+
+// Rank exact symbols before prefixes, and prefixes before words within a company name.
+// Keep each listing distinct: identical names do not guarantee an identical share class.
+export function searchDirectory(term: string, offset = 0) {
+  const raw = fold(term)
+  const query = brands.get(raw) ?? raw
+  const words = query.split(' ')
+  const groups: Equity[][] = Array.from({ length: 6 }, () => [])
+  index ??= build()
+  for (const row of index) {
+    const { code, title, ticker, item } = row
+    if (code === raw || item.isin === raw) groups[0].push(item)
+    else if (ticker === raw || title === query) groups[1].push(item)
+    else if (query.length > 1) {
+      if (title.startsWith(query)) groups[2].push(item)
+      else if (code.startsWith(query)) groups[3].push(item)
+      else if (title.includes(query) || item.isin.startsWith(query)) groups[4].push(item)
+      else if (
+        words.length > 1 &&
+        (title.includes(words[0]) || code.startsWith(words[0])) &&
+        words.every((word) => title.includes(word) || code.includes(word) || row.venue.includes(word))
+      )
+        groups[5].push(item)
+    }
+  }
+  const matches = groups.flat()
+  return { items: matches.slice(offset, offset + 24), total: matches.length, size: index.length }
+}
