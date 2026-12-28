@@ -33,7 +33,8 @@ async function generation(token: string): Promise<Operation> {
   const valid =
     data?.status === 'completed' &&
     !data.error &&
-    (data.model === analystModel.id || data.model?.startsWith(`${analystModel.id}-`)) &&
+    typeof data.model === 'string' &&
+    (data.model === analystModel.id || data.model.replace(/-\d{4}-\d{2}-\d{2}$/, '') === analystModel.id) &&
     messages.length === 1 &&
     messages[0].role === 'assistant' &&
     Array.isArray(content) &&

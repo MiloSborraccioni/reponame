@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { POST } from '../api/subscriptions.ts'
 import { GET } from '../api/market.ts'
+import { exercise } from '../server/operationalChecks.ts'
 import { analystModel } from '../src/analystModel.ts'
 import {
   automaticPremiumCheck,
@@ -281,4 +282,21 @@ test('non genera dopo il rifiuto, non accetta chiusure o quotazioni scadute e no
   assert.equal(report.OpenAI.state, 'unauthorized')
   assert.equal(report.OpenAI.operation, undefined)
   assert.doesNotMatch(JSON.stringify(report), /private/)
+})
+
+test('una risposta incompleta, un modello diverso o un limite non certificano la generazione', async (t) => {
+  const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }
+  const base = { status: 'completed', model: analystModel.id, output: [message] }
+  const responses = [
+    Response.json({ ...base, status: 'incomplete' }),
+    Response.json({ ...base, model: `${analystModel.id}-other` }),
+    Response.json({ ...base, output: [message, message] }),
+    new Response('private', { status: 429 }),
+    Response.json({ ...base, model: `${analystModel.id}-2026-12-01` }),
+  ]
+  const mock = t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  for (const operation of ['invalid', 'invalid', 'invalid', 'denied', 'passed']) {
+    assert.deepEqual(await exercise('OpenAI', 'fixture'), { operation })
+  }
+  assert.equal(mock.mock.callCount(), 5)
 })
