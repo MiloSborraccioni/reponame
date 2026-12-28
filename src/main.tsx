@@ -4,6 +4,7 @@ import {
   Bell,
   BriefcaseBusiness,
   ChartNoAxesCombined,
+  ChartCandlestick,
   ChevronDown,
   ChevronRight,
   Database,
@@ -18,7 +19,6 @@ import {
   ArrowUpRight,
   Radar,
   Orbit,
-  Activity,
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
@@ -86,7 +86,12 @@ import { ControlDeck } from './controlDeck'
 import { Bridge } from './bridge'
 import { DeskLinks } from './deskLinks'
 import { useForeground } from './foreground'
+import { SessionPanel, SessionSummary, useSession } from './sessionDesk'
 import './meridian.css'
+import { ChartDesk } from './chartDesk'
+import { Navigator } from './navigator'
+import type { Destination } from './navigationIntent'
+import './studio03.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -109,9 +114,10 @@ const sections = [
   },
   { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
   { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
+  { name: 'Grafici', icon: ChartCandlestick, hint: 'TradingView e analisi tecnica' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 10, 5, 7, 9, 4, 11, 8, 2, 6, 3]
+const navigation = [0, 1, 10, 5, 7, 12, 9, 4, 11, 8, 2, 6, 3]
 const groups: Record<number, string> = {
   0: 'Gestione',
   7: 'Ricerca',
@@ -119,6 +125,8 @@ const groups: Record<number, string> = {
 }
 const mobilePages = [0, 1, 7, 8]
 type Dialog =
+  | 'Chiedi a Meridian'
+  | 'Seduta'
   | 'Cerca'
   | 'Dati'
   | 'Dossier'
@@ -299,6 +307,7 @@ function App({ first }: { first: Book }) {
   const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(true)
+  const [chartId, selectChart] = useState<string>()
   const [compact, setCompact] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
   const [marketVisit, setMarketVisit] = useState(0)
@@ -369,6 +378,36 @@ function App({ first }: { first: Book }) {
     [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
+  const session = useSession(book, stats, feed, access.market && !accessIssue)
+  function chart(id: string) {
+    selectChart(id || undefined)
+    go(12)
+  }
+  function visit(dest: Destination, row?: Position) {
+    if (dest === 'nessuna') return
+    if (dest === 'seduta') return show('Seduta')
+    if (dest === 'avvisi') return show('Avvisi')
+    if (dest === 'quotazioni') return go(7, 'Quotazioni')
+    if (dest === 'grafico') return chart(row?.id ?? '')
+    if (dest === 'dossier' || dest === 'tesi') return row ? open(row) : go(2)
+    if (dest === 'valutazione') return row ? estimate(row) : go(6)
+    if (dest === 'documenti') setSymbol(row?.id ?? '')
+    if (dest === 'orbite' || dest === 'panoramica') setCharts(dest === 'panoramica')
+    go(
+      {
+        orbite: 0,
+        panoramica: 0,
+        portafoglio: 1,
+        rischio: 3,
+        macro: 4,
+        diario: 5,
+        comitato: 8,
+        intelligence: 9,
+        contabilita: 10,
+        documenti: 11,
+      }[dest],
+    )
+  }
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
@@ -621,7 +660,7 @@ function App({ first }: { first: Book }) {
                 />
               </svg>
               <span>
-                Meridian<sup>02</sup>
+                Meridian<sup>03</sup>
               </span>
             </button>
             <nav aria-label="Sezioni principali">
@@ -686,12 +725,12 @@ function App({ first }: { first: Book }) {
             <RomeClock />
             <button
               className="icon data-health"
-              aria-label="Qualità dei dati"
-              title="Qualità dei dati"
-              onClick={() => show('Qualità dei dati')}
+              aria-label="Chiedi a Meridian"
+              title="Chiedi a Meridian"
+              onClick={() => show('Chiedi a Meridian')}
             >
-              <Activity size={18} />
-              <span>Qualità dati</span>
+              <Sparkles size={18} />
+              <span>Chiedi</span>
             </button>
             <button className="icon" aria-label="Avvisi" onClick={() => show('Avvisi')}>
               <Bell size={18} />
@@ -852,15 +891,21 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
-            <Bridge
-              {...{ book, stats, feed, vault, hidden, go, open }}
-              alerts={count}
-              services={access}
-              toggle={() => setHidden(!hidden)}
-              quality={() => show('Qualità dei dati')}
-              sync={() => show('Sincronizzazione')}
-              macro={status}
-            />
+            {charts && (
+              <Bridge
+                {...{ book, stats, feed, vault, hidden, go, open }}
+                session={session}
+                ask={() => show('Chiedi a Meridian')}
+                showSession={() => show('Seduta')}
+                chart={chart}
+                alerts={count}
+                services={access}
+                toggle={() => setHidden(!hidden)}
+                quality={() => show('Qualità dei dati')}
+                sync={() => show('Sincronizzazione')}
+                macro={status}
+              />
+            )}
             {charts && (
               <details className="bridge-coverage">
                 <summary>Copertura per valore · prezzi, tesi e modelli</summary>
@@ -875,29 +920,37 @@ function App({ first }: { first: Book }) {
                 />
               </details>
             )}
-            <Pulse
-              stats={stats}
-              plan={plan}
-              hidden={hidden}
-              open={open}
-              reviews={() => show('Avvisi')}
-              stress={(sector) => {
-                go(3)
-                setShock({ sector, move: -10 })
-              }}
-              source={
-                access.eulerpool
-                  ? 'Europa · Eulerpool'
-                  : access.market
-                    ? 'Listini · EODHD'
-                    : book.demo
-                      ? 'Simulazione'
-                      : 'Fonti di mercato'
-              }
-              discover={() =>
-                go(7, access.eulerpool ? 'Eulerpool' : access.market || book.demo ? 'Opportunità' : 'Fonti')
-              }
-            />
+            {charts && (
+              <details className="home-fold">
+                <summary>Priorità e avvisi</summary>
+                <Pulse
+                  stats={stats}
+                  plan={plan}
+                  hidden={hidden}
+                  open={open}
+                  reviews={() => show('Avvisi')}
+                  stress={(sector) => {
+                    go(3)
+                    setShock({ sector, move: -10 })
+                  }}
+                  source={
+                    access.eulerpool
+                      ? 'Europa · Eulerpool'
+                      : access.market
+                        ? 'Listini · EODHD'
+                        : book.demo
+                          ? 'Simulazione'
+                          : 'Fonti di mercato'
+                  }
+                  discover={() =>
+                    go(
+                      7,
+                      access.eulerpool ? 'Eulerpool' : access.market || book.demo ? 'Opportunità' : 'Fonti',
+                    )
+                  }
+                />
+              </details>
+            )}
             {!charts && (
               <Desk
                 book={book}
@@ -913,6 +966,9 @@ function App({ first }: { first: Book }) {
                 macro={() => go(4)}
                 analyst={() => go(8)}
                 radarDemo={book.demo && !access.market && !access.eulerpool}
+                session={session}
+                showSession={() => show('Seduta')}
+                chart={chart}
                 radar={(selected, peer) => {
                   go(7, 'Radar')
                   const ticker = (s: Position) => feed.mapping[s.id]
@@ -925,25 +981,31 @@ function App({ first }: { first: Book }) {
               />
             )}
             {charts && (
-              <div className="dashboard">
-                <PortfolioChart
-                  key={book.demo ? 'demo' : 'own'}
-                  book={book}
-                  stats={stats}
-                  period={period}
-                  setPeriod={setPeriod}
-                  hidden={hidden}
-                  open={open}
-                  toggle={() => setHidden(!hidden)}
-                />
-                <Allocation rows={stats.rows} open={open} />
-              </div>
+              <details className="home-fold">
+                <summary>Andamento e allocazione</summary>
+                <div className="dashboard">
+                  <PortfolioChart
+                    key={book.demo ? 'demo' : 'own'}
+                    book={book}
+                    stats={stats}
+                    period={period}
+                    setPeriod={setPeriod}
+                    hidden={hidden}
+                    open={open}
+                    toggle={() => setHidden(!hidden)}
+                  />
+                  <Allocation rows={stats.rows} open={open} />
+                </div>
+              </details>
             )}
-            {!hidden && (
-              <div className="dashboard lower">
-                <Positions {...view} more={() => go(1)} />
-                <Drivers {...view} />
-              </div>
+            {charts && !hidden && (
+              <details className="home-fold">
+                <summary>Posizioni e contributi</summary>
+                <div className="dashboard lower">
+                  <Positions {...view} session={session} more={() => go(1)} />
+                  <Drivers {...view} />
+                </div>
+              </details>
             )}
           </>
         )}
@@ -969,9 +1031,11 @@ function App({ first }: { first: Book }) {
                 value={<span className={tone(stats.pl)}>{signed(stats.pl)} €</span>}
               />
               <Metric
-                name="Seduta riportata"
+                name="Seduta"
                 value={
-                  stats.day == null ? '—' : <span className={tone(stats.day)}>{signed(stats.day)} €</span>
+                  <button onClick={() => show('Seduta')}>
+                    <SessionSummary session={session} hidden={hidden} />
+                  </button>
                 }
               />
             </div>
@@ -981,7 +1045,7 @@ function App({ first }: { first: Book }) {
               </button>
             )}
             <PeerDesk {...view} />
-            <Positions {...view} />
+            <Positions {...view} session={session} />
           </>
         )}
         {page === 2 && <ThesisList {...view} />}
@@ -1041,6 +1105,19 @@ function App({ first }: { first: Book }) {
             }}
           />
         )}
+        {page === 12 && (
+          <ChartDesk
+            key={chartId}
+            rows={stats.rows}
+            mapping={Object.fromEntries(
+              Object.entries(feed.mapping).map(([id, code]) => [id, feed.blocked.includes(code) ? '' : code]),
+            )}
+            id={chartId ?? stats.rows[0]?.id ?? ''}
+            select={selectChart}
+            market={!book.demo && access.market && !accessIssue}
+            ai={access.ai && !accessIssue}
+          />
+        )}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
@@ -1070,6 +1147,28 @@ function App({ first }: { first: Book }) {
             if (leaveDossier()) show(null)
           }}
         >
+          {dialog === 'Chiedi a Meridian' && (
+            <Navigator rows={stats.rows} ai={access.ai && !accessIssue} visit={visit} />
+          )}
+          {dialog === 'Seduta' && (
+            <SessionPanel
+              session={session}
+              hidden={hidden}
+              chart={chart}
+              configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
+            />
+          )}
+          {dialog === 'Dossier' && chosen && (
+            <button
+              className="secondary vault-link"
+              onClick={() => {
+                if (leaveDossier()) chart(chosen.id)
+              }}
+            >
+              <ChartCandlestick size={17} />
+              Grafico e analisi tecnica · {chosen.symbol}
+            </button>
+          )}
           {dialog === 'Dossier' && chosen && (
             <Dossier
               {...props}
@@ -1135,6 +1234,9 @@ function App({ first }: { first: Book }) {
               rows={stats.rows}
               pages={pages}
               tools={[
+                { name: 'Seduta', run: () => show('Seduta') },
+                { name: 'Chiedi a Meridian', run: () => show('Chiedi a Meridian') },
+                { name: 'TradingView', run: () => go(12) },
                 ...['Opportunità', 'Bilanci', 'Radar', 'Quotazioni', 'Mondo', 'Fonti'].map((name) => ({
                   name,
                   run: () => go(7, name),
@@ -1163,7 +1265,7 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
-                <b>Meridian 02 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                <b>Meridian 03 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
                 pubblicazione, salva le bozze prima di ricaricare.
               </p>
               <p>

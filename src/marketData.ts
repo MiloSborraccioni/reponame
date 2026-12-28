@@ -4,7 +4,7 @@ import type { Quote } from './market.ts'
 export async function minutes(
   codes: string[],
   signal?: AbortSignal,
-): Promise<{ quotes: Quote[]; issue: string; blocked?: string[] }> {
+): Promise<{ quotes: Quote[]; issue: string; blocked?: string[]; paused?: boolean }> {
   const response = await measuredFetch('EODHD', '/api/minutes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -12,9 +12,10 @@ export async function minutes(
     signal,
   })
   if (!response.headers.get('content-type')?.includes('application/json'))
-    throw Error('Verifica l’accesso alla versione web privata.')
-  const data = await response.json()
-  if (!response.ok || !Array.isArray(data.quotes)) throw Error(data.error || 'Nessun riscontro al minuto.')
+    throw new MarketError('Verifica l’accesso alla versione web privata.', response.status)
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !Array.isArray(data?.quotes))
+    throw new MarketError(data?.error || 'Nessun riscontro al minuto.', response.status)
   return data
 }
 

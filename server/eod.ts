@@ -379,10 +379,14 @@ function daily(code: string, full: boolean) {
   return load(`eod/${code}`, { from, to, period: 'd', order: 'a' }, 900000, (data) => {
     if (!Array.isArray(data)) throw Error()
     let close: Quote | null = null
+    const references = new Map<string, number | null>()
     for (const entry of data) {
       const r = row(entry)
       const price = num(r.close)
       const date = sessionDate(r.date)
+      // Session comparisons use raw closes even when adjusted history is missing.
+      // Preserve ambiguous dates as gaps rather than choosing a duplicate.
+      if (!full && date >= from && date <= to) references.set(date, references.has(date) ? null : price)
       if (
         date >= from &&
         date <= to &&
@@ -393,7 +397,14 @@ function daily(code: string, full: boolean) {
       )
         close = { code, price, closeDate: date, timestamp: 0, previous: null }
     }
-    return { close, bars: full ? parseHistory(data, from, to) : [] }
+    return {
+      close,
+      bars: full ? parseHistory(data, from, to) : [],
+      references: [...references.keys()]
+        .sort()
+        .slice(-10)
+        .map((date) => ({ date, close: references.get(date) })),
+    }
   })
 }
 
@@ -636,6 +647,7 @@ export function marketQuery(input: unknown) {
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
   if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
   if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
+  if (action === 'session' && validCode(code)) return daily(code, false).then(({ references }) => references)
   if (
     action === 'quotes' &&
     Array.isArray(codes) &&

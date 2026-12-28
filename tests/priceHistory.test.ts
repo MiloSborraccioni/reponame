@@ -137,7 +137,7 @@ test('storico: richiesta delimitata, errori sanificati, cache dei successi e nes
     if (!attempts++) return new Response('private provider details', { status: 401 })
     return Response.json([{ date: requests.at(-1)!.searchParams.get('to'), adjusted_close: 23 }])
   })
-  for (const action of ['history', 'catalysts']) {
+  for (const action of ['history', 'session', 'catalysts']) {
     assert.equal(marketQuery({ action, code: '../user' }), null)
     assert.equal(marketQuery({ action, code: 'ABC.CC' }), null)
   }
@@ -153,4 +153,30 @@ test('storico: richiesta delimitata, errori sanificati, cache dei successi e nes
   assert.equal(url.origin + url.pathname, 'https://eodhd.com/api/eod/ABC.US')
   assert.deepEqual([...url.searchParams.keys()].sort(), ['fmt', 'from', 'order', 'period', 'to'])
   assert.equal(url.searchParams.get('from'), monthsBefore(url.searchParams.get('to')!, 62))
+})
+
+test('seduta: bastano le chiusure grezze, date duplicate escluse e nessun campo aggiuntivo', async (t) => {
+  const env = { ...process.env }
+  t.after(() => {
+    process.env = env
+  })
+  process.env.EODHD_API_TOKEN = 'fixture-token'
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const params = new URL(url).searchParams
+    assert.equal(params.get('from'), monthsBefore(params.get('to')!, 1))
+    return Response.json([
+      { date: params.get('to'), close: 15, volume: 202 },
+      { date: params.get('from'), close: 11 },
+      { date: params.get('from'), close: 12 },
+    ])
+  })
+  const query = { action: 'session', code: 'TEST.PA' }
+  const result = await marketQuery(query)
+  const params = new URL(String(mock.mock.calls[0].arguments[0])).searchParams
+  assert.deepEqual(result, [
+    { date: params.get('from'), close: null },
+    { date: params.get('to'), close: 15 },
+  ])
+  await marketQuery(query)
+  assert.equal(mock.mock.callCount(), 1)
 })

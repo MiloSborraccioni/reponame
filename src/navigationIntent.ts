@@ -1,0 +1,77 @@
+// The model can select a view, never a URL, request payload or portfolio mutation.
+export const destinations = [
+  'seduta',
+  'orbite',
+  'grafico',
+  'dossier',
+  'valutazione',
+  'tesi',
+  'rischio',
+  'macro',
+  'portafoglio',
+  'diario',
+  'contabilita',
+  'documenti',
+  'comitato',
+  'avvisi',
+  'intelligence',
+  'quotazioni',
+  'panoramica',
+  'nessuna',
+] as const
+export type Destination = (typeof destinations)[number]
+const rules: Partial<Record<Destination, RegExp>> = {
+  grafico: /\b(grafic[oi]|tradingview|cand(ele|ela)|rsi|analisi tecnica|support[oi]|resistenz[ae])\b/,
+  orbite: /\b(orbit[ae]|mosaico)\b/,
+  seduta: /\b(seduta|oggi|giornat[ae]|rialzi|ribassi|guadagna|perde|variazioni)\b/,
+  valutazione: /\b(valutazion[ei]|dcf|valore intrinseco|scenari)\b/,
+  rischio: /\b(rischi[oa]|stress|shock|monte carlo)\b/,
+  tesi: /\b(tesi|ipotesi)\b/,
+  avvisi: /\b(avvisi|scadenz[ea]|revisioni)\b/,
+  macro: /\b(macro|inflazione|bce|fed|eurostat|tassi)\b/,
+  diario: /\b(diario|operazioni)\b/,
+  contabilita: /\b(contabilita|sella|dividend[oi]|rendimenti)\b/,
+  documenti: /\b(documenti|fonti primarie)\b/,
+  comitato: /\b(comitato|analista|analisti)\b/,
+  intelligence: /\b(intelligence|briefing)\b/,
+  quotazioni: /\b(quotazioni|prezzi|intraday)\b/,
+  portafoglio: /\b(portafoglio|posizioni|pesi)\b/,
+  panoramica: /\b(panoramica|home)\b/,
+  dossier: /\b(dossier|scheda)\b/,
+}
+const normalize = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+export function localDestination(question: string): Destination {
+  const text = normalize(question)
+  for (const [name, re] of Object.entries(rules)) if (re.test(text)) return name as Destination
+  return 'nessuna'
+}
+export function matchHoldings<T extends { symbol: string; name: string }>(rows: T[], question: string) {
+  const text = ` ${normalize(question)} `
+  return rows.filter((s) =>
+    [s.symbol, s.name].some((label) => {
+      const name = normalize(label)
+      // Short tickers can be Italian words ("grafico su ASML", "apri il dossier di …").
+      if (
+        name.length === 1 ||
+        ['su', 'di', 'in', 'al', 'il', 'la', 'le', 'da', 'ai', 'un', 'per', 'con'].includes(name)
+      )
+        return text.trim() === name || question.split(/[^\p{L}\d]+/u).includes(name.toUpperCase())
+      return name && text.includes(` ${name} `)
+    }),
+  )
+}
+export function parseDestination(answer: string): Destination {
+  try {
+    const data = JSON.parse(answer)
+    if (Object.keys(data).length === 1 && destinations.includes(data.destination)) return data.destination
+  } catch {
+    /* Ignore malformed or free-text responses. */
+  }
+  return 'nessuna'
+}
