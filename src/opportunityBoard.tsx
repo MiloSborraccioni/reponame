@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct } from './book'
 import { marketDate, type Candidate, type Report } from './market'
-import { marketData } from './marketData'
+import { marketData, MarketError } from './marketData'
 import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
 import './opportunities.css'
 
 type Props = {
   rows?: Candidate[]
+  euler?: boolean
   venue: string
   demo: boolean
   busy: boolean
@@ -19,7 +20,7 @@ type Props = {
   saved: string[]
   toggle: (code: string) => void
   report: (code: string) => void
-  radar: (code: string) => void
+  radar?: (code: string) => void
 }
 
 const reasons = {
@@ -104,22 +105,34 @@ function Card({
         <button className="secondary" disabled={busy} onClick={() => report(code)}>
           Bilanci <ArrowUpRight aria-hidden />
         </button>
-        <button className="secondary" disabled={busy} onClick={() => radar(code)}>
-          <Radar aria-hidden /> Radar
-        </button>
+        {radar && (
+          <button className="secondary" disabled={busy} onClick={() => radar(code)}>
+            <Radar aria-hidden /> Radar
+          </button>
+        )}
       </div>
     </article>
   )
 }
 
-export function Opportunities({ rows, venue, demo, children, checks, record, checking, ...actions }: Props) {
+export function Opportunities({
+  rows,
+  venue,
+  demo,
+  children,
+  checks,
+  record,
+  checking,
+  euler,
+  ...actions
+}: Props) {
   const [filters, setFilters] = useState(noFilters)
   const [now, setNow] = useState(Date.now)
   const [progress, setProgress] = useState('')
   const [failure, setFailure] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
-  async function verify(batch: Idea[]) {
+  async function verify(batch: Candidate[]) {
     if (controller.current || demo || !batch.length) return
     const queue = new AbortController()
     controller.current = queue
@@ -130,15 +143,24 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
         if (queue.signal.aborted) break
         setProgress(`${code} · ${i + 1} di ${batch.length}`)
         try {
-          const result = await marketData<Report>({ action: 'report', code }, queue.signal)
-          if (result?.code !== code || !Array.isArray(result.yearly) || !Array.isArray(result.quarterly))
+          const result = await marketData<Report>(
+            { action: euler ? 'eulerReport' : 'report', code },
+            queue.signal,
+          )
+          if (
+            result?.code !== code ||
+            (euler && result.source !== 'Eulerpool') ||
+            !Array.isArray(result.yearly) ||
+            !Array.isArray(result.quarterly)
+          )
             throw Error('Bilancio non riconducibile al titolo.')
           if (!queue.signal.aborted) record(code, result)
         } catch (e) {
           if (!queue.signal.aborted) {
             const message = (e as Error).message
             record(code, message)
-            setFailure(`Verifica interrotta su ${code}: ${message} Puoi riprovare da “Non confermate”.`)
+            if (euler && e instanceof MarketError && e.status === 422) continue
+            setFailure(`Verifica interrotta su ${code}: ${message}`)
           }
           break
         }
@@ -164,7 +186,7 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
   }, [rows, demo])
 
   const asOf = demo ? (rows?.[0]?.date ?? '') : marketDate(`.${venue}`, now)
-  const { ideas, excluded } = opportunities(rows ?? [], venue, asOf)
+  const { ideas, excluded, rejected: screenFailures } = opportunities(rows ?? [], venue, asOf)
   const { picks, matched, invalid } = shortlist(ideas, filters)
   const selected: {
     idea: Idea
@@ -188,17 +210,24 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
       else rejected.push({ idea, reason: review.reason, retry: false })
     }
   }
-  const batch = pending.slice(0, 8)
+  const batch = pending.slice(0, euler ? 4 : 8)
   const filtered = Object.values(filters).some(Boolean)
   const total = rows?.length ?? 0
   function status() {
     if (progress) return `Verifica bilanci · ${progress}`
     if (actions.busy) return 'Analisi in corso…'
-    if (!rows) return 'Seleziona un listino e tocca Analizza.'
-    if (!total) return 'Nessun dato disponibile per questo listino. Non è possibile valutare i titoli.'
+    if (!rows) return euler ? '' : 'Seleziona un listino e tocca Analizza.'
+    if (!total)
+      return euler
+        ? 'Non ci sono ancora dati utilizzabili per la selezione.'
+        : 'Nessun dato disponibile per questo listino. Non è possibile valutare i titoli.'
     if (excluded.stale === total)
       return 'Tutte le chiusure sono datate. Aggiorna i dati prima di valutare nuove idee.'
-    if (!ideas.length) return 'Nessun titolo supera la preselezione. Apri Metodo per vedere le esclusioni.'
+    if (!ideas.length)
+      return `Nessun titolo supera la preselezione. ${Object.entries(excluded)
+        .filter(([, count]) => count)
+        .map(([reason, count]) => `${reasons[reason as keyof typeof reasons]}: ${count}`)
+        .join(' · ')}`
     if (invalid) return 'Inserisci un P/E positivo e un dividendo non negativo.'
     if (!matched) return 'Nessun candidato corrisponde ai filtri.'
     if (!pending.length && !selected.length) return 'Nessuna opportunità confermata dai dati disponibili.'
@@ -207,7 +236,7 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
   return (
     <div className="opportunities">
       <div className="panel-title">
-        <h2>Opportunità dai bilanci</h2>
+        <h2>{euler ? 'Milano · Eulerpool' : 'Opportunità dai bilanci'}</h2>
         {demo && <small>Simulazione al {dateLabel(asOf)}</small>}
       </div>
       <p>
@@ -215,7 +244,45 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
         superano anche i controlli su crescita, margini, cassa, debito e tenuta della valutazione.
       </p>
       {children}
-      {!demo && (
+      {euler && rows && rows.length > 0 && (
+        <details className="euler-results" open={rows.length <= 6}>
+          <summary>Dati Eulerpool · {rows.length} titoli analizzati</summary>
+          <small>
+            Bilancio anche fuori selezione: fino a 4 richieste per titolo. Aprirlo non modifica i criteri.
+          </small>
+          <ul>
+            {rows.map((r) => {
+              const reason = screenFailures.get(r.code)
+              const result = checks[r.code]
+              const ready = result && typeof result !== 'string'
+              return (
+                <li key={r.code}>
+                  <span>
+                    <b>{r.code}</b> · {r.name}
+                    <small>
+                      {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
+                      {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}
+                      {r.week !== null ? pct(r.week) : 'n.d.'}
+                    </small>
+                    <small>
+                      {reason ? reasons[reason] : 'Supera la preselezione'}
+                      {typeof result === 'string' ? ` · ${result}` : ''}
+                    </small>
+                  </span>
+                  <button
+                    className="text-button"
+                    disabled={actions.busy}
+                    onClick={() => (ready ? actions.report(r.code) : void verify([r]))}
+                  >
+                    {ready ? 'Apri bilancio' : result ? 'Riprova' : 'Carica bilancio'}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </details>
+      )}
+      {!demo && !euler && (
         <small>
           EODHD · fino ai 100 titoli a maggiore capitalizzazione del listino. Lo screener e i bilanci
           consumano quota solo su richiesta. Filtri locali.
@@ -337,8 +404,9 @@ export function Opportunities({ rows, venue, demo, children, checks, record, che
               Verifica {batch.length} {batch.length === 1 ? 'bilancio' : 'bilanci'}
             </button>
             <small>
-              Una richiesta EODHD per titolo, solo per i candidati filtrati.{' '}
-              {pending.length > batch.length && 'Puoi proseguire a gruppi di otto.'}
+              {euler ? 'Fino a 4 richieste Eulerpool per titolo.' : 'Una richiesta EODHD per titolo.'} Solo
+              per i candidati filtrati.{' '}
+              {pending.length > batch.length && `Puoi proseguire a gruppi di ${batch.length}.`}
             </small>
             <details>
               <summary>Da verificare · {pending.length}</summary>

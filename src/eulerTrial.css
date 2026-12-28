@@ -1,0 +1,54 @@
+.euler-trial,
+.screen-coverage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: #101d26;
+  border: 1px solid var(--line);
+  padding: clamp(12px, 2vw, 18px);
+  border-radius: 12px;
+}
+.euler-trial a,
+.euler-trial button[aria-pressed='true'] {
+  color: var(--mint);
+}
+.euler-trial a {
+  text-decoration: underline;
+}
+.euler-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.euler-trial li,
+.euler-results li {
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+  flex-wrap: wrap;
+}
+.euler-trial li span,
+.euler-results li span {
+  flex: 1 1 220px;
+}
+.opportunities .euler-results li small {
+  margin-bottom: 0;
+}
+.milan-board .milan-trial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--weak);
+}
+.milan-board .milan-trial button {
+  border: none;
+  min-width: 0;
+}
+.milan-board .milan-trial .text-button {
+  min-width: 64px;
+  width: auto;
+  color: var(--mint);
+}
