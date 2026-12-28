@@ -64,6 +64,7 @@ export function planet(
   let visible = true
   const labels: { x: number; y: number; w: number; id: string }[] = []
   const pins: { x: number; y: number; id: string }[] = []
+  let weights: Map<string, number> | undefined
   function draw() {
     if (!width || !height) return
     const { lon, lat, zoom } = view
@@ -96,7 +97,16 @@ export function planet(
       const lit = selected.has(id)
       ctx.beginPath()
       path(country)
-      ctx.fillStyle = lit ? '#25b9c7' : byId.has(id) ? '#155b78' : '#11364d'
+      const weight = weights?.get(id)
+      ctx.fillStyle = weights
+        ? weight
+          ? `hsl(172 78% ${28 + Math.sqrt(weight) * 3}%)`
+          : '#11364d'
+        : lit
+          ? '#25b9c7'
+          : byId.has(id)
+            ? '#155b78'
+            : '#11364d'
       ctx.fill()
       ctx.fillStyle = dots
       ctx.fill()
@@ -127,7 +137,7 @@ export function planet(
     ctx.setLineDash([])
     labels.length = 0
     pins.length = 0
-    const order = [...new Set([selection, ...hubs, ...byId.keys()])]
+    const order = [...new Set([...(weights?.keys() ?? []), selection, ...hubs, ...byId.keys()])]
     for (const id of order) {
       const p = byId.get(id)
       if (!p || geoDistance(p.point, [lon, lat]) > Math.PI / 2 - 0.015) continue
@@ -136,7 +146,7 @@ export function planet(
       pins.push({ id, x: px, y: py })
     }
     const origin = pins.find((p) => p.id === selection)
-    if (origin) {
+    if (origin && !weights) {
       for (const pin of pins.slice(0, 12)) {
         const dist = Math.hypot(pin.x - origin.x, pin.y - origin.y)
         if (dist < radius * 0.32) continue
@@ -151,8 +161,9 @@ export function planet(
     for (const pin of [...pins].reverse()) {
       const active = selected.has(pin.id)
       const hot = selection === pin.id
-      const color = hot ? '#ffc567' : active ? '#4dffcf' : '#54dcff'
-      circle(pin.x, pin.y, hot ? 9 : 4)
+      const weight = weights?.get(pin.id)
+      const color = weight ? '#67ffcc' : hot ? '#ffc567' : active ? '#4dffcf' : '#54dcff'
+      circle(pin.x, pin.y, weight ? 6 + Math.sqrt(weight) * 2 : hot ? 9 : 4)
       ctx.fillStyle = color + '44'
       ctx.fill()
       circle(pin.x, pin.y, hot ? 4.5 : 2.1)
@@ -166,19 +177,32 @@ export function planet(
     ctx.font = '600 11px "Inter Variable", sans-serif'
     for (const pin of pins) {
       if (labels.length >= (width < 550 ? 6 : 11)) break
-      const name = byId.get(pin.id)!.city
+      const weight = weights?.get(pin.id)
+      if (weights && !weight) continue
+      const place = byId.get(pin.id)!
+      const name = weight
+        ? place.name + ' · ' + weight.toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%'
+        : place.city
       const w = ctx.measureText(name).width + 16
-      const hot = pin.id === selection
+      const hot = pin.id === selection || !!weight
       const side = pin.x >= x ? 1 : -1
-      const left = clamp(pin.x + (side === 1 ? 17 : -w - 17), 5, width - w - 5)
-      const top = clamp(pin.y - 30, 5, height - 26)
-      if (labels.some((l) => left < l.x + l.w + 6 && left + w + 6 > l.x && Math.abs(l.y - top) < 27)) continue
-      if (
-        !hot &&
-        pins.some((p) => p.x >= left - 5 && p.x <= left + w + 5 && p.y >= top - 5 && p.y <= top + 26)
-      )
-        continue
-      const color = hot ? '#ffcf85' : '#94eaff'
+      const candidates = hot ? [-30, 14, -62, 46, -92, 74] : [-30, 12]
+      const slot = candidates
+        .flatMap((dy) =>
+          [side, -side].map((dir) => ({
+            left: clamp(pin.x + (dir === 1 ? 17 : -w - 17), 5, width - w - 5),
+            top: clamp(pin.y + dy, 5, height - 26),
+          })),
+        )
+        .find(
+          ({ left, top }) =>
+            !(left + w > width - 44 && top < 190) &&
+            !labels.some((l) => left < l.x + l.w + 6 && left + w + 6 > l.x && Math.abs(l.y - top) < 27) &&
+            !pins.some((p) => p.x >= left - 5 && p.x <= left + w + 5 && p.y >= top - 5 && p.y <= top + 26),
+        )
+      if (!slot) continue
+      const { left, top } = slot
+      const color = weight ? '#70ffcb' : hot ? '#ffcf85' : '#94eaff'
       ctx.strokeStyle = color + 'a3'
       ctx.lineWidth = 0.8
       ctx.beginPath()
@@ -257,7 +281,11 @@ export function planet(
     const pin = pins.slice().sort((a, b) => distance(a) - distance(b))[0]
     if (pin && distance(pin) < (country ? 5 : 12)) return choose(pin.id)
     if (byId.has(id)) choose(id)
-    else if (country) missing(country.properties.name)
+    else if (country) {
+      selection = ''
+      schedule()
+      missing(country.properties.name)
+    }
   }
   const fingers = new Map<number, Point>()
   const coords = (e: PointerEvent): Point => {
@@ -293,11 +321,19 @@ export function planet(
     }
     schedule()
   }
+  let tap: Point | undefined
   function end(e: PointerEvent) {
     if (!fingers.delete(e.pointerId)) return
-    if (e.type === 'pointerup' && start) hit(coords(e))
+    tap = e.type === 'pointerup' && start ? coords(e) : undefined
     start = undefined
   }
+  // Wait for WebKit's synthesized click before scrolling. Scrolling on pointerup
+  // could otherwise deliver that click to a different control under the finger.
+  function click() {
+    if (tap) hit(tap)
+    tap = undefined
+  }
+  canvas.addEventListener('click', click)
   canvas.addEventListener('pointerdown', down)
   canvas.addEventListener('pointermove', move)
   canvas.addEventListener('pointerup', end)
@@ -305,6 +341,10 @@ export function planet(
   schedule()
   return {
     fly,
+    overlay(values?: Map<string, number>) {
+      weights = values
+      schedule()
+    },
     reset() {
       destination = { ...home }
       schedule()
@@ -321,6 +361,7 @@ export function planet(
       cancelAnimationFrame(frame)
       resize.disconnect()
       observer.disconnect()
+      canvas.removeEventListener('click', click)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerup', end)

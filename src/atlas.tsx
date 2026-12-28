@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -12,7 +12,8 @@ import {
   Search,
 } from 'lucide-react'
 import type { Equity, searchDirectory } from '../server/directory'
-import { areas, byMic, inArea, places } from './geography'
+import { areas, byMic, inArea, listingPlace, places } from './geography'
+import { analyze, fmt, type Book } from './book'
 import { planet } from './planet'
 import './atlas.css'
 
@@ -200,10 +201,21 @@ function Board({
   )
 }
 
-export function Atlas({ inspect }: { inspect: (s: Equity) => void }) {
+export function Atlas({ inspect, book }: { inspect: (s: Equity) => void; book: Book }) {
   const [scope, setScope] = useState('380')
   const [unavailable, missing] = useState('')
   const [spinning, spin] = useState(false)
+  const [overlay, showWeights] = useState(false)
+  const exposure = useMemo(() => {
+    const weights = new Map<string, number>()
+    let unknown = 0
+    for (const row of analyze(book).rows) {
+      const id = listingPlace(row.exchange)?.id
+      if (id) weights.set(id, (weights.get(id) ?? 0) + row.weight)
+      else unknown += row.weight
+    }
+    return { weights: new Map([...weights].sort((a, b) => b[1] - a[1])), unknown }
+  }, [book])
   const canvas = useRef<HTMLCanvasElement>(null)
   const globe = useRef<ReturnType<typeof planet>>(null)
   const results = useRef<HTMLDivElement>(null)
@@ -245,6 +257,7 @@ export function Atlas({ inspect }: { inspect: (s: Equity) => void }) {
     }
   }, [])
   useEffect(() => globe.current?.spin(spinning), [spinning])
+  useEffect(() => globe.current?.overlay(overlay ? exposure.weights : undefined), [overlay, exposure])
   return (
     <div className="atlas" ref={top}>
       <section className="planet-panel" aria-label="Borse mondiali">
@@ -306,10 +319,33 @@ export function Atlas({ inspect }: { inspect: (s: Equity) => void }) {
               {spinning ? <Pause /> : <Play />}
             </button>
           </div>
-          <div className="planet-legend">
-            {places.length} aree · {byMic.size} sedi
-          </div>
+          <button
+            className="planet-legend"
+            aria-pressed={overlay}
+            onClick={() => {
+              showWeights(!overlay)
+              spin(false)
+              globe.current?.reset()
+            }}
+          >
+            <Globe2 size={15} />
+            {overlay ? 'Tutte le borse' : book.demo ? 'Pesi demo' : 'I miei pesi'}
+          </button>
         </div>
+        {overlay && (
+          <div className="atlas-exposure">
+            <small>{book.demo ? 'Demo · ' : ''}Peso per Paese di quotazione · non per ricavi</small>
+            <div>
+              {[...exposure.weights].map(([id, value]) => (
+                <button key={id} onClick={() => select(id)}>
+                  {places.find((p) => p.id === id)?.name} <b>{fmt(value, 1)}%</b>
+                </button>
+              ))}
+              {!!exposure.unknown && <small>Non assegnato: {fmt(exposure.unknown, 1)}%</small>}
+              {!book.stocks.length && <small>Nessuna posizione aperta</small>}
+            </div>
+          </div>
+        )}
         <div className="atlas-areas" aria-label="Continenti">
           {areas.map((a) => (
             <button key={a} aria-pressed={!unavailable && continent === a} onClick={() => select(a)}>

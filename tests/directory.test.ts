@@ -2,7 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { searchDirectory } from '../server/directory.ts'
 import { POST } from '../api/directory.ts'
-import { areas, byMic, places } from '../src/geography.ts'
+import { areas, byMic, listingPlace, places } from '../src/geography.ts'
+
+test('globo: sedi locali e MIC danno lo stesso Paese; nessuna attribuzione per sedi sconosciute', () => {
+  assert.equal(listingPlace('BIT'), listingPlace('XMIL'))
+  assert.equal(listingPlace('NYSE'), listingPlace('NASDAQ'))
+  assert.equal(listingPlace('ETR')?.name, 'Germania')
+  assert.equal(listingPlace('unknown'), undefined)
+})
 
 test('globo: listino e non domicilio, piazze distinte e copertura per area', () => {
   const italy = searchDirectory('Ferrari', 0, '380')

@@ -287,7 +287,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
                     : 'EODHD non configurato'}
         </small>
       </div>
-      {tab === 'Mondo' && <Atlas inspect={inspect} />}
+      {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
       {listingDetail && (
         <Modal title="Scheda del listino" onClose={() => inspect(undefined)}>
           <Instruments

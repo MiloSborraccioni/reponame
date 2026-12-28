@@ -119,3 +119,28 @@ export const byMic = new Map(places.flatMap((place) => place.mics.map((mic) => [
 export function inArea(scope: string) {
   return places.filter((p) => [p.id, p.continent, p.region].includes(scope))
 }
+
+// These are aliases for the venue entered in the local archive, never an inferred issuer country.
+const localCodes = new Map(
+  Object.entries({
+    BIT: 'XMIL',
+    MI: 'XMIL',
+    EPA: 'XPAR',
+    PA: 'XPAR',
+    AMS: 'XAMS',
+    AS: 'XAMS',
+    BME: 'XMAD',
+    MC: 'XMAD',
+    ETR: 'XETR',
+    XETRA: 'XETR',
+    FRA: 'XFRA',
+    F: 'XFRA',
+    BR: 'XBRU',
+    LS: 'XLIS',
+    NASDAQ: 'XNAS',
+    NYSE: 'XNYS',
+  }),
+)
+export function listingPlace(exchange: string) {
+  return exchange === 'US' ? byMic.get('XNYS') : byMic.get(localCodes.get(exchange) ?? exchange)
+}
