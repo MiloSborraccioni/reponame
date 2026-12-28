@@ -1,5 +1,5 @@
 import type { Identity } from '../cursor/identity.ts'
-import { changes, type Edition, type Monitor } from '../src/intelligenceData.ts'
+import { changes, type Briefing, type Edition, type Monitor, type Slot } from '../src/intelligenceData.ts'
 import { intradayQuote, marketDate, validCode, type Quote } from '../src/market.ts'
 import type { Catalysts } from './catalysts.ts'
 import { marketQuery } from './eod.ts'
@@ -96,12 +96,61 @@ export function alerts(edition: Edition, prior?: Edition) {
 
 export type Checkpoints = Record<string, number>
 
-export function advance(monitor: Monitor, previous: Checkpoints, latest: Edition) {
+const romeDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' })
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Rome',
+  weekday: 'short',
+  hour: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function briefingSlot(at: number): Slot | undefined {
+  const parts = clock.formatToParts(at)
+  if (parts.some((p) => p.type === 'weekday' && ['Sat', 'Sun'].includes(p.value))) return
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value)
+  if (hour >= 7 && hour < 10) return 'morning'
+  if (hour >= 17 && hour < 22) return 'evening'
+}
+
+function summarize(latest: Edition, prior?: Edition): Briefing | undefined {
+  const signals = latest.readings.map((item) => {
+    const previous = prior?.readings.find((p) => p.code === item.code)
+    return {
+      code: item.code,
+      price: item.quote?.price ?? null,
+      minute: item.quote?.timestamp,
+      articles: item.news?.items.length ?? null,
+      reports: item.earnings?.items.length ?? null,
+      headline: item.news?.items[0]?.title,
+      reportDate: item.earnings?.items[0]?.reportDate,
+      change: changes(item, previous),
+    }
+  })
+  if (!signals.some((s) => s.price !== null || s.articles || s.reports)) return
+  return { at: latest.at, priorAt: prior?.at, signals }
+}
+
+export function advance(monitor: Monitor, previous: Checkpoints, latest: Edition, scheduled = false) {
   const notified = Object.fromEntries(
     Object.entries(previous).filter(([, at]) => latest.at - at < 7 * 86400000),
   )
+  const next: Monitor = { ...monitor, latest, prior: monitor.latest }
+  const keys = alerts(latest, monitor.latest)
+  const slot = scheduled && briefingSlot(latest.at)
+  if (slot && (monitor.briefing === 'save' || monitor.briefing === 'notify')) {
+    const day = romeDay.format(latest.at)
+    const last = monitor.editions?.[slot]
+    // The first nonempty check in each window becomes the immutable edition.
+    if (!last || romeDay.format(last.at) !== day) {
+      const edition = summarize(latest, monitor.latest)
+      if (edition) {
+        next.editions = { ...monitor.editions, [slot]: edition }
+        if (monitor.briefing === 'notify') keys.push(`${day}:briefing:${slot}`)
+      }
+    }
+  }
   let push = false
-  for (const key of alerts(latest, monitor.latest)) {
+  for (const key of keys) {
     if (Object.hasOwn(notified, key)) continue
     push = true
     notified[key] = latest.at
@@ -109,6 +158,6 @@ export function advance(monitor: Monitor, previous: Checkpoints, latest: Edition
   return {
     push,
     notified,
-    next: { codes: monitor.codes, latest, prior: monitor.latest },
+    next,
   }
 }

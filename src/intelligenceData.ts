@@ -5,7 +5,29 @@ import { regularTime } from '../server/minutes.ts'
 
 export type Reading = Catalysts & { quote: Quote | null }
 export type Edition = { at: number; readings: Reading[] }
-export type Monitor = { codes: string[]; latest?: Edition; prior?: Edition }
+export type Slot = 'morning' | 'evening'
+export type BriefingMode = 'off' | 'save' | 'notify'
+export type Briefing = {
+  at: number
+  priorAt?: number
+  signals: {
+    code: string
+    price: number | null
+    minute?: number
+    articles: number | null
+    reports: number | null
+    headline?: string
+    reportDate?: string
+    change: ReturnType<typeof changes>
+  }[]
+}
+export type Monitor = {
+  codes: string[]
+  latest?: Edition
+  prior?: Edition
+  briefing?: BriefingMode
+  editions?: Partial<Record<Slot, Briefing>>
+}
 
 // Display marks have already passed the feed's session and intradayQuote checks.
 // Never use archived prices for a priority or local notification.

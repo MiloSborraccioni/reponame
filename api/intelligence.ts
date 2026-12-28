@@ -29,7 +29,8 @@ export async function POST(req: Request) {
   const data = await payload(req, 512)
   const action = data?.action
   if (!!runner !== (action === 'run')) return error('Operazione non autorizzata.', 403)
-  if (!action || Object.keys(data).length !== (action === 'enable' ? 2 : 1))
+  const allowedFields = action === 'enable' ? ['action', 'codes', 'briefing'] : ['action']
+  if (!action || Object.keys(data).some((field) => !allowedFields.includes(field)))
     return error('Richiesta non valida.', 400)
   try {
     if (action === 'status') {
@@ -48,13 +49,16 @@ export async function POST(req: Request) {
     const token = eodToken()
     if (!token) return error('EODHD non configurato.', 503)
     if (action === 'enable' && supported(data.codes)) {
-      const monitor = { codes: data.codes }
+      const { briefing } = data
+      if (briefing !== undefined && !['off', 'save', 'notify'].includes(briefing))
+        return error('Preferenza briefing non valida.', 400)
+      const monitor: Monitor = { codes: data.codes, briefing }
       await sql(
         `INSERT INTO meridian_intelligence(owner, monitor) VALUES ($1,$2::jsonb)
         ON CONFLICT(owner) DO UPDATE SET revision=gen_random_uuid(), monitor=EXCLUDED.monitor,
         notified=COALESCE((SELECT jsonb_object_agg(key,value)
           FROM jsonb_each(meridian_intelligence.notified)
-          WHERE ($2::jsonb->'codes') ? split_part(key,':',2)), '{}'::jsonb)`,
+          WHERE split_part(key,':',2)='briefing' OR ($2::jsonb->'codes') ? split_part(key,':',2)), '{}'::jsonb)`,
         [owner, JSON.stringify(monitor)],
       )
       return json(monitor)
@@ -70,7 +74,7 @@ export async function POST(req: Request) {
     )
     if (!row) return error('Verifica i codici attivi o attendi 15 minuti dall’ultimo avvio.', 429)
     const edition = await check(row.monitor.codes, token, req.signal)
-    const { next, notified, push } = advance(row.monitor, row.notified, edition)
+    const { next, notified, push } = advance(row.monitor, row.notified, edition, !!runner)
     const saved = await sql(
       `UPDATE meridian_intelligence SET monitor=$3::jsonb, notified=$4::jsonb
       WHERE owner=$1 AND revision=$2 RETURNING 1`,

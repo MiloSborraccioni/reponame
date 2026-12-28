@@ -3,7 +3,7 @@ import { ArrowUpRight, Bell, ChevronLeft, ChevronRight, MoonStar, Sunrise } from
 import { analyze, dateLabel, fmt, pct, signed, type Analysis, type Position, type Book } from './book.ts'
 import { agenda, pulse } from './priorities.ts'
 import { listing } from './market.ts'
-import { changes, freshForAgenda, type Monitor, type Reading } from './intelligenceData.ts'
+import { changes, freshForAgenda, type BriefingMode, type Monitor, type Reading } from './intelligenceData.ts'
 import './intelligence.css'
 
 const rome = { timeZone: 'Europe/Rome' }
@@ -248,9 +248,61 @@ function LocalBell({ active }: { active: string[] }) {
   )
 }
 
+function DailyBriefings({ monitor, evening }: { monitor: Monitor; evening: boolean }) {
+  const slots = ['morning', 'evening'] as const
+  return (
+    <>
+      <small>Edizioni feriali · {monitor.briefing === 'notify' ? 'Push richiesti' : 'Solo lettura'}</small>
+      {(evening ? [...slots].reverse() : slots).map((slot) => {
+        const edition = monitor.editions?.[slot]
+        const title = slot === 'morning' ? 'Apertura' : 'Chiusura'
+        if (!edition)
+          return <small key={slot}>{title} · In attesa del primo controllo programmato con dati</small>
+        const { signals, priorAt } = edition
+        return (
+          <details key={slot} className="intel-edition">
+            <summary>
+              {slot === 'morning' ? <Sunrise size={16} /> : <MoonStar size={16} />} {title} ·{' '}
+              {stamp(edition.at)} Roma
+              <small>
+                {signals.filter((s) => s.minute).length} prezzi · {signals.filter((s) => s.articles).length}{' '}
+                titoli con notizie · {signals.filter((s) => s.reports).length} con utili
+              </small>
+            </summary>
+            <small>
+              {priorAt
+                ? `Variazioni dal controllo del ${stamp(priorAt)} Roma`
+                : 'Primo controllo, senza confronto'}{' '}
+              · — dato assente
+            </small>
+            {signals.map((s) => (
+              <div key={s.code}>
+                <b>{s.code}</b> ·{' '}
+                {s.price !== null ? `${fmt(s.price)} ${s.code.endsWith('.US') ? 'USD' : 'EUR'}` : '—'}
+                {s.change.delta !== null && ` (${pct(s.change.delta)})`}
+                {s.minute && <small>Minuto Cboe · {stamp(s.minute)} Roma</small>}
+                <small>
+                  Notizie: {s.articles ?? '—'}{' '}
+                  {s.change.headlines !== null && `· ${s.change.headlines} nuove`}
+                </small>
+                {s.headline && <span>{s.headline}</span>}
+                <small>
+                  Eventi utili: {s.reports ?? '—'} {s.reportDate && `· ${dateLabel(s.reportDate)}`}{' '}
+                  {s.change.results !== null && `· ${s.change.results} nuovi EPS`}
+                </small>
+              </div>
+            ))}
+          </details>
+        )
+      })}
+    </>
+  )
+}
+
 function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open']; evening: boolean }) {
   const [state, setState] = useState<Monitor>()
   const [codes, setCodes] = useState<string[]>([])
+  const [mode, setMode] = useState<BriefingMode>('off')
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   async function request(action: string, selection?: string[], signal?: AbortSignal) {
@@ -260,7 +312,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       const response = await fetch('/api/intelligence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, codes: selection }),
+        body: JSON.stringify({ action, codes: selection, briefing: selection ? mode : undefined }),
         signal,
         redirect: 'error',
       })
@@ -272,6 +324,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       }
       setState(data)
       setCodes(data.codes)
+      setMode(data.briefing ?? 'off')
     } catch {
       if (!signal?.aborted) setIssue('Monitor non raggiungibile. Verifica lo stato online.')
     } finally {
@@ -294,6 +347,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
             ? 'Monitor disattivato'
             : 'Stato da verificare'}
       </p>
+      {state?.briefing && state.briefing !== 'off' && <DailyBriefings monitor={state} evening={evening} />}
       {state?.latest && (
         <>
           <small>
@@ -359,8 +413,25 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
               </button>
             ))}
           </div>
+          <label className="intel-mode">
+            Edizioni automatiche · lun–ven
+            <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as BriefingMode)}>
+              <option value="off">Disattivate</option>
+              <option value="save">Salva senza push</option>
+              <option value="notify">Salva e invia push generici</option>
+            </select>
+          </label>
+          <small>
+            Il Mac deve avviare i controlli tra le 07:00 e le 10:00 e tra le 17:00 e le 22:00 di Roma. Il
+            server conserva l’ultima sintesi per fascia. Fino a due notifiche al giorno sui dispositivi
+            iscritti, oltre agli avvisi del monitor.
+          </small>
           <button
-            disabled={busy || !codes.length || codes.join() === state.codes.join()}
+            disabled={
+              busy ||
+              !codes.length ||
+              (codes.join() === state.codes.join() && mode === (state.briefing ?? 'off'))
+            }
             onClick={() => request('enable', codes)}
           >
             {state.codes.length ? 'Autorizza e sostituisci lo storico' : 'Autorizza il monitor'}
