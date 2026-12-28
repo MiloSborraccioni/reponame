@@ -75,6 +75,13 @@ test('acquisti al costo medio ponderato incluse spese, dividendi senza riduzione
   close(next.trades[0].cash, 12)
   close(next.trades[0].realized, 12)
 })
+test('quote frazionarie: accetta solo lo scarto numerico, senza eliminare piccole quantità reali', () => {
+  const initial = makeBook([{ ...rows[1], quantity: 0.3 }], 1.25, date, date)
+  const partial = execute(initial, { ...trade, qty: 0.1 })
+  assert.equal(execute(partial, { ...trade, qty: 0.2 }).stocks.length, 0)
+  assert.throws(() => execute(partial, { ...trade, qty: 0.2000000001 }), /Quantità superiore/)
+  assert.ok(execute(partial, { ...trade, qty: 0.2 - 1e-11 }).stocks[0].quantity > 0)
+})
 test('shock congiunto di settore e valuta', () => {
   const impacts = stress(analyze(book).rows, 'Industria', -20, -10)
   close(impacts[0].impact, 0)

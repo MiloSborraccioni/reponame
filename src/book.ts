@@ -245,8 +245,11 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
   const buy = t.type === 'Acquisto',
     div = t.type === 'Dividendo'
   const held = old?.quantity ?? 0
-  if (!buy && t.qty > held) throw Error('Quantità superiore alla posizione disponibile.')
-  const qty = held + (div ? 0 : buy ? t.qty : -t.qty)
+  // 0.3 − 0.1 is slightly smaller than 0.2. Only absorb round-off at
+  // the scale of this holding, never discard a fixed minimum quantity.
+  const full = Math.abs(held - t.qty) <= 2 * Number.EPSILON * held
+  if (!buy && t.qty > held && !full) throw Error('Quantità superiore alla posizione disponibile.')
+  const qty = div ? held : buy ? held + t.qty : full ? 0 : held - t.qty
   const gross = t.price * t.qty,
     fx = s.currency === 'USD' ? t.fx : 1
   const cash = ((buy ? -1 : 1) * gross - t.fee) / fx
@@ -258,7 +261,7 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
     cost: buy ? (held * s.cost + gross + t.fee) / qty : s.cost,
   }
   const stocks = book.stocks.filter((x) => stockKey(x) !== t.symbol)
-  if (qty > 1e-10) stocks.push(row)
+  if (qty > 0) stocks.push(row)
   const trades = [{ ...t, fx, name: s.name, currency: s.currency, cash, realized }, ...book.trades]
   return {
     ...book,
