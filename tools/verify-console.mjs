@@ -15,16 +15,61 @@ for (const engine of [webkit, chromium]) {
     page.setDefaultTimeout(6000)
     let privateBook = false
     const queries = []
+    const reviews = []
+    const boards = []
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.route('**/*', (route) => {
       const url = route.request().url()
       if (url === 'https://meridian.test/')
         return route.fulfill({ path: 'dist/index.html', contentType: 'text/html' })
+      if (url === 'https://meridian.test/api/thesis') {
+        reviews.push(route.request().postDataJSON())
+        const review = { idea: 'Ipotesi', watch: 'Indicatori', invalid: 'Condizioni' }
+        for (const field of ['comparison', 'growth', 'valuation', 'tactical', 'counter', 'next'])
+          review[field] = 'Verifica di prova [P] [D]'
+        return route.fulfill({ json: { review } })
+      }
+      if (url === 'https://meridian.test/api/market' && route.request().method() === 'POST') {
+        const query = route.request().postDataJSON()
+        if (['tradeBoard', 'europeBoard'].includes(query.action)) {
+          boards.push(query)
+          const row = {
+            currency: 'EUR',
+            isin: '',
+            volume: null,
+            open: null,
+            high: null,
+            low: null,
+            close: null,
+            previous: null,
+          }
+          const sample =
+            query.action === 'tradeBoard'
+              ? {
+                  trade: { price: 112, timestamp: Date.now() },
+                  priorTrade: { price: 100, timestamp: Date.now() - 86400000 },
+                }
+              : { close: 125, previous: 100, volume: 612 }
+          return route.fulfill({
+            json: {
+              exchange: query.exchange,
+              date: '2026-02-10',
+              prior: '2026-02-09',
+              requested: '2026-02-10',
+              issues: [],
+              rows: [
+                { ...row, ...sample, code: 'PRY.MI', name: 'Prysmian' },
+                { ...row, code: 'XXX.MI', name: 'Senza confronto' },
+              ],
+            },
+          })
+        }
+      }
       if (url === 'https://meridian.test/api/market')
         return route.fulfill({
           json: privateBook
-            ? { market: true, privateOpening: true, six: true, capitalIq: true }
+            ? { market: true, privateOpening: true, six: true, capitalIq: true, ai: true }
             : { market: false, preview: true },
         })
       if (url === 'https://meridian.test/api/research') {
@@ -213,8 +258,73 @@ for (const engine of [webkit, chromium]) {
     await subscriptions.tap()
     await page.locator('.sub-monitor[open]').waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await subscriptions.tap()
+    await page.locator('.ask-meridian').tap()
+    await page
+      .getByRole('textbox', { name: 'Chiedi a Meridian' })
+      .fill('Fammi le tesi di tutti i titoli in portafogli')
+    await page.getByRole('button', { name: 'Prepara tutte le tesi' }).click()
+    const panel = page.locator('.committee-theses')
+    await panel.getByText(/4\/4 bozze pronte/).waitFor()
+    assert.equal(await panel.locator(':scope > details').count(), 4)
+    await panel.getByText('Anteprima AI · tutte le tesi').click()
+    await panel.getByText(/testo per OpenAI/).click()
+    const input = await panel.locator('pre').innerText()
+    assert.doesNotMatch(input, /AAA|BBB|CCC|DDD|10000/)
+    assert.deepEqual(reviews, [])
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+      'Comitato',
+    )
+    await panel.getByRole('button', { name: /Confermo e invio a OpenAI/ }).click()
+    await panel.getByText(/Revisioni completate/).waitFor()
+    assert.deepEqual(reviews, [{ input, shareDraft: true, shareReports: false, consent: true }])
+    const committeeInput = page.locator('.cm-online textarea').first()
+    await committeeInput.fill('Scrivi le tesi per tutte le posizioni in portafoglio')
+    await committeeInput.press('Enter')
+    await panel.getByText(/4\/4 bozze pronte/).waitFor()
+    await panel.getByText('Anteprima AI · tutte le tesi').waitFor()
+    assert.equal(reviews.length, 1)
     await page.setViewportSize({ width: 1440, height: 900 })
     await sections.filter({ hasText: 'Mercati' }).click()
+    await page.locator('.mt-route').getByRole('button', { name: 'Europa' }).click()
+    const europe = page.locator('.euro-board')
+    assert.deepEqual(boards, [])
+    await europe.getByText('Scambi gratuiti').click()
+    await europe.getByText('1/2 scambi').waitFor()
+    await europe.getByRole('searchbox').fill('pry')
+    assert.equal(await europe.locator('details').count(), 1)
+    assert.match(await europe.locator('details').innerText(), /\+12,00%/)
+    await europe.getByRole('searchbox').fill('')
+    await europe.getByLabel('Vista').selectOption('missing')
+    assert.match(await europe.locator('details').innerText(), /XXX.MI/)
+    await europe.getByLabel('Vista').selectOption('name')
+    await europe.getByText(/Chiusure · fino/).click()
+    await europe.getByText('1/2 chiusure').waitFor()
+    await europe.getByText('Prysmian').click()
+    await europe.getByText(/Volume 612/).waitFor()
+    assert.deepEqual(boards, [
+      { action: 'tradeBoard', exchange: 'MI' },
+      { action: 'europeBoard', exchange: 'MI' },
+    ])
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+        `Europa ${width}`,
+      )
+      assert.deepEqual(
+        await page
+          .locator('.mt-route button')
+          .evaluateAll((buttons) =>
+            buttons.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent),
+          ),
+        [],
+        `Mercati ${width}`,
+      )
+    }
     await page.locator('.mt-route').getByRole('button', { name: 'Fonti' }).click()
     await page.locator('.providers button').filter({ hasText: 'S&P Capital IQ' }).click()
     await page.getByRole('button', { name: 'Apri Titoli' }).click()
@@ -258,7 +368,7 @@ for (const engine of [webkit, chromium]) {
     assert.equal(queries.length, 4)
     assert.deepEqual(errors, [])
     console.log(
-      `${engine.name()}: 9 viewport, 13 sezioni, 6 serie BCE, Macro, Seduta, comandi, mappa 3D/2D, privacy, abbonamenti, SIX e Capital IQ OK`,
+      `${engine.name()}: 9 viewport, 13 sezioni, 6 serie BCE, Macro, Seduta, comandi, tesi e consenso, mappa 3D/2D, privacy, abbonamenti, Europa, SIX e Capital IQ OK`,
     )
   } finally {
     await browser.close()
