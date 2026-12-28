@@ -16,7 +16,8 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
-import { eur, fmt, pct, signed, tone, type Analysis, type Position } from './book'
+import { eur, fmt, pct, signed, tone, type Analysis, type Book, type Position } from './book'
+import { PriceOrigin } from './priceOrigin'
 import { scenario } from './scenario'
 import { Logo } from './visuals'
 import { CapitalWheel } from './capitalWheel'
@@ -26,6 +27,7 @@ const measures = ['Seduta', 'Dal carico', 'Peso'] as const
 const modes = ['Titolo', 'Confronta', 'Simula'] as const
 const icons = [Crosshair, Columns2, SlidersHorizontal]
 type Props = {
+  book?: Book
   stats: Analysis
   hidden: boolean
   toggle: () => void
@@ -126,6 +128,7 @@ function Compare({ a, b, hidden, open }: { a: Position; b: Position; hidden: boo
 }
 
 export function Desk({
+  book,
   stats,
   hidden,
   toggle,
@@ -325,6 +328,7 @@ export function Desk({
                     {selected.change == null ? '' : pct(selected.change)}
                   </span>
                 </strong>
+                <PriceOrigin s={selected} book={book} />
               </div>
               <div>
                 <small>P/L dal carico</small>

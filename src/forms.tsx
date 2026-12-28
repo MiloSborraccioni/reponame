@@ -20,6 +20,7 @@ import {
   dateLabel,
 } from './book'
 import { Logo } from './visuals'
+import { PriceOrigin } from './priceOrigin'
 import { sample } from './sample'
 import type { exchange } from './sample'
 import { device, nativeAction } from './ios'
@@ -682,6 +683,7 @@ export function Dossier({
         <div>
           Ultimo · {s.currency}
           <b>{fmt(s.price)}</b>
+          <PriceOrigin s={s} book={book} />
         </div>
         <div>
           Dal carico<b>{pct(s.ret)}</b>

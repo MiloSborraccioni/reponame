@@ -76,6 +76,9 @@ strong {
 .green {
   color: var(--mint) !important;
 }
+.price-intraday {
+  color: var(--cyan) !important;
+}
 .red,
 .error {
   color: var(--red) !important;

@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight, FolderOpen, PenLine, ScanEye } from 'lucide-react'
 import { dateLabel, fmt, pct, tone, type Book, type Position, type Thesis } from './book'
 import { impact, percent } from './brief'
+import { PriceOrigin } from './priceOrigin'
 import './thesisDeck.css'
 
 function PriceRail({ s, thesis }: { s: Position; thesis?: Thesis }) {
@@ -58,7 +59,8 @@ function PriceRail({ s, thesis }: { s: Position; thesis?: Thesis }) {
   )
 }
 
-function DossierCard({ s, thesis, alert }: { s: Position; thesis?: Thesis; alert: string }) {
+function DossierCard({ s, book, alert }: { s: Position; book: Book; alert: string }) {
+  const thesis = book.theses[s.id]
   return (
     <article className="td-face">
       <svg className="td-engraving" viewBox="0 0 300 120" aria-hidden="true">
@@ -86,6 +88,7 @@ function DossierCard({ s, thesis, alert }: { s: Position; thesis?: Thesis; alert
       <small className="td-company">
         {s.name} · {s.sector}
       </small>
+      <PriceOrigin s={s} book={book} />
       <PriceRail s={s} thesis={thesis} />
       <div className="td-body">
         <div className="td-meta">
@@ -195,7 +198,7 @@ export function ThesisDeck({
               </button>
             )
           })}
-        <DossierCard key={s.id} s={s} thesis={book.theses[s.id]} alert={flag(s, book.theses[s.id])} />
+        <DossierCard key={s.id} s={s} book={book} alert={flag(s, book.theses[s.id])} />
       </div>
       <div className="td-controls">
         {multiple && (
