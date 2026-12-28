@@ -16,9 +16,16 @@ export default {
     viteSingleFile(),
     {
       name: 'meridian-api',
-      // Keep the atlas notices in the single-file build, including offline copies.
+      // Keep data, library and font notices in offline copies too.
       transformIndexHtml(html) {
-        const licenses = ['world-atlas', 'd3-geo', 'd3-array', 'internmap', 'topojson-client'].map(
+        const licenses = [
+          'world-atlas',
+          'd3-geo',
+          'd3-array',
+          'internmap',
+          'topojson-client',
+          '@fontsource-variable/space-grotesk',
+        ].map(
           (name) =>
             `${name}\n${readFileSync(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), 'utf8')}`,
         )

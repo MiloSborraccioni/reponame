@@ -94,6 +94,7 @@ import { Navigator } from './navigator'
 import type { Destination } from './navigationIntent'
 import './studio03.css'
 import './macroStrip.css'
+import './console.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -641,14 +642,13 @@ function App({ first }: { first: Book }) {
         <div className="wrap top">
           <div className="studio-nav">
             <button className="brand" onClick={() => go(0)} aria-label="Meridian">
-              <svg viewBox="0 0 34 30">
-                <path
-                  fill="currentColor"
-                  d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
-                />
+              <svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor">
+                <path d="M5 17v-5L22 2l17 10v5m0 10v5L22 42 5 32v-5" strokeWidth="1.6" />
+                <path d="M1 22h6m30 0h6M22 6v5m0 22v5" stroke="#ffbb64" strokeWidth="2" />
+                <path d="M10 29l5-13 7 10 7-10 5 13" strokeWidth="3" stroke="#e1fbff" />
               </svg>
               <span>
-                Meridian<sup>03</sup>
+                Meridian<sup>04</sup>
               </span>
             </button>
             <nav aria-label="Sezioni principali">
@@ -1285,7 +1285,7 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
-                <b>Meridian 03 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                <b>Meridian 04 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
                 pubblicazione, salva le bozze prima di ricaricare.
               </p>
               <p>

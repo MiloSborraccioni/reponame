@@ -29,7 +29,7 @@
 .signal-cell {
   scroll-snap-align: start;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.7fr);
+  grid-template-columns: minmax(0, 1fr) 68px 56px;
   width: 100%;
   min-width: 0;
   gap: 6px;
@@ -66,6 +66,9 @@
 .signal-value,
 .signal-via {
   text-align: right;
+}
+.signal-value {
+  grid-column: -3;
 }
 .signal-via {
   color: var(--cyan);

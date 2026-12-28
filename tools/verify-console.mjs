@@ -6,14 +6,24 @@ import { chromium, webkit } from 'playwright'
 for (const engine of [webkit, chromium]) {
   const browser = await engine.launch()
   try {
-    const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' })
+    const page = await browser.newPage({
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+      isMobile: true,
+      hasTouch: true,
+    })
+    page.setDefaultTimeout(6000)
+    let privateBook = false
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.route('**/*', (route) => {
       const url = route.request().url()
       if (url === 'https://meridian.test/')
         return route.fulfill({ path: 'dist/index.html', contentType: 'text/html' })
-      if (url === 'https://meridian.test/api/market') return route.fulfill({ json: { preview: true } })
+      if (url === 'https://meridian.test/api/market')
+        return route.fulfill({
+          json: privateBook ? { market: true, privateOpening: true } : { market: false, preview: true },
+        })
       return route.fulfill({ status: 503, json: {} })
     })
     await page.goto('https://meridian.test/')
@@ -21,14 +31,24 @@ for (const engine of [webkit, chromium]) {
     await cells.first().waitFor()
     await page.evaluate(() => document.fonts.ready)
     assert.equal(await cells.count(), 6)
-    for (const width of [320, 375, 390, 393, 430, 768, 1024, 1440]) {
+    const screenshots = process.env.CONSOLE_SCREENSHOTS
+    for (const width of [320, 375, 390, 393, 430, 768, 1024, 1100, 1440]) {
       await page.setViewportSize({ width, height: 844 })
+      if (screenshots && engine === webkit && [320, 390, 768, 1100, 1440].includes(width))
+        await page.screenshot({ path: `${screenshots}/meridian-${width}.png`, animations: 'disabled' })
       const issues = await cells.evaluateAll((cells) => {
         const issues = []
         const rail = cells[0].parentElement
         if (document.documentElement.scrollWidth > innerWidth) issues.push('page overflow')
+        const brand = document.querySelector('.brand').getBoundingClientRect()
+        if (brand.right > document.querySelector('.tools').getBoundingClientRect().left + 1)
+          issues.push('brand overlaps toolbar')
         for (const cell of cells) {
           const box = cell.getBoundingClientRect()
+          for (const el of cell.querySelectorAll('time, small')) {
+            if (el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight) + 1)
+              issues.push(`wrapped: ${el.textContent}`)
+          }
           if (innerWidth <= 430 && Math.abs(box.width - rail.clientWidth) > 1)
             issues.push('incomplete mobile slot')
           const lines = []
@@ -63,7 +83,42 @@ for (const engine of [webkit, chromium]) {
       })
       assert.deepEqual(issues, [], `${engine.name()} ${width}px: ${issues.join('; ')}`)
     }
+    const sections = page.locator('.studio-nav nav button[data-mobile]')
+    assert.equal(await sections.count(), 13)
+    await page.getByRole('button', { name: 'Riduci menu' }).click()
+    for (let i = 12; i >= 0; i--) {
+      const button = sections.nth(i)
+      await button.click()
+      await page.getByRole('main', { name: await button.getAttribute('aria-label'), exact: true }).waitFor()
+    }
+    await page.getByRole('button', { name: 'Espandi menu' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
+    for (const [selector, title] of [
+      ['.session-jump', 'Seduta'],
+      ['.ask-meridian', 'Chiedi a Meridian'],
+    ]) {
+      await page.locator(selector).tap()
+      await page.locator('dialog[open]').filter({ hasText: title }).waitFor()
+      await page.locator('dialog button[aria-label="Chiudi"]').tap()
+    }
+    const map = page.locator('.capital-map')
+    const name = map.locator('[aria-live]')
+    const initial = await name.textContent()
+    await map.getByRole('button', { name: 'Successivo' }).tap()
+    assert.notEqual(await name.textContent(), initial)
+    await map.getByRole('button', { name: 'Precedente' }).tap()
+    assert.equal(await name.textContent(), initial)
+    await map.getByRole('button', { name: 'Settori' }).tap()
+    const sector = await name.textContent()
+    assert.notEqual(sector, initial)
+    await map.getByRole('button', { name: 'Vista frontale' }).tap()
+    assert.equal(await map.getAttribute('data-flat'), 'true')
+    assert.equal(await name.textContent(), sector)
+    await page.getByRole('button', { name: 'Nascondi importi' }).tap()
+    assert.equal(await map.count(), 0)
+    assert.doesNotMatch(await page.locator('.bridge').innerText(), /€/)
+    await page.getByRole('button', { name: 'Mostra importi' }).tap()
+    await map.waitFor()
     const rail = page.locator('.signal-track')
     await rail.evaluate((el) => {
       el.scrollLeft = 0
@@ -82,8 +137,45 @@ for (const engine of [webkit, chromium]) {
     await page.getByRole('button', { name: 'Indicatore precedente' }).click()
     await cells.last().click()
     await page.locator('.ms-strip button[aria-pressed="true"]').filter({ hasText: 'EUR/CHF' }).waitFor()
+    // Reproduce the extra status row above the private dashboard, including a long error.
+    privateBook = true
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'meridian.v1',
+        JSON.stringify({
+          demo: false,
+          fx: 1.1,
+          fxDate: '2025-01-02',
+          asOf: '2025-01-02',
+          quoteDate: '2025-01-02',
+          stocks: ['AAA', 'BBB', 'CCC', 'DDD'].map((symbol, i) => ({
+            name: symbol,
+            symbol,
+            exchange: 'MIL',
+            currency: 'EUR',
+            quantity: 10000,
+            cost: 80,
+            price: 85 + i * 35,
+            sector: 'Test',
+          })),
+          theses: {},
+          snapshots: [],
+          trades: [],
+        }),
+      )
+    })
+    await page.reload()
+    const subscriptions = page.locator('.sub-monitor > summary')
+    await subscriptions.filter({ hasText: 'Controllo non riuscito' }).waitFor()
+    await page.locator('.capital-source[data-mode="archive"]').waitFor()
+    if (screenshots && engine === webkit) await page.screenshot({ path: `${screenshots}/private-test.png` })
+    await subscriptions.tap()
+    await page.locator('.sub-monitor[open]').waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(errors, [])
-    console.log(`${engine.name()}: 8 viewport, 6 serie BCE, selezione Macro OK`)
+    console.log(
+      `${engine.name()}: 9 viewport, 13 sezioni, 6 serie BCE, Macro, Seduta, comandi, mappa 3D/2D, privacy, abbonamenti OK`,
+    )
   } finally {
     await browser.close()
   }
