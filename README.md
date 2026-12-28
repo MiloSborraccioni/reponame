@@ -11,7 +11,9 @@ Terminale in italiano per portafogli di azioni in EUR e USD. Panoramica, posizio
 
 ### Navigazione e controlli
 
-**Meridian 03** apre **Panoramica → Sintesi** con la domanda rapida, la mappa 3D e le variazioni più alte e più basse di seduta. Tocca un segmento o usa le frecce per esplorare titoli e settori. Il nome apre il dossier o mostra i titoli del gruppo. La mappa segue la valutazione indicata (archivio, stima mista o intraday), esclusa la cassa. Gli otto strumenti e gli approfondimenti si espandono a richiesta. In **Copertura per valore** gli anelli confrontano prezzi, tesi e modelli rispetto al valore di archivio.
+**Meridian 04** apre **Panoramica → Sintesi** con la domanda rapida, la mappa del capitale e le variazioni più alte e più basse di seduta. Su iPhone, **Seduta** è anche accanto a **Valore titoli**. Nel nastro BCE scorri lateralmente o usa le frecce: tocca un indicatore per aprirne la serie in Macro. **Archivio** segnala un dato non verificato online.
+
+Sulla mappa tocca un segmento, scorri o usa le frecce per esplorare titoli e settori. Il tasto **3D / 2D** cambia prospettiva mantenendo la selezione. Il nome apre il dossier o mostra i titoli del gruppo. La mappa segue la valutazione indicata (archivio, stima mista o intraday), esclusa la cassa. Gli otto strumenti e gli approfondimenti si espandono a richiesta. In **Copertura per valore** gli anelli confrontano prezzi, tesi e modelli rispetto al valore di archivio.
 
 **Chiedi a Meridian**: scrivi ad esempio «Apri il grafico di ASML», «Chi guadagna oggi?» o «Mostrami gli avvisi». La freccia interpreta i comandi localmente. **Interpreta e apri con AI** invia solo il testo digitato a OpenAI (una richiesta a pagamento); il modello può scegliere soltanto una vista predefinita. Il titolo è riconosciuto sul dispositivo. La navigazione non esegue ordini e non modifica l’archivio.
 
@@ -259,6 +261,8 @@ L’app usa una vista WebKit locale e un componente Swift per protezione del fil
 ## Web e offline
 
 Con Node 24: `npm ci`, `npm test`, `npm run build`, `npm start` (http://127.0.0.1:4173). `npm run dev` per sviluppo. Il server locale serve la build e gli stessi handler delle funzioni web. È anche possibile aprire `dist/index.html` sul Mac senza servizi online.
+
+Per il collaudo grafico: `npx playwright install webkit chromium`, poi `npm run test:console`. Il test usa la build locale, archivi fittizi e richieste intercettate, senza consumare quote dei fornitori. Misura i rettangoli dei testi BCE, controlla la navigazione e prova le interazioni principali su WebKit e Chromium.
 
 La build applica le migrazioni SQL versionate se `DATABASE_URL` è configurato. L’hosting crea il Postgres privato alla pubblicazione; senza database l’app ospitata non ripiega su memoria volatile. In sviluppo senza URL, identità simulata e PGlite locale in `.pglite/`: usa un solo server per directory. I test del database usano istanze temporanee isolate.
 

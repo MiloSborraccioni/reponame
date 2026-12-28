@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build && node tools/migrate.mjs",
     "test": "tsx --test tests/*.test.ts",
+    "test:console": "vite build && node tools/verify-console.mjs",
     "verify:premium": "node --env-file-if-exists=.env.local --import tsx tools/verify-premium.ts",
     "start": "tsx server.mjs",
     "snapshot": "node tools/ecb-snapshot.mjs"
@@ -16,6 +17,7 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/space-grotesk": "^6.0.1",
     "@fontsource/ibm-plex-mono": "^6.0.1",
     "d3-geo": "^3.1.2",
     "fast-xml-parser": "^5.12.2",
@@ -42,6 +44,7 @@
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",

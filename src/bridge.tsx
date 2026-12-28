@@ -17,7 +17,9 @@ import {
   ShieldCheck,
   Globe2,
   ChartCandlestick,
-  Sparkles,
+  AudioLines,
+  Axis3d,
+  CircleDot,
   LayoutGrid,
 } from 'lucide-react'
 import { dateLabel, eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
@@ -49,16 +51,16 @@ type Props = {
 }
 
 const colors = [
-  '#67edd2',
-  '#8bc2ff',
-  '#e9c289',
-  '#ad9aff',
-  '#69b9b6',
-  '#ee987d',
-  '#7989d8',
-  '#c4e694',
-  '#5c95c0',
-  '#738ca2',
+  '#50f4ff',
+  '#619cff',
+  '#ffb458',
+  '#b8a0ff',
+  '#43e6b7',
+  '#f6857b',
+  '#5cbfff',
+  '#ceef88',
+  '#6e86ff',
+  '#87b7cb',
 ]
 
 function weightLabel(weight: number, whole = false) {
@@ -68,6 +70,7 @@ function weightLabel(weight: number, whole = false) {
 
 function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
   const [sectors, group] = useState(false)
+  const [flat, project] = useState(false)
   const [index, pick] = useState(0)
   const [expanded, expand] = useState(false)
   const origin = useRef<number | null>(null)
@@ -88,7 +91,7 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
   const weight = weightLabel(active.weight, slices.length === 1)
   const groupView = active.positions.length > 1
   return (
-    <div className="capital-map" role="group" aria-label="Mappa del capitale">
+    <div className="capital-map" role="group" aria-label="Mappa del capitale" data-flat={flat}>
       <div className="map-modes" role="group" aria-label="Suddivisione del capitale">
         {['Titoli', 'Settori'].map((name, i) => (
           <button
@@ -102,9 +105,13 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
             {name}
           </button>
         ))}
+        <button aria-label="Vista frontale" aria-pressed={flat} onClick={() => project(!flat)}>
+          {flat ? <CircleDot size={16} /> : <Axis3d size={16} />}
+          {flat ? '2D' : '3D'}
+        </button>
       </div>
       <svg
-        viewBox="0 0 320 200"
+        viewBox="0 0 380 294"
         aria-hidden="true"
         onPointerDown={(e) => {
           swiped.current = false
@@ -121,83 +128,89 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
         }}
       >
         <defs>
-          <radialGradient id="capital-light">
-            <stop stopColor="#9affe7" stopOpacity=".52" />
-            <stop offset="1" stopColor="#58c5d8" stopOpacity="0" />
+          <radialGradient id="dial-glass">
+            <stop stopColor="#1676a1" stopOpacity=".64" />
+            <stop offset=".66" stopColor="#031427" />
+            <stop offset="1" stopColor="#063254" />
           </radialGradient>
-          <linearGradient id="capital-sheen" x2="0.2" y2="1">
-            <stop stopColor="#fff" stopOpacity=".35" />
-            <stop offset=".5" stopColor="#fff" stopOpacity="0" />
-            <stop offset="1" stopColor="#00132a" stopOpacity=".42" />
-          </linearGradient>
+          <radialGradient id="dial-cut" gradientUnits="userSpaceOnUse" r="111" cx="0" cy="0">
+            <stop offset=".55" stopColor="#ffffff" stopOpacity=".55" />
+            <stop offset=".58" stopColor="#02152d" stopOpacity=".78" />
+            <stop offset=".88" stopColor="#031635" stopOpacity=".45" />
+            <stop offset=".9" stopColor="#e0fcff" stopOpacity=".12" />
+            <stop offset=".97" stopColor="#001533" stopOpacity=".57" />
+            <stop offset="1" stopColor="white" stopOpacity=".6" />
+          </radialGradient>
         </defs>
-        <g transform="translate(160 104) scale(1 .57)">
-          <circle r="154" fill="url(#capital-light)" />
-          {[130, 143, 152].map((r, i) => (
-            <circle
-              key={r}
-              r={r}
-              stroke="#95dace"
-              strokeDasharray={i === 1 ? '1 6' : 'none'}
-              strokeWidth={i === 1 ? 5 : 1}
-              fill="none"
-              opacity=".34"
-            />
+        <g fill="none" stroke="#53cbe9" strokeWidth=".9" pointerEvents="none">
+          {[0, 1].map((side) => (
+            <g key={side} transform={side ? 'translate(380) scale(-1 1)' : undefined}>
+              <path d="M5 77V54h47l23 23h21M5 217v23h47l23-23h21" opacity=".6" />
+              <path d="M5 100v94" strokeWidth="6" strokeDasharray="1 6" />
+              <path d="M2 147h30M6 50h18M6 244h18" stroke="#ffa949" strokeWidth="2" />
+            </g>
           ))}
-          {slices.map((s, i) => {
-            const d = segment(s.start, s.weight)
-            return (
-              <g
-                key={i}
-                className="capital-slice"
-                style={{
-                  transform: `translateY(${i === selected ? -30 : -9}px)`,
-                }}
-                onClick={() => {
-                  if (!swiped.current) select(i)
-                }}
-                fill={colors[i]}
-              >
-                {[22, 18, 14, 10, 6, 2].map((depth) => (
-                  <path
-                    key={depth}
-                    transform={`translate(0 ${depth})`}
-                    d={d}
-                    style={{ filter: `brightness(${0.29 + depth / 110})` }}
-                  />
-                ))}
-                <path d={d} opacity={i === selected ? 1 : 0.68} />
-                <path
-                  d={d}
-                  fill="url(#capital-sheen)"
-                  stroke={i === selected ? '#fff' : colors[i]}
-                  strokeWidth={1.1}
-                />
-              </g>
-            )
-          })}
-          <circle
-            r="143"
-            pathLength="100"
-            transform={`rotate(${active.start * 3.6 - (1.95 * 180) / Math.PI})`}
-            stroke={colors[selected]}
-            strokeWidth="4"
-            strokeDasharray={`${active.weight} 100`}
-            fill="none"
-            pointerEvents="none"
-          />
         </g>
-        <text
-          x="160"
-          y="108"
-          textAnchor="middle"
-          fill="white"
-          fontSize="23"
-          fontWeight="600"
-          pointerEvents="none"
-        >
-          {weight}
-        </text>
+        <g transform="translate(190 147)">
+          <g className="dial-plane">
+            <g fill="none" stroke="#5ceaff" pointerEvents="none">
+              <circle r="151" opacity=".4" strokeDasharray="40 8 4 6" />
+              <circle r="141" opacity=".75" strokeWidth="7" strokeDasharray="1 4" />
+              <circle r="131" opacity=".55" />
+              <circle r="117" opacity=".75" strokeDasharray="1 3" />
+              <g className="dial-bezel">
+                <circle r="156" strokeWidth="2" strokeDasharray="80 108 24 33" />
+                <circle r="149" strokeWidth="4" strokeDasharray="22 212" stroke="#ffa947" />
+              </g>
+            </g>
+            {/* Keep the percentage scale stationary; lift the chosen slice out of it. */}
+            {slices.map((s, i) => {
+              const d = segment(s.start, s.weight)
+              const chosen = i === selected
+              return (
+                <g
+                  key={i}
+                  className="capital-slice"
+                  data-selected={chosen}
+                  color={colors[i]}
+                  onClick={() => {
+                    if (!swiped.current) select(i)
+                  }}
+                >
+                  {!flat && (
+                    <g fill="#031931" stroke="currentColor" strokeOpacity=".4">
+                      {[18, 14, 10, 6, 2].map((depth) => (
+                        <path key={depth} transform={`translate(0 ${depth})`} d={d} />
+                      ))}
+                    </g>
+                  )}
+                  <path d={d} fill="currentColor" opacity={chosen ? 1 : 0.61} />
+                  <path d={d} fill="url(#dial-cut)" stroke={chosen ? 'white' : 'currentColor'} />
+                </g>
+              )
+            })}
+            <circle
+              r="125"
+              pathLength="100"
+              transform={`rotate(${active.start * 3.6 - (1.95 * 180) / Math.PI})`}
+              stroke={colors[selected]}
+              strokeWidth="5"
+              strokeDasharray={`${active.weight} 100`}
+              fill="none"
+              pointerEvents="none"
+            />
+          </g>
+          <g pointerEvents="none" textAnchor="middle">
+            <circle r="48" fill="url(#dial-glass)" stroke="#65ddff" />
+            <circle r="43" fill="none" stroke={colors[selected]} strokeWidth="2" strokeDasharray="42 26" />
+            <text y="-10" fontSize="10" letterSpacing="2" fill="#91defa">
+              PESO
+            </text>
+            <text y="15" fontSize={weight.length > 5 ? 18 : 22} fontWeight="600" fill="white">
+              {weight}
+            </text>
+          </g>
+        </g>
       </svg>
       <div className="capital-select">
         <button disabled={slices.length === 1} aria-label="Precedente" onClick={() => select(selected - 1)}>
@@ -311,8 +324,11 @@ export function Bridge({
     <div className="bridge-focus">
       <div className="bridge-links" role="group" aria-label="Accesso rapido">
         <button className="ask-meridian" onClick={ask}>
-          <Sparkles size={17} />
+          <AudioLines size={21} />
           Chiedi a Meridian
+          <svg className="command-pulse" aria-hidden="true" viewBox="0 0 148 32">
+            <path d="M0 16H25l4-4 4 10 6-19 5 26 5-19 4 10 4-4h10l3-6 4 12 4-6h70" />
+          </svg>
         </button>
         <button onClick={() => go(7, 'Radar')}>
           <BookOpen size={17} />
@@ -327,6 +343,10 @@ export function Bridge({
               Valore titoli
               <button aria-label={hidden ? 'Mostra importi' : 'Nascondi importi'} onClick={toggle}>
                 {hidden ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+              <button className="session-jump" onClick={showSession}>
+                Seduta
+                <ArrowUpRight size={15} />
               </button>
             </div>
             <strong data-long={amount.length > 12}>{amount}</strong>
@@ -347,6 +367,14 @@ export function Bridge({
                 {label} <ArrowUpRight size={14} />
               </span>
               <small>{source}</small>
+              {!book.demo && feed.requested && n > 0 && (
+                <meter
+                  min={0}
+                  max={n}
+                  value={feed.freshCount}
+                  aria-label="Titoli con prezzo entro 15 minuti"
+                />
+              )}
               {feed.coverage?.marked && !book.demo && <small>{feed.coverage.sources.join(' · ')}</small>}
             </button>
           </div>
@@ -355,10 +383,6 @@ export function Bridge({
           ) : (
             <EyeOff className="capital-private" size={44} />
           )}
-          <button className="capital-macro" onClick={() => go(4)}>
-            <Globe2 size={16} /> Macro <span>{macro}</span>
-            <ArrowUpRight size={15} />
-          </button>
         </div>
         <div className="session-card">
           <button className="session-head" onClick={showSession}>
@@ -447,6 +471,10 @@ export function Bridge({
           </div>
         </div>
       </section>
+      <button className="capital-macro" onClick={() => go(4)}>
+        <Globe2 size={16} /> Macro <span>{macro}</span>
+        <ArrowUpRight size={15} />
+      </button>
       <details className="all-tools">
         <summary>
           <LayoutGrid size={17} />

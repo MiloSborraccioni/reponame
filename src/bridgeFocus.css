@@ -1,7 +1,7 @@
 /* The available width changes when the navigation rail opens. */
 .bridge-focus {
   container: bridge / inline-size;
-  --bridge-columns: minmax(0, 1.55fr) minmax(330px, 1fr);
+  --bridge-columns: minmax(0, 2.15fr) minmax(300px, 1fr);
 }
 .bridge-focus .bridge,
 .bridge-links {
@@ -17,36 +17,79 @@
   gap: 9px;
   font-size: 14px;
   font-weight: 550;
-  border-radius: 13px;
+  border-radius: 5px;
 }
-.bridge-links button:last-child {
+.bridge-focus .bridge-links button {
   justify-content: start;
-  background: linear-gradient(105deg, #162d42, #121e31);
-  color: #c1e2ff;
-  border: 1px solid #395574;
+  font-family: var(--display);
+  background: linear-gradient(105deg, #10374d, #07192b);
+  color: #dcf8ff;
+  border: 1px solid #2f6584;
+}
+.bridge-focus .bridge-links .ask-meridian {
+  background: linear-gradient(110deg, #075371, #092a47 50%, #071c31);
+  border-color: #2d96bd;
+  box-shadow:
+    inset 3px 0 var(--cyan),
+    inset 0 0 14px #249dff16;
+}
+.bridge-focus .bridge-links svg {
+  color: var(--cyan);
+  filter: drop-shadow(0 0 6px #11c8ff85);
+}
+.command-pulse {
+  margin-left: auto;
+  height: 29px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  fill: none;
 }
 .bridge-links button:last-child svg:last-child {
   margin-left: auto;
 }
+.bridge-focus .bridge .capital,
+.bridge-focus .bridge .session-card {
+  border-radius: 3px 24px 3px 24px;
+  border: 1px solid #245877;
+  border-top-color: #458ca5;
+  box-shadow:
+    inset 0 0 40px #0f70b028,
+    0 12px 28px #0003;
+  background: linear-gradient(150deg, #0c293f, #041224 75%);
+}
 .bridge-focus .bridge .capital {
-  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
-  grid-template-rows: 1fr auto;
-  border-radius: 20px;
-  border-color: #3e6170;
+  grid-template-columns: minmax(0, 0.89fr) minmax(0, 1.11fr);
   background:
-    radial-gradient(ellipse 50% 66% at 76% 43%, #277d8075, transparent),
-    linear-gradient(125deg, #142f3e, #0c1b2a 55%, #16253c);
+    radial-gradient(ellipse 47% 71% at 72% 49%, #007fba66, transparent),
+    linear-gradient(120deg, #061d32, #040e20 76%);
 }
 .bridge-focus .capital::before {
-  mask-image: linear-gradient(100deg, transparent 35%, #000 90%);
+  background:
+    linear-gradient(#58dbff18 1px, transparent 1px) center / 29px 29px,
+    linear-gradient(90deg, #58dbff18 1px, transparent 1px) center / 29px 29px;
+  mask-image: linear-gradient(100deg, transparent 10%, #000 80%);
+}
+.bridge-focus .capital::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--cyan), var(--cyan)) left top / 17% 2px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) left top / 2px 13% no-repeat,
+    repeating-linear-gradient(120deg, #4bd9ff 0 3px, transparent 3px 6px) right 12px bottom 8px / 46px 5px
+      no-repeat;
+  filter: drop-shadow(0 0 5px #00bbff);
 }
 .bridge-focus .capital-ledger {
-  padding: 12px 0 14px clamp(12px, 4cqw, 32px);
+  padding: 12px 0 14px clamp(12px, 3.4cqw, 34px);
 }
 .bridge-focus .capital-title {
   margin: 0;
-  font-size: clamp(13px, 2.5cqw, 16px);
-  font-weight: 540;
+  font: 500 12px var(--mono);
+  color: var(--cyan);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
 }
 .bridge-focus .capital-title button {
   width: 44px;
@@ -54,14 +97,18 @@
   border-radius: 50%;
   color: #c3dae6;
 }
+.bridge-focus .session-jump {
+  display: none;
+}
 .bridge-focus .capital-ledger > strong {
-  font-size: clamp(20px, 6.7cqw, 54px);
+  font: 600 clamp(24px, 6.1cqw, 60px) var(--display);
   letter-spacing: -0.045em;
   line-height: 1.1;
   color: #f6fbff;
+  text-shadow: 0 0 22px #3acfff55;
 }
 .bridge-focus .capital-ledger > strong[data-long='true'] {
-  font-size: clamp(17px, 5.25cqw, 46px);
+  font-size: clamp(21px, 4.9cqw, 48px);
 }
 .bridge-focus .capital-change {
   font-size: clamp(11px, 2cqw, 13px);
@@ -95,6 +142,15 @@
   font-size: 13px;
   font-weight: 560;
   color: var(--gold);
+  border-left: 2px solid currentColor;
+  padding: 6px 12px;
+  background: linear-gradient(90deg, #2d5c822f, transparent);
+  overflow-wrap: anywhere;
+}
+.capital-source meter {
+  width: 100%;
+  max-width: 180px;
+  height: 9px;
 }
 .capital-source[data-mode='current'] {
   color: var(--mint);
@@ -117,33 +173,62 @@
 }
 .bridge-focus .capital-map {
   grid-template-columns: minmax(0, 1fr);
-  padding: 12px 8px 8px 0;
+  padding: 14px 10px 12px 0;
 }
 .bridge-focus .capital-map > svg {
   width: 100%;
-  max-height: 176px;
+  max-height: 390px;
+  font-family: var(--display);
 }
-.bridge-focus .map-modes {
+.dial-plane {
+  transform: scaleY(0.78);
+}
+.capital-map[data-flat='true'] .dial-plane {
+  transform: scale(0.92);
+}
+.capital-map[data-flat='false'] .capital-slice[data-selected='true'] {
+  transform: translateY(-11px);
+}
+.capital-slice[data-selected='true'] {
+  filter: drop-shadow(0 0 6px currentColor);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dial-plane {
+    transition: transform 0.42s ease;
+  }
+  .dial-bezel {
+    animation: capital-turn 38s linear infinite;
+  }
+  .capital-map:is(:hover, :focus-within) .dial-bezel {
+    animation-play-state: paused;
+  }
+}
+.bridge-focus .capital-map .map-modes {
   gap: 0;
-  border-radius: 24px;
+  border-radius: 5px;
+  border-color: #2c617e;
+  background: #010e1f99;
 }
 .bridge-focus .map-modes button {
   min-height: 38px;
   font-size: 12px;
   padding-inline: clamp(8px, 2.5cqw, 17px);
-  border-radius: 20px;
+  border-radius: 3px;
 }
 .bridge-focus .map-modes button[aria-pressed='true'] {
-  background: #29515a;
-  box-shadow: inset 0 1px #b1ffe552;
+  background: #11415e;
+  color: #c4faff;
+  box-shadow: inset 0 -2px var(--cyan);
 }
 .bridge-focus .capital-select {
   width: min(100%, 260px);
+  border-block: 1px solid #38729480;
+  background: #041225aa;
 }
 .bridge-focus .capital-select button {
-  min-height: 42px;
-  min-width: 40px;
-  border-radius: 12px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 2px;
 }
 .bridge-focus .capital-select button:nth-child(2) {
   flex: 1;
@@ -180,6 +265,12 @@
 }
 .bridge-focus .session-head {
   min-height: 44px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bridge-focus .session-head > span:first-child {
+  color: var(--cyan);
+  font: 600 21px var(--display);
 }
 .bridge-focus .session-head > small {
   text-align: right;
@@ -210,8 +301,21 @@
   min-height: 40px;
   border-radius: 8px;
 }
+.bridge-focus .session-movers em {
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+  filter: drop-shadow(0 0 5px currentColor);
+}
 .bridge-focus .session-buttons button {
   min-height: 44px;
+  border-radius: 4px;
+}
+.bridge-focus .capital-macro {
+  width: 100%;
+  background: transparent;
+  border-block: 1px solid var(--line);
+  color: var(--cyan);
+  padding-inline: 2px;
 }
 .bridge-focus .all-tools summary {
   min-height: 48px;
@@ -243,31 +347,76 @@
   .bridge-links {
     gap: 8px;
   }
-  .bridge-links button {
+  .bridge-focus .bridge-links button {
     justify-content: center;
     font-size: 13px;
     gap: 6px;
     padding: 5px;
   }
-  .bridge-links button:last-child {
-    justify-content: center;
+  .bridge-focus .capital-title .session-jump {
+    display: flex;
+    width: auto;
+    margin-left: auto;
+    font: 600 14px var(--display);
+    color: var(--cyan);
+    gap: 4px;
+    border-radius: 3px;
   }
-  .bridge-links button:last-child svg:last-child {
+  .bridge-links button:last-child svg:last-child,
+  .bridge-links .command-pulse {
     display: none;
   }
 }
-@container (max-width: 450px) {
+@container bridge (max-width: 530px) {
+  .bridge-focus .bridge .capital {
+    grid-template-columns: minmax(0, 1fr);
+    background:
+      radial-gradient(ellipse 66% 42% at 50% 63%, #007fba6b, transparent),
+      linear-gradient(140deg, #08243b, #040e20 70%);
+  }
+  .bridge-focus .capital::before {
+    mask-image: linear-gradient(transparent 8%, #000 72%);
+  }
   .bridge-focus .capital-ledger {
-    padding-block: 4px 10px;
+    padding: 4px 14px 8px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0 6px;
+  }
+  .bridge-focus .capital-title {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    grid-column: 1/-1;
+  }
+  .bridge-focus .capital-ledger > strong {
+    grid-column: 1/-1;
+    font-size: clamp(29px, 9.6cqw, 44px);
+  }
+  .bridge-focus .capital-ledger > strong[data-long='true'] {
+    font-size: clamp(24px, 8cqw, 40px);
+  }
+  .bridge-focus .capital-source {
+    padding: 3px 0 3px 8px;
+    font-size: 12px;
+    max-width: 37cqw;
+    margin-top: 5px;
   }
   .bridge-focus .capital-map {
-    padding-block: 6px 2px;
+    padding: 3px 6px 12px;
+  }
+  .bridge-focus .capital-map > svg {
+    max-height: clamp(195px, 27svh, 255px);
+  }
+  .bridge-focus .capital::after {
+    background-size:
+      26% 2px,
+      2px 10%,
+      0;
   }
   .bridge-focus .map-modes button {
-    min-height: 40px;
-  }
-  .bridge-focus .capital-select button:nth-child(2) svg {
-    display: none;
+    min-height: 44px;
+    padding-inline: 15px;
   }
   .bridge-focus .capital-change > div {
     gap: 2px 5px;
@@ -280,5 +429,14 @@
   }
   .bridge-focus .session-movers button {
     min-height: 38px;
+  }
+}
+@container bridge (max-width: 325px) {
+  .bridge-focus .bridge-links button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .bridge-focus .bridge-links button svg:first-child {
+    width: 16px;
   }
 }

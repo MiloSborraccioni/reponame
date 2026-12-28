@@ -1,28 +1,3 @@
-.studio {
-  --bg: #060b15;
-  --chrome: #0b101d;
-  --line: #2b394d;
-  --sub: #afc0d5;
-  --cyan: #6ce6dc;
-  --mint: #71efc0;
-  --gold: #ffcf8e;
-  background:
-    radial-gradient(ellipse 90% 570px at 82% -60px, #38457260, transparent),
-    linear-gradient(120deg, #09151f, var(--bg) 68%);
-}
-.studio .tools .data-health {
-  color: #b8afff;
-}
-.studio .capital {
-  background:
-    radial-gradient(ellipse at 72% 55%, #40758270, transparent 50%),
-    linear-gradient(130deg, #153746, #102031 58%, #181d36);
-  box-shadow:
-    0 12px 32px #0004,
-    inset 0 1px #ffffff30,
-    inset 0 -2px #03081955;
-  border-color: #395b70;
-}
 .studio .capital-map > svg {
   filter: drop-shadow(0 9px 8px #040816c0);
 }

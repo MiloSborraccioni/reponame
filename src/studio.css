@@ -87,44 +87,6 @@ body {
 .studio-nav {
   display: contents;
 }
-.studio .tape {
-  background: #0b131e;
-  border-color: var(--line);
-}
-.studio .tape .wrap {
-  height: 52px;
-  scroll-snap-type: x proximity;
-  scroll-padding-inline: var(--edge);
-}
-.studio .tape button {
-  font-size: 12px;
-  scroll-snap-align: start;
-  border-color: var(--line);
-  color: #dae2ec;
-  text-align: left;
-  line-height: 1.4;
-}
-.studio .tape time {
-  display: block;
-  font-size: 10px;
-  color: var(--sub);
-}
-.studio .tape button:hover span,
-.studio .tape .source {
-  color: var(--cyan);
-}
-.studio .tape .spark {
-  display: block;
-  width: 44px;
-  height: 20px;
-}
-.studio .tape .source {
-  font: 500 11px var(--mono);
-}
-.studio .tape .source i {
-  background: var(--cyan);
-  box-shadow: none;
-}
 .studio .page-heading {
   padding-block: 22px 18px;
 }
@@ -719,7 +681,6 @@ body {
 }
 @media screen and (max-width: 650px) {
   .studio .rome-clock,
-  .studio .tape .spark,
   .studio .view-toggle svg,
   .studio .title .book span {
     display: none;
@@ -730,8 +691,7 @@ body {
   }
   .studio .brand,
   .studio .tools .icon,
-  .studio .tools .search,
-  .studio .tape button {
+  .studio .tools .search {
     min-height: 44px;
     min-width: 44px;
   }
@@ -742,22 +702,6 @@ body {
     padding: 0 9px;
     margin: 0 4px 0 0;
     font-size: 12px;
-  }
-  .studio .tape .wrap {
-    height: 46px;
-  }
-  .studio .tape button {
-    padding-inline: 10px;
-    font-size: 11px;
-  }
-  .studio .tape .source {
-    padding-left: 0;
-  }
-  .studio .tape time {
-    font-size: 11px;
-  }
-  .studio .tape :is(small, b) {
-    font-size: 11px;
   }
   .studio .page-heading {
     padding: 13px 0 5px;

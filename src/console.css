@@ -1,0 +1,221 @@
+@font-face {
+  font-family: 'Space Grotesk Variable';
+  font-display: swap;
+  font-weight: 300 700;
+  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2');
+}
+
+/* Shared instruments. Keep the paper layout and embedded chart palettes independent. */
+@media screen {
+  .studio {
+    --display: 'Space Grotesk Variable', 'Inter Variable', sans-serif;
+    --bg: #020915;
+    --chrome: #051322;
+    --card: #081c2f;
+    --line: #204461;
+    --weak: #0e3049;
+    --sub: #a4c1d8;
+    --cyan: #59ebff;
+    --gold: #ffbd69;
+    --mint: #54f6be;
+    --accent-wash: #0d394d;
+    --desk: var(--cyan);
+    background:
+      radial-gradient(ellipse 74% 700px at 56% -90px, #0c467284, transparent),
+      linear-gradient(90deg, #48caff06 1px, transparent 1px) center / 48px 48px,
+      linear-gradient(#48caff06 1px, transparent 1px) center / 48px 48px,
+      var(--bg);
+  }
+  .studio header {
+    background:
+      linear-gradient(90deg, transparent, #4ceaff, #085b98, transparent) left bottom / 65% 1px no-repeat,
+      linear-gradient(105deg, #061c30, #030e1f 80%);
+    border: none;
+  }
+  .studio .brand {
+    gap: 7px;
+    padding-inline: 0;
+    text-transform: uppercase;
+    font: 700 17px var(--display);
+    letter-spacing: 0.09em;
+  }
+  .studio .brand svg {
+    width: 36px;
+    height: 36px;
+    color: var(--cyan);
+    filter: drop-shadow(0 0 5px #00bcff80);
+  }
+  .studio .brand sup {
+    margin-left: 3px;
+    font-size: 10px;
+  }
+  .studio .tools .search,
+  .studio .secondary,
+  .studio .desk-links button,
+  .studio .view-toggle,
+  .studio .view-toggle button,
+  .studio .studio-nav nav button {
+    border-radius: 4px;
+  }
+  .studio .tools .search,
+  .studio .secondary,
+  .studio .desk-links button {
+    border-color: #285370;
+    background: #082037;
+  }
+  .studio .tools .icon,
+  .studio .tools .data-health {
+    color: #a9d7f8;
+  }
+  .studio .tools .data-health {
+    background: radial-gradient(ellipse, #0c5579, #06223a 65%);
+    border: 1px solid #246083;
+    border-radius: 4px 12px;
+  }
+  .studio .tools .data-health svg,
+  .studio .tools .search > svg,
+  .studio .studio-nav nav .active svg {
+    color: var(--cyan);
+    filter: drop-shadow(0 0 6px #18d8ff82);
+  }
+  .studio .primary {
+    color: #031322;
+    background: linear-gradient(125deg, #a5f9ff, #39d9fa);
+    border: 1px solid #adfafe;
+    border-radius: 3px 10px 3px 10px;
+    box-shadow:
+      inset 0 -2px #048db6,
+      0 0 16px #00cfff26;
+  }
+  .studio .primary:hover:enabled {
+    background: #bcfcff;
+  }
+  .studio .page-heading h1,
+  .studio .panel h2,
+  .studio dialog h2 {
+    font-family: var(--display);
+    letter-spacing: -0.025em;
+    font-weight: 600;
+  }
+  .studio .page-heading {
+    padding-block: 15px;
+  }
+  .studio .view-toggle button[aria-pressed='true'] {
+    color: var(--cyan);
+    box-shadow: inset 0 -2px currentColor;
+  }
+  .studio .studio-nav nav button.active {
+    color: var(--desk);
+    background: linear-gradient(105deg, #0d5273aa, #03192e);
+    box-shadow:
+      inset 3px 0 var(--desk),
+      inset 0 0 0 1px #23739470;
+  }
+  .studio .panel:not(.heat, .inspector, .planet-panel, .orbit),
+  .studio .ac-box,
+  .studio .intel-box,
+  .studio .bridge-actions button,
+  .studio .section-launcher button,
+  .studio dialog {
+    border-radius: 4px 16px 4px 16px;
+    border-color: #234662;
+    border-top-color: #356586;
+    background: linear-gradient(140deg, #0c253b, #061424 76%);
+    box-shadow:
+      inset 0 1px #48bdff14,
+      0 6px 28px #0003;
+  }
+  .studio .feed-note,
+  .studio .origin-note {
+    margin-bottom: 6px;
+  }
+  .studio .sub-monitor:not([open]) > summary {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .studio .sub-monitor:not([open]) > summary span {
+    order: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media screen and (min-width: 1100px) {
+  .studio .studio-nav {
+    background:
+      radial-gradient(ellipse at 40% 0, #0834517a, transparent 38%), linear-gradient(110deg, #071c30, #020b17);
+    border-right: 1px solid #23506a;
+  }
+  .studio .studio-nav nav button:not(.more) {
+    height: clamp(37px, 4.9vh, 48px);
+    font: 500 15px var(--display);
+    padding-inline: 10px;
+    gap: 9px;
+  }
+  .studio.rail-closed .studio-nav nav button:not(.more) {
+    padding: 0;
+  }
+  .studio .nav-group {
+    color: #81b8d4;
+    padding: 18px 10px 6px;
+  }
+  .studio .studio-bottom {
+    padding-top: 16px;
+  }
+  .studio .studio-bottom button:last-child {
+    border-radius: 3px;
+    background: #061b2f;
+  }
+}
+@media screen and (max-width: 650px) {
+  .studio .brand {
+    font-size: clamp(13px, 4vw, 18px);
+    gap: 5px;
+    letter-spacing: 0.055em;
+  }
+  .studio .brand svg {
+    width: clamp(26px, 8.8vw, 38px);
+  }
+  .studio .tools .data-health {
+    border-radius: 50%;
+    background: radial-gradient(circle, #095d7c, #06223a 58%, transparent 61%);
+    border: none;
+  }
+  .studio .tools .search {
+    background: transparent;
+    margin: 0;
+  }
+  .studio .studio-nav nav {
+    background: linear-gradient(180deg, #092338fa, #031023);
+    border-top: 1px solid #28607a;
+    box-shadow: 0 -8px 26px #0006;
+  }
+  .studio .studio-nav nav button.active {
+    background: linear-gradient(#10baff2b, transparent);
+    box-shadow: inset 0 2px var(--desk);
+  }
+  .studio .page-heading {
+    padding-block: 6px;
+    flex-wrap: wrap;
+  }
+  .studio .page-heading h1 {
+    font-size: clamp(18px, 5.7vw, 27px);
+  }
+  .studio .page-heading .title {
+    align-items: start;
+    gap: 0;
+    flex-direction: column;
+  }
+  .studio .page-heading .book {
+    padding: 0;
+    min-height: 26px;
+  }
+  .studio .actions .primary {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .studio .view-toggle button {
+    min-height: 38px;
+  }
+}

@@ -42,7 +42,6 @@ import {
   signed,
   tone,
   eur,
-  pct,
 } from './book'
 import ecb from './ecb.json'
 import releases from './news.json'
@@ -60,7 +59,8 @@ import { feedIdentity } from './market'
 import { SubscriptionMonitor } from './subscriptionMonitor'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
-import { Allocation, PortfolioChart, Spark } from './visuals'
+import { Allocation, PortfolioChart } from './visuals'
+import { MacroStrip } from './macroStrip'
 import { Modal, TradeForm, Dossier, DataForm, saveFile } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
 import './cockpit.css'
@@ -93,6 +93,8 @@ import { ChartDesk } from './chartDesk'
 import { Navigator } from './navigator'
 import type { Destination } from './navigationIntent'
 import './studio03.css'
+import './macroStrip.css'
+import './console.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -156,47 +158,6 @@ function initial(): Book {
   return sample()
 }
 
-function Tape({ series, checks, go }: { series: typeof ecb; checks: Check[]; go: (key?: string) => void }) {
-  return (
-    <div className="tape">
-      <div className="wrap">
-        <button className="source" onClick={() => go()}>
-          BCE{' '}
-          {(!checks.length || checks.some((c) => c.via === 'Archivio')) && (
-            <small className="amber">Archivio</small>
-          )}
-        </button>
-        {series.map((s) => {
-          const { value, date } = s.points.at(-1)!,
-            prev = s.points.at(-2)!.value
-          const rate = s.unit === '%',
-            delta = rate ? (value - prev) * 100 : (value / prev - 1) * 100
-          return (
-            <button
-              key={s.key}
-              onClick={() => go(s.key)}
-              title={`${date} · variazione dalla rilevazione precedente`}
-            >
-              <span>
-                {s.name}
-                <time dateTime={date}>{dateLabel(date)}</time>
-              </span>
-              <Spark data={s.points.slice(-24).map((p) => p.value)} up={delta >= 0} />
-              <b>
-                {fmt(value, rate ? 2 : 4)}
-                {rate ? '%' : ''}
-              </b>
-              <small className={tone(delta)}>
-                {delta !== 0 && <i className={delta < 0 ? 'down' : ''} />}
-                {rate ? signed(delta) + ' pb' : pct(delta)}
-              </small>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 function Launch() {
   const local = !!device || !!localSource || location.protocol === 'file:'
   const [book, ready] = useState<Book>()
@@ -681,14 +642,13 @@ function App({ first }: { first: Book }) {
         <div className="wrap top">
           <div className="studio-nav">
             <button className="brand" onClick={() => go(0)} aria-label="Meridian">
-              <svg viewBox="0 0 34 30">
-                <path
-                  fill="currentColor"
-                  d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
-                />
+              <svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor">
+                <path d="M5 17v-5L22 2l17 10v5m0 10v5L22 42 5 32v-5" strokeWidth="1.6" />
+                <path d="M1 22h6m30 0h6M22 6v5m0 22v5" stroke="#ffbb64" strokeWidth="2" />
+                <path d="M10 29l5-13 7 10 7-10 5 13" strokeWidth="3" stroke="#e1fbff" />
               </svg>
               <span>
-                Meridian<sup>03</sup>
+                Meridian<sup>04</sup>
               </span>
             </button>
             <nav aria-label="Sezioni principali">
@@ -770,7 +730,7 @@ function App({ first }: { first: Book }) {
           </div>
         </div>
       </header>
-      <Tape
+      <MacroStrip
         series={series}
         checks={seriesChecks}
         go={(key) => {
@@ -1325,7 +1285,7 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
-                <b>Meridian 03 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                <b>Meridian 04 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
                 pubblicazione, salva le bozze prima di ricaricare.
               </p>
               <p>
