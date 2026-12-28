@@ -1,6 +1,8 @@
 import {
   validCode,
   validLookup,
+  marketDate,
+  quoteDate,
   type ListingMatch,
   venues,
   type Quote,
@@ -12,6 +14,7 @@ import {
 import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
 import { validIsin } from '../src/isin.ts'
+import type { Coverage } from '../src/coverage.ts'
 
 type Row = Record<string, unknown>
 const row = (v: unknown): Row => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Row) : {})
@@ -169,43 +172,46 @@ export function parseUsage(data: unknown): Usage {
   return { used, limit, date: sessionDate(r.apiRequestsDate) || null }
 }
 
-export function parseListings(data: unknown): ListingMatch[] {
+export function parseListings(data: unknown, inspectCurrency = false): ListingMatch[] {
   if (!Array.isArray(data)) throw Error()
   const matches = new Map<string, ListingMatch>()
   for (const raw of data.slice(0, 100)) {
     const { Code, Exchange, Name, Currency, ISIN } = row(raw)
     const code = `${text(Code)}.${text(Exchange)}`.toUpperCase()
     const currency = text(Currency)
-    if (!validCode(code) || !text(Name) || currency !== (code.endsWith('.US') ? 'USD' : 'EUR')) continue
+    if (!validCode(code) || !text(Name) || !/^[A-Z]{3}$/.test(currency)) continue
+    if (!inspectCurrency && currency !== (code.endsWith('.US') ? 'USD' : 'EUR')) continue
     matches.set(code, { code, currency, name: text(Name), isin: validIsin(text(ISIN)) ? text(ISIN) : null })
   }
   return [...matches.values()]
 }
 
 export class ProviderError extends Error {
+  status: number
   constructor(status: number) {
     const messages: Record<number, string> = {
-      401: 'EODHD non riconosce la chiave. Verifica App Secrets.',
-      402: 'Quota EODHD esaurita. Controlla i consumi in Fonti.',
+      401: 'EODHD: chiave non riconosciuta. Verifica App Secrets.',
+      402: 'EODHD: quota esaurita. Controlla i consumi in Fonti.',
       403: 'Accesso negato da EODHD. Verifica chiave, piano e copertura.',
       404: 'EODHD non trova lo strumento. Controlla ticker e listino.',
-      429: 'Limite di richieste EODHD raggiunto. Riprova tra poco.',
+      429: 'EODHD: limite di richieste raggiunto. Riprova tra poco.',
     }
     super(messages[status] ?? 'EODHD non disponibile. Riprova più tardi.')
+    this.status = status
   }
 }
 
 const cache = new Map<string, { expires: number; result: Promise<unknown> }>()
-async function load(
+async function load<T>(
   path: string,
   params: Record<string, string>,
   ttl: number,
-  parse: (data: unknown) => unknown,
+  parse: (data: unknown) => T,
 ) {
   const query = new URLSearchParams({ ...params, fmt: 'json' })
   const key = `${path}?${query}`
   const entry = cache.get(key)
-  if (entry && entry.expires > Date.now()) return entry.result
+  if (entry && entry.expires > Date.now()) return entry.result as Promise<T>
   const result = fetch(`https://eodhd.com/api/${path}?${query}`, {
     headers: { Authorization: `Bearer ${process.env.EODHD_API_TOKEN!.trim()}` },
     signal: AbortSignal.timeout(15000),
@@ -225,37 +231,165 @@ async function load(
   cache.set(key, { expires: Date.now() + ttl, result })
   return result
 }
+function delayed(codes: string[]) {
+  return load(`real-time/${codes[0]}`, codes.length > 1 ? { s: codes.slice(1).join(',') } : {}, 300000, (d) =>
+    parseQuotes(d, codes),
+  )
+}
+
+// Keep the last unadjusted close separate from the dividend/split adjusted series.
+// A session date is not an observed trade time.
+function daily(code: string, full: boolean) {
+  const to = marketDate(code, Date.now())
+  const from = monthsBefore(to, full ? 62 : 1)
+  return load(`eod/${code}`, { from, to, period: 'd', order: 'a' }, 900000, (data) => {
+    if (!Array.isArray(data)) throw Error()
+    let close: Quote | null = null
+    for (const entry of data) {
+      const r = row(entry)
+      const price = num(r.close)
+      const date = sessionDate(r.date)
+      if (
+        date >= from &&
+        date <= to &&
+        price &&
+        price > 0 &&
+        price <= 1e12 &&
+        date > (close?.closeDate ?? '')
+      )
+        close = { code, price, closeDate: date, timestamp: 0, previous: null }
+    }
+    return { close, bars: full ? parseHistory(data, from, to) : [] }
+  })
+}
+
+const fatal = (e: unknown) => e instanceof ProviderError && [401, 402, 429].includes(e.status)
+function fresh(quote: Quote | null | undefined) {
+  return quote && quoteDate(quote, Date.now()) ? quote : null
+}
+
+async function prices(codes: string[]) {
+  const quotes = new Map<string, Quote>()
+  const received = new Set<string>()
+  try {
+    for (const q of await delayed(codes)) {
+      received.add(q.code)
+      if (fresh(q)) quotes.set(q.code, q)
+    }
+  } catch (e) {
+    // Some exchanges reject the entire request when the first symbol is unknown.
+    if (!(e instanceof ProviderError) || ![400, 403, 404, 422].includes(e.status)) throw e
+  }
+  const pending = codes.filter((code) => !quotes.has(code))
+  async function recover() {
+    while (pending.length) {
+      const code = pending.shift()!
+      try {
+        if (codes.length > 1 && !received.has(code)) {
+          const q = fresh(
+            (
+              await delayed([code]).catch((e) => {
+                if (fatal(e)) throw e
+                return []
+              })
+            )[0],
+          )
+          if (q) {
+            quotes.set(code, q)
+            continue
+          }
+        }
+        const close = fresh((await daily(code, false)).close)
+        if (close) quotes.set(code, close)
+      } catch (e) {
+        if (fatal(e)) {
+          pending.length = 0
+          throw e
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, pending.length) }, recover))
+  return codes.flatMap((code) => quotes.get(code) ?? [])
+}
+
+async function inspect(code: string): Promise<Coverage> {
+  const issues: Coverage['issues'] = {}
+  function failed(key: keyof Coverage['issues'], e: unknown) {
+    if (fatal(e)) throw e
+    issues[key] = e instanceof ProviderError ? e.message : 'Risposta non disponibile'
+  }
+  async function check<T>(key: keyof Coverage['issues'], task: Promise<T>) {
+    try {
+      return await task
+    } catch (e) {
+      failed(key, e)
+      return null
+    }
+  }
+  const [symbol, exchange] = code.split('.')
+  const [real, listing] = await Promise.all([
+    check('quote', delayed([code])),
+    check(
+      'listing',
+      load(
+        `search/${symbol}`,
+        { exchange, limit: '100' },
+        900000,
+        (data) => parseListings(data, true).find((item) => item.code === code) ?? null,
+      ),
+    ),
+  ])
+  const [history, report, events] = await Promise.all([
+    check('history', daily(code, true)),
+    check('report', statements(code)),
+    catalysts(code, load, failed).catch((e) => {
+      if (fatal(e)) throw e
+      return null
+    }),
+  ])
+  const quote = fresh(real?.[0]) ?? fresh(history?.close)
+  if (!quote && (real?.length || history?.close)) issues.quote = 'Prezzo scaduto o data non valida'
+  const count = (periods: Period[]) =>
+    periods.filter((p) => p.revenue !== null || p.income !== null || p.fcf !== null).length
+  return {
+    code,
+    checkedAt: Date.now(),
+    listing,
+    quote,
+    issues,
+    history: history ? { count: history.bars.length, last: history.bars.at(-1)?.date ?? null } : null,
+    report: report
+      ? { name: report.name, quarterly: count(report.quarterly), yearly: count(report.yearly) }
+      : null,
+    news: events?.news?.items.length ?? null,
+    earnings: events?.earnings?.items.length ?? null,
+  }
+}
+
+function statements(code: string) {
+  return load(`fundamentals/${code}`, {}, 3600000, (d) => parseReport(d, code))
+}
+
 export function marketQuery(input: unknown) {
   const { action, codes, code, venue, country, query } = row(input)
   if (action === 'usage') return load('user', {}, 10000, parseUsage)
+  if (action === 'coverage' && validCode(code)) return inspect(code)
   if (action === 'lookup' && validLookup(query))
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
   if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
-  if (action === 'history' && validCode(code)) {
-    const to = new Date().toLocaleDateString('sv-SE', {
-      timeZone: code.endsWith('.US') ? 'America/New_York' : 'Europe/Rome',
-    })
-    const from = monthsBefore(to, 62)
-    return load(`eod/${code}`, { from, to, period: 'd', order: 'a' }, 900000, (d) =>
-      parseHistory(d, from, to),
-    )
-  }
+  if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
   if (
     action === 'quotes' &&
     Array.isArray(codes) &&
     codes.length > 0 &&
     codes.length <= 15 &&
-    codes.every(validCode)
+    codes.every(validCode) &&
+    new Set(codes).size === codes.length
   ) {
-    return load(
-      `real-time/${codes[0]}`,
-      codes.length > 1 ? { s: codes.slice(1).join(',') } : {},
-      300000,
-      (d) => parseQuotes(d, codes),
-    )
+    return prices(codes)
   }
-  if (action === 'report' && validCode(code))
-    return load(`fundamentals/${code}`, {}, 3600000, (d) => parseReport(d, code))
+  if (action === 'report' && validCode(code)) return statements(code)
   if (action === 'screen' && typeof venue === 'string' && Object.hasOwn(venues, venue)) {
     const filters = JSON.stringify([
       ['exchange', '=', venue.toLowerCase()],

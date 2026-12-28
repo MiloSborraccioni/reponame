@@ -36,12 +36,42 @@ export function validCode(code: unknown): code is string {
     Object.hasOwn(venues, code.split('.')[1])
   )
 }
-export function listing(s: Stock, symbol = s.symbol) {
+// A broker's mnemonic need not match the symbol on the execution venue.
+// Do not rename stockKey (the ledger, thesis and revisions all reference it).
+function venueSymbol(s: Stock, venue: string) {
+  const name = s.name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+  if (
+    venue === 'PA' &&
+    s.symbol === 'ENGIE' &&
+    (!s.isin || s.isin === 'FR0010208488') &&
+    /^ENGIE( S A| SA)?$/.test(name)
+  )
+    return 'ENGI'
+  if (
+    venue === 'F' &&
+    s.symbol === 'RR' &&
+    (!s.isin || s.isin === 'GB00B63H8491') &&
+    /^ROLLS ROYCE( HOLDINGS)?( PLC)?$/.test(name)
+  )
+    return 'RRU'
+  return s.symbol
+}
+
+export function listing(s: Stock, symbol?: string) {
   const venue = aliases[s.exchange] ?? s.exchange
-  const code = `${symbol}.${venue}`
+  const code = `${symbol ?? venueSymbol(s, venue)}.${venue}`
   return validCode(code) && (venue === 'US' ? 'USD' : 'EUR') === s.currency ? code : ''
 }
-export type Quote = { code: string; price: number; previous: number | null; timestamp: number }
+export type Quote = {
+  code: string
+  price: number
+  previous: number | null
+  timestamp: number
+  closeDate?: string
+}
 export type ListingMatch = { code: string; name: string; currency: string; isin: string | null }
 export const validLookup = (query: unknown): query is string =>
   typeof query === 'string' && /^[\p{L}\d][\p{L}\d .&'-]{0,59}$/u.test(query)
@@ -90,28 +120,71 @@ export type EconomicEvent = {
 }
 export type QuoteMap = Record<string, string>
 
+export function feedMapping(book: Book, saved?: QuoteMap): QuoteMap {
+  return Object.fromEntries(
+    book.stocks.map((s) => {
+      const key = stockKey(s)
+      const old = saved?.[key]
+      // Retain custom choices, but propose the corrected symbol for an old default.
+      return [key, old && old !== listing(s, s.symbol) ? old : listing(s)]
+    }),
+  )
+}
+
+export function validMapping(book: Book, mapping: QuoteMap) {
+  const count = book.stocks.length
+  return (
+    count > 0 &&
+    count <= 15 &&
+    Object.keys(mapping).length === count &&
+    new Set(Object.values(mapping)).size === count &&
+    book.stocks.every((s) => {
+      const code = mapping[stockKey(s)]
+      return validCode(code) && listing(s, code.split('.')[0]) === code
+    })
+  )
+}
+
+export function marketDate(code: string, now: number) {
+  return new Date(now).toLocaleDateString('sv-SE', {
+    timeZone: code.endsWith('.US') ? 'America/New_York' : 'Europe/Rome',
+  })
+}
+
+export function quoteDate(q: Quote, now: number) {
+  if (!Number.isFinite(q.price) || q.price <= 0 || q.price > 1e12) return ''
+  if (q.closeDate !== undefined) {
+    const date = q.closeDate
+    const time = Date.parse(date)
+    const age = Date.parse(marketDate(q.code, now)) - time
+    return Number.isFinite(time) &&
+      new Date(time).toISOString().slice(0, 10) === date &&
+      age >= 0 &&
+      age <= 5 * 86400000
+      ? date
+      : ''
+  }
+  if (!Number.isFinite(q.timestamp) || q.timestamp > now + 60000 || now - q.timestamp > 5 * 86400000)
+    return ''
+  return marketDate(q.code, q.timestamp)
+}
+
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
-export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number) {
+export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
+  if (!validMapping(book, mapping)) return null
   const byCode = new Map(quotes.map((q) => [q.code, q]))
   const dates = new Set<string>()
+  const local: string[] = []
   const stocks = book.stocks.map((s) => {
     const code = mapping[stockKey(s)]
     const q = byCode.get(code)
-    if (
-      !q ||
-      listing(s, code.split('.')[0]) !== code ||
-      !(q.price > 0 && q.price <= 1e12) ||
-      !Number.isFinite(q.timestamp) ||
-      q.timestamp > now + 60000 ||
-      now - q.timestamp > 5 * 86400000
-    )
-      return null
-    const date = new Date(q.timestamp).toLocaleDateString('sv-SE', {
-      timeZone: code.endsWith('.US') ? 'America/New_York' : 'Europe/Rome',
-    })
-    if (date < (book.quoteDate ?? book.asOf)) return null
+    const date = q && quoteDate(q, now)
+    if (!q || !date || date < (book.quoteDate ?? book.asOf)) {
+      local.push(code)
+      return { ...s, change: undefined, dayEUR: undefined }
+    }
     dates.add(date)
-    const prev = q.previous
+    const prev = q.closeDate ? null : q.previous
     return {
       ...s,
       price: q.price,
@@ -120,7 +193,7 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
         prev && prev > 0 ? ((q.price - prev) * s.quantity) / (s.currency === 'USD' ? book.fx : 1) : undefined,
     }
   })
-  if (!stocks.length || stocks.some((s) => !s) || new Set(Object.values(mapping)).size !== stocks.length)
-    return null
-  return { ...book, stocks: stocks.map((s) => (dates.size === 1 ? s! : { ...s!, dayEUR: undefined })) }
+  if (!dates.size || (local.length && !allowLocal)) return null
+  const sameSession = dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate)
+  return { ...book, local, stocks: sameSession ? stocks : stocks.map((s) => ({ ...s, dayEUR: undefined })) }
 }

@@ -1,0 +1,14 @@
+import type { ListingMatch, Quote } from './market.ts'
+
+// A successful empty result is different from a request that failed.
+export type Coverage = {
+  code: string
+  checkedAt: number
+  listing: ListingMatch | null
+  quote: Quote | null
+  history: { count: number; last: string | null } | null
+  report: { name: string; quarterly: number; yearly: number } | null
+  news: number | null
+  earnings: number | null
+  issues: Partial<Record<'listing' | 'quote' | 'history' | 'report' | 'news' | 'earnings', string>>
+}

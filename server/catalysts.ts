@@ -128,7 +128,11 @@ function calendar(data: unknown, code: string, from: string, to: string, today: 
   ]
 }
 
-export async function catalysts(code: string, load: Loader): Promise<Catalysts> {
+export async function catalysts(
+  code: string,
+  load: Loader,
+  onError?: (key: 'news' | 'earnings', e: unknown) => void,
+): Promise<Catalysts> {
   const now = Date.now()
   const today = new Date(now).toLocaleDateString('sv-SE', {
     timeZone: code.endsWith('.US') ? 'America/New_York' : 'Europe/Rome',
@@ -145,7 +149,8 @@ export async function catalysts(code: string, load: Loader): Promise<Catalysts> 
         expiresAt: now + ttl,
         items: parse(data),
       }))) as Feed<T>
-    } catch {
+    } catch (e) {
+      onError?.(path === 'news' ? 'news' : 'earnings', e)
       return null
     }
   }

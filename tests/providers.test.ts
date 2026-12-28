@@ -110,6 +110,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   assert.equal((await (await GET(req({}))).json()).ai, true)
   process.env.EODHD_API_TOKEN = 'fixture'
   assert.equal((await ask(req({ question: 'x'.repeat(1001), context: 'demo' }))).status, 400)
+  const timestamp = Math.floor(Date.now() / 1000)
   let modelAccess = true
   const auth: (string | null)[] = []
   const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -127,9 +128,11 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
         output: [{ type: 'message', content: [{ type: 'output_text', text: 'Analisi' }] }],
       })
     }
-    return Response.json({ code: 'TEST.MI', close: 105, previousClose: 100, timestamp: now / 1000 })
+    return Response.json({ code: 'TEST.MI', close: 105, previousClose: 100, timestamp })
   })
-  assert.deepEqual(await (await POST(req({ action: 'quotes', codes: ['TEST.MI'] }))).json(), [price])
+  assert.deepEqual(await (await POST(req({ action: 'quotes', codes: ['TEST.MI'] }))).json(), [
+    { ...price, timestamp: timestamp * 1000 },
+  ])
   const question = { question: 'test', context: 'demo', model: 'override' }
   assert.deepEqual(await (await ask(req(question))).json(), {
     answer: 'Analisi',
