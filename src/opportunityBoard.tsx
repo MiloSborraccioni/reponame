@@ -4,6 +4,7 @@ import { dateLabel, fmt, pct } from './book'
 import { marketDate, type Candidate, type Report } from './market'
 import { marketData, MarketError } from './marketData'
 import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
+import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
 import './opportunities.css'
 
@@ -23,16 +24,11 @@ type Props = {
   radar?: (code: string) => void
 }
 
-const reasons = {
-  invalid: 'Titolo, prezzo, capitalizzazione o data non validi',
-  duplicate: 'Righe con ticker duplicato',
-  stale: `Chiusura di oltre ${rules.days} giorni fa`,
-  missing: 'Metriche mancanti o non valide',
-  valuation: 'Utile non positivo o P/E fuori soglia',
-  extremes: 'Variazione o dividendo fuori soglia',
-  weak: 'Conferma richiesta assente',
-  peers: `Meno di ${rules.minPeers} confronti di settore validi`,
-  expensive: 'P/E sopra la mediana del settore',
+const issues = {
+  unsupported: 'Modello non applicabile',
+  error: 'Errore di caricamento',
+  incomplete: 'Dati insufficienti',
+  excluded: 'Criteri non superati',
 }
 
 function Card({
@@ -193,7 +189,7 @@ export function Opportunities({
     review: Extract<Review, { status: 'qualified' }>
   }[] = []
   const pending: Idea[] = []
-  const rejected: { idea: Idea; reason: string; retry: boolean }[] = []
+  const rejected: { idea: Idea; reason: string; issue: keyof typeof issues }[] = []
   for (const idea of picks) {
     const result = checks[idea.code]
     const unsupported = modelLimit(idea)
@@ -201,13 +197,13 @@ export function Opportunities({
       rejected.push({
         idea,
         reason: unsupported ?? String(result),
-        retry: !unsupported,
+        issue: unsupported ? 'unsupported' : 'error',
       })
     } else if (!result) pending.push(idea)
     else {
       const review = reviewOpportunity(idea, result, asOf)
       if (review.status === 'qualified') selected.push({ idea, review })
-      else rejected.push({ idea, reason: review.reason, retry: false })
+      else rejected.push({ idea, reason: review.reason, issue: review.status })
     }
   }
   const batch = pending.slice(0, euler ? 4 : 8)
@@ -223,15 +219,14 @@ export function Opportunities({
         : 'Nessun dato disponibile per questo listino. Non è possibile valutare i titoli.'
     if (excluded.stale === total)
       return 'Tutte le chiusure sono datate. Aggiorna i dati prima di valutare nuove idee.'
-    if (!ideas.length)
-      return `Nessun titolo supera la preselezione. ${Object.entries(excluded)
-        .filter(([, count]) => count)
-        .map(([reason, count]) => `${reasons[reason as keyof typeof reasons]}: ${count}`)
-        .join(' · ')}`
+    if (!ideas.length) return 'Nessun titolo supera la preselezione.'
     if (invalid) return 'Inserisci un P/E positivo e un dividendo non negativo.'
     if (!matched) return 'Nessun candidato corrisponde ai filtri.'
-    if (!pending.length && !selected.length) return 'Nessuna opportunità confermata dai dati disponibili.'
-    return `Opportunità: ${selected.length} · Da verificare: ${pending.length} · Non confermate: ${rejected.length}`
+    if (!selected.length)
+      return pending.length
+        ? 'Nessuna conferma finora. Restano bilanci da verificare.'
+        : 'Nessuna opportunità confermata dai dati disponibili.'
+    return ''
   }
   return (
     <div className="opportunities">
@@ -244,46 +239,6 @@ export function Opportunities({
         superano anche i controlli su crescita, margini, cassa, debito e tenuta della valutazione.
       </p>
       {children}
-      {euler && rows && rows.length > 0 && (
-        <details className="euler-results" open={rows.length <= 6}>
-          <summary>Dati Eulerpool · {rows.length} titoli analizzati</summary>
-          <small>
-            Bilancio anche fuori selezione: fino a 4 richieste per titolo. Aprirlo non modifica i criteri.
-          </small>
-          <ul>
-            {rows.map((r) => {
-              const reason = screenFailures.get(r.code)
-              const result = checks[r.code]
-              const ready = result && typeof result !== 'string'
-              return (
-                <li key={r.code}>
-                  <span>
-                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'}
-                    <small>
-                      {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
-                      {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}
-                      {r.week !== null ? pct(r.week) : 'n.d.'} · EPS{' '}
-                      {r.eps !== null ? `${fmt(r.eps)} €` : 'n.d.'} · Dividendo{' '}
-                      {r.yieldPct !== null ? `${fmt(r.yieldPct)}%` : 'n.d.'}
-                    </small>
-                    <small>
-                      {reason ? reasons[reason] : 'Supera la preselezione'}
-                      {typeof result === 'string' ? ` · ${result}` : ''}
-                    </small>
-                  </span>
-                  <button
-                    className="text-button"
-                    disabled={actions.busy}
-                    onClick={() => (ready ? actions.report(r.code) : void verify([r]))}
-                  >
-                    {ready ? 'Apri bilancio' : result ? 'Riprova' : 'Carica bilancio'}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </details>
-      )}
       {!demo && !euler && (
         <small>
           EODHD · fino ai 100 titoli a maggiore capitalizzazione del listino. Lo screener e i bilanci
@@ -335,20 +290,6 @@ export function Opportunities({
           Soglie indicative, non raccomandazioni. Verifica classe, ADR, periodo degli utili ed eventi
           straordinari. La data del prezzo non è la data del bilancio.
         </p>
-        {total > ideas.length && (
-          <>
-            <small>Prima causa di esclusione per ogni riga ricevuta</small>
-            <ul>
-              {Object.entries(excluded).map(([reason, count]) =>
-                count ? (
-                  <li key={reason}>
-                    {reasons[reason as keyof typeof reasons]} <b>{count}</b>
-                  </li>
-                ) : null,
-              )}
-            </ul>
-          </>
-        )}
       </details>
       {ideas.length > 0 && (
         <details>
@@ -418,55 +359,102 @@ export function Opportunities({
               per i candidati filtrati.{' '}
               {pending.length > batch.length && `Puoi proseguire a gruppi di ${batch.length}.`}
             </small>
-            <details>
-              <summary>Da verificare · {pending.length}</summary>
-              <ul>
-                {pending.map((idea) => (
-                  <li key={idea.code}>
-                    <span>
-                      {idea.name} · {idea.code}
-                      <small>
-                        P/E {fmt(idea.pe)}× · 5 sedute {pct(idea.week)}
-                      </small>
-                    </span>
-                    <button
-                      className="text-button"
-                      disabled={actions.busy}
-                      onClick={() => void verify([idea])}
-                    >
-                      Verifica
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </details>
           </div>
         )
       )}
-      {selected.length > 0 && (
-        <div className="idea-grid">
-          {selected.map(({ idea, review }, index) => (
-            <Card key={idea.code} idea={idea} review={review} rank={index + 1} {...actions} />
-          ))}
-        </div>
+      {total > 0 && (
+        <OpportunityOutcomes
+          total={total}
+          invalid={invalid}
+          counts={{
+            screened: total - ideas.length,
+            pending: pending.length,
+            rejected: rejected.length,
+            selected: selected.length,
+          }}
+        >
+          {(active) => {
+            if (active === 'screened') return <ScreenReasons excluded={excluded} rejected={screenFailures} />
+            if (active === 'selected')
+              return (
+                <div className="idea-grid">
+                  {selected.map(({ idea, review }, index) => (
+                    <Card key={idea.code} idea={idea} review={review} rank={index + 1} {...actions} />
+                  ))}
+                </div>
+              )
+            const items =
+              active === 'pending' ? pending.map((idea) => ({ idea, issue: null, reason: null })) : rejected
+            return (
+              <ul className="outcome-list">
+                {items.map(({ idea, reason, issue }) => (
+                  <li key={idea.code}>
+                    <span>
+                      {idea.name} · {idea.code}
+                      {issue ? (
+                        <small>
+                          <strong>{issues[issue]}</strong> · {reason}
+                        </small>
+                      ) : (
+                        <small>
+                          P/E {fmt(idea.pe)}× · 5 sedute {pct(idea.week)} · Dividendo{' '}
+                          {idea.yieldPct === null ? 'n.d.' : `${fmt(idea.yieldPct)}%`}
+                        </small>
+                      )}
+                    </span>
+                    {!demo && (!issue || issue === 'error') && (
+                      <button
+                        className="text-button"
+                        disabled={actions.busy}
+                        onClick={() => void verify([idea])}
+                      >
+                        {issue ? 'Riprova' : 'Verifica'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )
+          }}
+        </OpportunityOutcomes>
       )}
-      {rejected.length > 0 && (
-        <details>
-          <summary>Non confermate · {rejected.length} · Vedi i motivi</summary>
+      {euler && rows && rows.length > 0 && (
+        <details className="euler-results" open={rows.length <= 6}>
+          <summary>Dati Eulerpool · {rows.length} titoli analizzati</summary>
+          <small>
+            Bilancio anche fuori selezione: fino a 4 richieste per titolo. Aprirlo non modifica i criteri.
+          </small>
           <ul>
-            {rejected.map(({ idea, reason, retry }) => (
-              <li key={idea.code}>
-                <span>
-                  {idea.name} · {idea.code}
-                  <small>{reason}</small>
-                </span>
-                {retry && (
-                  <button className="text-button" disabled={actions.busy} onClick={() => void verify([idea])}>
-                    Riprova
+            {rows.map((r) => {
+              const reason = screenFailures.get(r.code)
+              const result = checks[r.code]
+              const ready = result && typeof result !== 'string'
+              return (
+                <li key={r.code}>
+                  <span>
+                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'}
+                    <small>
+                      {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
+                      {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}
+                      {r.week !== null ? pct(r.week) : 'n.d.'} · EPS{' '}
+                      {r.eps !== null ? `${fmt(r.eps)} €` : 'n.d.'} · Dividendo{' '}
+                      {r.yieldPct !== null ? `${fmt(r.yieldPct)}%` : 'n.d.'}
+                    </small>
+                    <small>
+                      {reason ? reasons[reason] : 'Supera la preselezione'}
+                      {typeof result === 'string' ? ` · ${result}` : ''}
+                    </small>
+                  </span>
+                  <button
+                    className="text-button"
+                    disabled={actions.busy}
+                    onClick={() => (ready ? actions.report(r.code) : void verify([r]))}
+                  >
+                    {ready ? 'Apri bilancio' : result ? 'Riprova' : 'Carica bilancio'}
                   </button>
-                )}
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         </details>
       )}
