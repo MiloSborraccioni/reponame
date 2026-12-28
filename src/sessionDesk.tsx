@@ -5,9 +5,17 @@ import { regularTime } from './marketHours'
 import { recoverSession } from './sessionRecovery'
 import type { Quotes } from './quotes'
 import { sessionReport, withSession, type SessionData } from './session'
+import { officialSource, type OfficialPrice } from './official'
 
-export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boolean, euler: boolean) {
-  const enabled = eod || euler
+export function useSession(
+  book: Book,
+  stats: Analysis,
+  feed: Quotes,
+  eod: boolean,
+  euler: boolean,
+  privateAccess: boolean,
+) {
+  const enabled = eod || euler || privateAccess
   const [snapshot, setSnapshot] = useState<SessionData>({ bars: {}, ticks: [] })
   const [busy, setBusy] = useState(false)
   const [issue, report] = useState('')
@@ -22,6 +30,7 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
     feedIdentity(book.stocks),
     eod,
     euler,
+    privateAccess,
     mapping,
     feed.blocked,
     feed.changed,
@@ -40,7 +49,8 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
   const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
   const result = sessionReport(book, stats, checked, data, now, feed.fx)
   useEffect(() => {
-    if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length && !snapshot.fx) return
+    if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length && !snapshot.fx && !snapshot.official)
+      return
     const refresh = () => tick((n) => n + 1)
     const deadlines = snapshot.ticks.map((q) => q.timestamp + intradayLimit + 1 - now).filter((ms) => ms > 0)
     if (snapshot.fx && freshFx(snapshot.fx, now))
@@ -52,10 +62,12 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [now, snapshot])
-  const canLoad = enabled && !book.demo && !feed.changed && unique.length > 0
+  const eligible = eod || euler ? unique : unique.filter(officialSource)
+  const canLoad = enabled && !book.demo && !feed.changed && eligible.length > 0
   const [offset, rotate] = useState(0)
-  const start = offset < unique.length ? offset : 0
-  const batch = unique.slice(start, start + 15)
+  const start = offset < eligible.length ? offset : 0
+  const batch = eligible.slice(start, start + 15)
+  const exchanges = [...new Set(batch.map(officialSource).filter(Boolean))]
   const incomplete = batch.filter(
     (code) =>
       !snapshot.conflicts?.includes(code) &&
@@ -63,33 +75,53 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
   )
   const hasUsd = stats.rows.some((s) => s.currency === 'USD')
   const needFx = eod && hasUsd && !feed.fx
-  async function load(onlyMissing = false) {
+  async function load(mode: 'all' | 'missing' | 'official' = 'all') {
     if (!canLoad || pending.current) return
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
     setBusy(true)
     report('')
-    const wanted = onlyMissing ? incomplete : batch
+    const onlyOfficial = mode === 'official'
+    const wanted = onlyOfficial ? batch.filter(officialSource) : mode === 'missing' ? incomplete : batch
     const positions = new Map(
       stats.rows.filter((s) => wanted.includes(checked[s.id])).map((s) => [checked[s.id], s]),
     )
     try {
       const latest = await recoverSession({
         positions,
-        eod,
-        euler,
+        eod: eod && !onlyOfficial,
+        euler: euler && !onlyOfficial,
         ticks: feed.quotes,
-        needFx: needFx && (!onlyMissing || !result.conversion),
+        needFx: !onlyOfficial && needFx && (mode === 'all' || !result.conversion),
         signal,
       })
       if (signal.aborted) return
+      const official = { ...snapshot.official }
+      for (const code of wanted) {
+        // Keep a dated trade through a sparse update, but never revive a
+        // withdrawn bid or ask from a previous snapshot.
+        const next = latest.official[code]
+        const old = official[code]
+        if (next || old?.trade) {
+          official[code] = {
+            ...(next ?? old),
+            trade: next?.trade ?? (!next || next.isin === old?.isin ? old?.trade : undefined),
+            book: next?.book,
+          }
+        } else delete official[code]
+      }
       const merged: SessionData = {
         conflicts: [...new Set([...(snapshot.conflicts ?? []), ...latest.conflicts])],
         bars: { ...snapshot.bars, ...latest.bars },
+        official,
         ticks: [
-          ...snapshot.ticks.filter((q) => !latest.ticks.some((t) => t.code === q.code)),
-          ...latest.ticks,
+          ...snapshot.ticks.filter(
+            (q) => !latest.ticks.some((t) => t.code === q.code && t.timestamp >= q.timestamp),
+          ),
+          ...latest.ticks.filter(
+            (t) => !snapshot.ticks.some((q) => q.code === t.code && q.timestamp > t.timestamp),
+          ),
         ],
         fx: latest.fx ?? snapshot.fx,
         issues: {
@@ -108,7 +140,14 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
         feed.fx,
       )
       for (const [code, row] of positions) {
-        if (updated.gaps.has(row.id) && result.moves.has(row.id) && snapshot.bars[code])
+        // A free-only refresh supplements a verified subscription series.
+        // Do not replace it with a different closing convention.
+        const move = result.moves.get(row.id)
+        if (
+          move &&
+          snapshot.bars[code] &&
+          (updated.gaps.has(row.id) || (onlyOfficial && updated.moves.get(row.id)?.date === move.date))
+        )
           merged.bars[code] = snapshot.bars[code]
       }
       setSnapshot(merged)
@@ -125,7 +164,8 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
   return {
     ...result,
     stats: withSession(stats, result),
-    sources: [euler && 'Eulerpool', eod && 'EODHD'].filter(Boolean).join(' + '),
+    sources: [...exchanges, euler && 'Eulerpool', eod && 'EODHD'].filter(Boolean).join(' + '),
+    exchanges,
     needFx,
     hasUsd,
     maxRequests: batch.reduce(
@@ -140,7 +180,7 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
     codes: checked,
     canLoad,
     batch,
-    next: unique.length > 15 ? () => rotate(start + 15 >= unique.length ? 0 : start + 15) : undefined,
+    next: eligible.length > 15 ? () => rotate(start + 15 >= eligible.length ? 0 : start + 15) : undefined,
     busy,
     issue,
     load,
@@ -151,6 +191,34 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
   }
 }
 export type Session = ReturnType<typeof useSession>
+
+function ExchangeDetails({ observation }: { observation: OfficialPrice }) {
+  const { source, trade, book } = observation
+  const stamp = (timestamp: number) =>
+    new Date(timestamp).toLocaleString('it-IT', {
+      timeZone: 'Europe/Rome',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  return (
+    <span className="exchange-details">
+      <small>{source} · differito · ora di Roma</small>
+      {trade && (
+        <small>
+          Scambio {fmt(trade.price, 3)} € · {stamp(trade.timestamp)}
+        </small>
+      )}
+      {book && (
+        <small>
+          Denaro {fmt(book.bid, 3)} € · Lettera {fmt(book.ask, 3)} € · {stamp(book.timestamp)}
+        </small>
+      )}
+    </span>
+  )
+}
 
 export function SessionSummary({ session: s, hidden }: { session: Session; hidden: boolean }) {
   return (
@@ -207,14 +275,26 @@ export function SessionPanel({
               <summary>Recupera seduta · {s.sources}</summary>
               <p>{s.batch.join(' · ')}</p>
               <small>
-                Solo questi codici{s.needFx ? ' e il cambio EUR/USD' : ''}. Fino a {s.maxRequests} richieste
-                alle fonti. Nessun rinnovo automatico.
+                Solo questi codici{s.needFx ? ' e il cambio EUR/USD' : ''}.{' '}
+                {s.maxRequests > 0 && `Fino a ${s.maxRequests} richieste agli abbonamenti. `}
+                Nessun rinnovo automatico.
               </small>
+              {!!s.exchanges.length && (
+                <p>
+                  File di borsa differiti di almeno 15 minuti. Uno scambio non sostituisce la chiusura. Denaro
+                  e lettera non entrano nei totali.
+                </p>
+              )}
               <button className="primary" disabled={s.busy} onClick={() => s.load()}>
                 {s.busy ? 'Recupero…' : 'Aggiorna seduta'}
               </button>
+              {!!s.exchanges.length && s.maxRequests > 0 && (
+                <button className="secondary" disabled={s.busy} onClick={() => s.load('official')}>
+                  Aggiorna solo listini gratuiti
+                </button>
+              )}
               {s.attempted && (!!s.incomplete.length || (s.needFx && !s.conversion)) && (
-                <button className="secondary" disabled={s.busy} onClick={() => s.load(true)}>
+                <button className="secondary" disabled={s.busy} onClick={() => s.load('missing')}>
                   {s.incomplete.length
                     ? `Riprova solo i mancanti (${s.incomplete.length})`
                     : 'Riprova solo EUR/USD'}
@@ -244,6 +324,7 @@ export function SessionPanel({
       {sorted.map((row) => {
         const m = s.moves.get(row.id)
         const provisional = s.provisional.get(row.id)
+        const observation = s.observations.get(row.id)
         return (
           <button className="day-line" key={row.id} onClick={() => chart(row.id)}>
             <span>
@@ -253,6 +334,7 @@ export function SessionPanel({
                   ? `${m.source} · ${dateLabel(m.date)}${m.at ? ' · ' + new Date(m.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma' : ''}`
                   : s.gaps.get(row.id)}
               </small>
+              {observation && <ExchangeDetails observation={observation} />}
               {!m && provisional && (
                 <small>
                   Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
@@ -280,6 +362,7 @@ export function SessionPanel({
       <small>
         Impatto a cambi costanti, non rendimento del conto. Verifica dividendi, frazionamenti e festività
         locali. Tocca un titolo per il grafico.
+        {!s.demo && s.attempted && ' Dati differiti: © Euronext N.V. e Deutsche Börse AG.'}
       </small>
     </div>
   )

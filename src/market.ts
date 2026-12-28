@@ -95,7 +95,7 @@ export type Quote = {
   previous: number | null
   timestamp: number
   closeDate?: string
-  source?: 'Euronext' | 'Cboe' | 'Eulerpool' | 'Cboe 1m'
+  source?: 'Euronext' | 'Deutsche Börse' | 'Cboe' | 'Eulerpool' | 'Cboe 1m'
   session?: 'open' | 'extended-hours'
   segment?: 'MTAA' | 'BGEM' | 'EXGM'
   isin?: string
@@ -266,6 +266,13 @@ export function quoteDate(q: Quote, now: number) {
 
 export function matchesPosition(q: Quote, stock: Stock) {
   if (q.source === 'Eulerpool') return !!q.isin && (!stock.isin || stock.isin === q.isin)
+  if (q.source === 'Deutsche Börse')
+    return (
+      /\.(F|XETRA)$/.test(q.code) &&
+      stock.currency === 'EUR' &&
+      !!q.isin &&
+      (!stock.isin || stock.isin === q.isin)
+    )
   if (q.source !== 'Euronext') return true
   return (
     q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)

@@ -1,6 +1,6 @@
 import { tokenUsage } from './committeeProtocol.ts'
 
-export const services = ['EODHD', 'Eulerpool', 'OpenAI', 'Abbonamenti'] as const
+export const services = ['EODHD', 'Eulerpool', 'Listini', 'OpenAI', 'Abbonamenti'] as const
 type Service = (typeof services)[number]
 type Entry = {
   service: Service

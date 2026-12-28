@@ -391,6 +391,7 @@ function App({ first }: { first: Book }) {
     feed,
     access.market && !accessIssue,
     access.eulerpool && !accessIssue,
+    !accessIssue && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
   )
   function chart(id: string) {
     selectChart(id || undefined)
