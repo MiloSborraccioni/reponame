@@ -1,10 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useMemo,
-  useState,
-  type CSSProperties,
-} from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties } from 'react'
 import {
   ArrowUpRight,
   BookOpen,
@@ -26,56 +20,39 @@ import {
   ArrowDown,
   X,
   LayoutGrid,
-} from "lucide-react";
-import {
-  dateLabel,
-  eur,
-  fmt,
-  signed,
-  pct,
-  tone,
-  type Analysis,
-  type Book,
-  type Position,
-} from "./book";
-import { SessionSummary, type Session } from "./sessionDesk";
-import { capitalSlices, filament, type Slice } from "./capitalMap";
-import { Logo } from "./visuals";
-import type { Quotes } from "./quotes";
-import type { useVault } from "./vaultDesk";
-import type { Services } from "./procurement";
-import "./bridgeFocus.css";
+} from 'lucide-react'
+import { dateLabel, eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
+import { SessionSummary, type Session } from './sessionDesk'
+import { capitalSlices, filament, type Slice } from './capitalMap'
+import { Logo } from './visuals'
+import type { Quotes } from './quotes'
+import type { useVault } from './vaultDesk'
+import type { Services } from './procurement'
+import './bridgeFocus.css'
 
 type Props = {
-  book: Book;
-  stats: Analysis;
-  feed: Pick<Quotes, "coverage" | "freshCount" | "requested" | "changed">;
-  vault: Pick<
-    ReturnType<typeof useVault>,
-    "attention" | "active" | "available"
-  >;
-  services: Services;
-  hidden: boolean;
-  toggle: () => void;
-  go: (page: number, tab?: string) => void;
-  open: (position: Position) => void;
-  quality: () => void;
-  sync: () => void;
-  alerts: number;
-  macro: string;
-  session: Session;
-  showSession: () => void;
-  ask: () => void;
-  chart: (id: string) => void;
-};
+  book: Book
+  stats: Analysis
+  feed: Pick<Quotes, 'coverage' | 'freshCount' | 'requested' | 'changed'>
+  vault: Pick<ReturnType<typeof useVault>, 'attention' | 'active' | 'available'>
+  services: Services
+  hidden: boolean
+  toggle: () => void
+  go: (page: number, tab?: string) => void
+  open: (position: Position) => void
+  quality: () => void
+  sync: () => void
+  alerts: number
+  macro: string
+  session: Session
+  showSession: () => void
+  ask: () => void
+  chart: (id: string) => void
+}
 
-const colors = ["#50f8df", "#3fc7ff", "#829fff", "#c39aff", "#97add5"];
+const colors = ['#50f8df', '#3fc7ff', '#829fff', '#c39aff', '#97add5', '#78d7fa', '#76edc4', '#ffce87']
 const weightLabel = (weight: number) =>
-  weight < 0.05
-    ? "<0,1%"
-    : weight >= 99.95 && weight < 100
-      ? ">99,9%"
-      : `${fmt(weight, 1)}%`;
+  weight < 0.05 ? '<0,1%' : weight >= 99.95 && weight < 100 ? '>99,9%' : `${fmt(weight, 1)}%`
 
 // The path through the middle of each bundle and its light particles
 // are decoration. The band widths and end labels share the same weights.
@@ -84,40 +61,30 @@ const CapitalFlow = memo(function CapitalFlow({
   select,
   activate,
 }: {
-  slices: Slice[];
-  select: (i: number) => void;
-  activate: (s: Slice) => void;
+  slices: Slice[]
+  select: (i: number) => void
+  activate: (s: Slice) => void
 }) {
   return (
-    <svg
-      className="flow-art"
-      aria-hidden="true"
-      viewBox="0 0 480 240"
-      preserveAspectRatio="none"
-      fill="none"
-    >
+    <svg className="flow-art" aria-hidden="true" viewBox="0 0 480 240" preserveAspectRatio="none" fill="none">
       <defs>
         <filter id="silk-halo" x="-20%" y="-100%" width="140%" height="300%">
           <feGaussianBlur stdDeviation="10" />
         </filter>
-        {colors.map((color, i) => (
+        {colors.slice(0, slices.length).map((color, i) => (
           <linearGradient key={i} id={`silk-${i}`} x1="0%" x2="100%">
             <stop stopColor={color} stopOpacity="0" />
             <stop offset=".26" stopColor={color} stopOpacity=".24" />
             <stop offset=".51" stopColor={color} />
-            <stop
-              offset=".71"
-              stopColor={i === 4 ? "#97aee3" : "#ecffff"}
-              stopOpacity=".9"
-            />
+            <stop offset=".71" stopColor={i === 4 ? '#97aee3' : '#ecffff'} stopOpacity=".9" />
             <stop offset=".9" stopColor={color} stopOpacity=".75" />
             <stop offset="1" stopColor={color} />
           </linearGradient>
         ))}
       </defs>
       {slices.map((slice, i) => {
-        const path = (f: number) => filament(slice, i, slices.length, f);
-        const lines = Math.max(5, Math.ceil(slice.weight * 1.12));
+        const path = (f: number) => filament(slice, i, slices.length, f)
+        const lines = Math.max(5, Math.ceil(slice.weight * 1.12))
         return (
           <g
             key={i}
@@ -149,50 +116,47 @@ const CapitalFlow = memo(function CapitalFlow({
             />
             <path d={path(0.55)} stroke="transparent" strokeWidth="25" />
           </g>
-        );
+        )
       })}
     </svg>
-  );
-});
+  )
+})
 
-function CapitalMap({ stats, open }: Pick<Props, "stats" | "open">) {
-  const [sectors, group] = useState(false);
-  const [focus, select] = useState(-1);
-  const [expanded, expand] = useState<string>();
-  const slices = useMemo(
-    () => capitalSlices(stats.rows, sectors),
-    [stats.rows, sectors],
-  );
-  const members = slices.find((s) => s.positions[0].id === expanded)?.positions;
+function CapitalMap({ stats, open }: Pick<Props, 'stats' | 'open'>) {
+  const [sectors, group] = useState(false)
+  const [focus, select] = useState(-1)
+  const [expanded, expand] = useState<string>()
+  const slices = useMemo(() => capitalSlices(stats.rows, sectors), [stats.rows, sectors])
+  const members = slices.find((s) => s.positions[0].id === expanded)?.positions
   const activate = useCallback(
     (slice: Slice) => {
-      select(-1);
-      if (slice.positions.length === 1) open(slice.positions[0]);
-      else expand(slice.positions[0].id);
+      select(-1)
+      if (slice.positions.length === 1) open(slice.positions[0])
+      else expand(slice.positions[0].id)
     },
     [open],
-  );
-  if (!slices.length) return null;
+  )
+  if (!slices.length) return null
   return (
     <div
       className="capital-map"
       aria-label="Distribuzione del capitale"
       role="group"
       onKeyDown={(e) => {
-        if (e.key === "Escape") expand(undefined);
+        if (e.key === 'Escape') expand(undefined)
       }}
     >
       <div className="flow-controls">
         <span>Distribuzione</span>
         <div>
-          {["Titoli", "Settori"].map((label, i) => (
+          {['Titoli', 'Settori'].map((label, i) => (
             <button
               key={label}
               aria-pressed={sectors === !!i}
               onClick={() => {
-                group(!!i);
-                select(-1);
-                expand(undefined);
+                group(!!i)
+                select(-1)
+                expand(undefined)
               }}
             >
               {label}
@@ -215,7 +179,7 @@ function CapitalMap({ stats, open }: Pick<Props, "stats" | "open">) {
               onPointerEnter={() => select(i)}
               onClick={() => activate(slice)}
               title={`${slice.name} · ${weightLabel(slice.weight)} · ${eur((stats.nav * slice.weight) / 100)}`}
-              style={{ "--light": colors[i] } as CSSProperties}
+              style={{ '--light': colors[i] } as CSSProperties}
             >
               <i />
               <span>{slice.name}</span>
@@ -239,17 +203,12 @@ function CapitalMap({ stats, open }: Pick<Props, "stats" | "open">) {
         )}
       </div>
     </div>
-  );
+  )
 }
 
-function Leaders({
-  stats,
-  session,
-  open,
-  go,
-}: Pick<Props, "stats" | "session" | "open" | "go">) {
-  const [daily, choose] = useState<boolean>();
-  const day = daily ?? session.moves.size > 0;
+function Leaders({ stats, session, open, go }: Pick<Props, 'stats' | 'session' | 'open' | 'go'>) {
+  const [daily, choose] = useState<boolean>()
+  const day = daily ?? session.moves.size > 0
   return (
     <section className="leaders" aria-label="Posizioni principali">
       <div className="leaders-head">
@@ -257,12 +216,8 @@ function Leaders({
           Posizioni <ArrowUpRight size={17} />
         </button>
         <div>
-          {["Seduta", "Dal carico"].map((name, i) => (
-            <button
-              key={name}
-              aria-pressed={day === !i}
-              onClick={() => choose(!i)}
-            >
+          {['Seduta', 'Dal carico'].map((name, i) => (
+            <button key={name} aria-pressed={day === !i} onClick={() => choose(!i)}>
               {name}
             </button>
           ))}
@@ -272,11 +227,11 @@ function Leaders({
         <span>Titolo</span>
         <span>Valore</span>
         <span>Peso</span>
-        <span>{day ? "Seduta" : "Dal carico"}</span>
+        <span>{day ? 'Seduta' : 'Dal carico'}</span>
       </div>
       {stats.rows.slice(0, 5).map((s) => {
-        const move = session.moves.get(s.id);
-        const value = day ? move?.change : s.ret;
+        const move = session.moves.get(s.id)
+        const value = day ? move?.change : s.ret
         return (
           <button key={s.id} className="leader" onClick={() => open(s)}>
             <span>
@@ -294,26 +249,20 @@ function Leaders({
               {weightLabel(s.weight)}
             </span>
             <span
-              title={
-                day
-                  ? (move?.source ?? session.gaps.get(s.id))
-                  : "A cambi costanti"
-              }
+              title={day ? (move?.source ?? session.gaps.get(s.id)) : 'A cambi costanti'}
               className={tone(value ?? 0)}
             >
-              {value != null &&
-                value !== 0 &&
-                (value > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
-              {value == null ? "—" : pct(value)}
+              {value != null && value !== 0 && (value > 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
+              {value == null ? '—' : pct(value)}
             </span>
           </button>
-        );
+        )
       })}
       <button className="leader-all" onClick={() => go(1)}>
         Portafoglio completo · {stats.rows.length} <ArrowRight size={15} />
       </button>
     </section>
-  );
+  )
 }
 
 export function Bridge({
@@ -335,80 +284,65 @@ export function Bridge({
   ask,
   chart,
 }: Props) {
-  const n = stats.rows.length;
-  const [impact, showImpact] = useState(false);
-  const byAmount = impact && !hidden && session.amount != null;
-  const prices = n ? `${feed.freshCount}/${n} entro 15 min` : "Nessun titolo";
-  const mode = book.demo ? "demo" : (feed.coverage?.mode ?? "archive");
+  const n = stats.rows.length
+  const [impact, showImpact] = useState(false)
+  const byAmount = impact && !hidden && session.amount != null
+  const prices = n ? `${feed.freshCount}/${n} entro 15 min` : 'Nessun titolo'
+  const mode = book.demo ? 'demo' : (feed.coverage?.mode ?? 'archive')
   const label = {
-    demo: "Simulazione",
-    current: "Intraday",
-    mixed: "Stima mista",
-    archive: "Archivio",
-  }[mode];
+    demo: 'Simulazione',
+    current: 'Intraday',
+    mixed: 'Stima mista',
+    archive: 'Archivio',
+  }[mode]
   const source = book.demo
-    ? "Prezzi illustrativi"
+    ? 'Prezzi illustrativi'
     : feed.changed
-      ? "Riconferma i codici"
+      ? 'Riconferma i codici'
       : feed.requested || !n
         ? prices
         : book.quoteDate
           ? `Rilevazione · ${dateLabel(book.quoteDate)}`
-          : "Prezzi senza data";
-  const amount = hidden ? "••••••" : eur(stats.nav);
-  const closings = book.accounting?.closings.length ?? 0;
+          : 'Prezzi senza data'
+  const amount = hidden ? '••••••' : eur(stats.nav)
+  const closings = book.accounting?.closings.length ?? 0
   const actions = [
-    [Database, "Qualità dati", book.demo ? "Esempio" : prices, quality],
-    [
-      Cpu,
-      "Comitato AI",
-      services.ai ? "8 analisti + CIO" : "Modalità locale",
-      () => go(8),
-    ],
+    [Database, 'Qualità dati', book.demo ? 'Esempio' : prices, quality],
+    [Cpu, 'Comitato AI', services.ai ? '8 analisti + CIO' : 'Modalità locale', () => go(8)],
     [
       FileCheck2,
-      "Tesi",
-      alerts
-        ? `${alerts} ${alerts === 1 ? "avviso" : "avvisi"}`
-        : "Apri dossier",
+      'Tesi',
+      alerts ? `${alerts} ${alerts === 1 ? 'avviso' : 'avvisi'}` : 'Apri dossier',
       () => go(2),
     ],
-    [Radar, "Opportunità", "5 strategie", () => go(7, "Opportunità")],
-    [
-      Landmark,
-      "Contabilità",
-      closings ? `${closings} chiusure` : "Banca Sella",
-      () => go(10),
-    ],
-    [ShieldCheck, "Rischio", "VaR · Monte Carlo", () => go(3)],
-    [RadioTower, "Intelligence", "Briefing e radar", () => go(9)],
+    [Radar, 'Opportunità', '5 strategie', () => go(7, 'Opportunità')],
+    [Landmark, 'Contabilità', closings ? `${closings} chiusure` : 'Banca Sella', () => go(10)],
+    [ShieldCheck, 'Rischio', 'VaR · Monte Carlo', () => go(3)],
+    [RadioTower, 'Intelligence', 'Briefing e radar', () => go(9)],
     [
       Cloud,
-      "Archivio",
+      'Archivio',
       vault.attention
-        ? "Verifica copie"
+        ? 'Verifica copie'
         : vault.active
-          ? "Collegato"
+          ? 'Collegato'
           : !vault.available || book.demo
-            ? "Locale"
-            : "Sincronizza",
+            ? 'Locale'
+            : 'Sincronizza',
       sync,
     ],
-  ] as const;
+  ] as const
   const ranked = stats.rows
     .flatMap((s) => {
-      const move = session.moves.get(s.id);
-      return move
-        ? [{ s, move, value: byAmount ? move.amount! : move.change }]
-        : [];
+      const move = session.moves.get(s.id)
+      return move ? [{ s, move, value: byAmount ? move.amount! : move.change }] : []
     })
-    .sort((a, b) => b.value - a.value);
-  const movers =
-    ranked.length > 4 ? [...ranked.slice(0, 2), ...ranked.slice(-2)] : ranked;
-  const scale = Math.max(0.01, ...movers.map(({ value }) => Math.abs(value)));
-  const up = ranked.filter(({ move }) => move.change > 0).length;
-  const down = ranked.filter(({ move }) => move.change < 0).length;
-  const flat = ranked.length - up - down;
+    .sort((a, b) => b.value - a.value)
+  const movers = ranked.length > 4 ? [...ranked.slice(0, 2), ...ranked.slice(-2)] : ranked
+  const scale = Math.max(0.01, ...movers.map(({ value }) => Math.abs(value)))
+  const up = ranked.filter(({ move }) => move.change > 0).length
+  const down = ranked.filter(({ move }) => move.change < 0).length
+  const flat = ranked.length - up - down
   return (
     <div className="bridge-focus">
       <section className="bridge" aria-label="Regia della holding">
@@ -416,10 +350,7 @@ export function Bridge({
           <div className="flow-value">
             <div>
               Valore titoli
-              <button
-                onClick={toggle}
-                aria-label={hidden ? "Mostra importi" : "Nascondi importi"}
-              >
+              <button onClick={toggle} aria-label={hidden ? 'Mostra importi' : 'Nascondi importi'}>
                 {hidden ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
@@ -429,24 +360,16 @@ export function Bridge({
                 <>
                   <b className={tone(stats.pl)}>{signed(stats.pl)} €</b>
                   {stats.basis > 0 && (
-                    <span className={tone(stats.pl)}>
-                      {pct((stats.pl / stats.basis) * 100)}
-                    </span>
+                    <span className={tone(stats.pl)}>{pct((stats.pl / stats.basis) * 100)}</span>
                   )}
                 </>
               )}
               <small title="A cambi costanti">Dal carico</small>
             </div>
-            <button
-              className="capital-source"
-              data-mode={mode}
-              onClick={() => go(7, "Quotazioni")}
-            >
+            <button className="capital-source" data-mode={mode} onClick={() => go(7, 'Quotazioni')}>
               <i />
               {label} · {source}
-              {!book.demo &&
-                feed.coverage?.marked &&
-                ` · ${feed.coverage.sources.join(" · ")}`}
+              {!book.demo && feed.coverage?.marked && ` · ${feed.coverage.sources.join(' · ')}`}
               <ChevronRight size={14} />
             </button>
             <button className="session-jump" onClick={showSession}>
@@ -456,10 +379,10 @@ export function Bridge({
               ) : (
                 <span>
                   {session.busy
-                    ? "Verifica in corso…"
+                    ? 'Verifica in corso…'
                     : session.canLoad
-                      ? "Recupera i dati"
-                      : "Controlla le fonti"}
+                      ? 'Recupera i dati'
+                      : 'Controlla le fonti'}
                 </span>
               )}
             </button>
@@ -470,11 +393,11 @@ export function Bridge({
           <button className="ask-meridian" onClick={ask}>
             <i /> Chiedi a Meridian <ArrowRight size={16} />
           </button>
-          <button onClick={() => go(7, "Europa")}>
+          <button onClick={() => go(7, 'Europa')}>
             <Globe2 size={17} />
             Listini europei
           </button>
-          <button onClick={() => go(7, "Radar")}>
+          <button onClick={() => go(7, 'Radar')}>
             <BookOpen size={17} />
             Storico e bilanci
           </button>
@@ -483,21 +406,14 @@ export function Bridge({
         <div className="session-card">
           <div className="leaders-head">
             <button onClick={showSession}>
-              {movers.length ? "Movimenti" : "Seduta"}{" "}
-              <ArrowUpRight size={17} />
+              {movers.length ? 'Movimenti' : 'Seduta'} <ArrowUpRight size={17} />
             </button>
             {session.amount != null && !hidden ? (
               <div>
-                <button
-                  aria-pressed={!byAmount}
-                  onClick={() => showImpact(false)}
-                >
+                <button aria-pressed={!byAmount} onClick={() => showImpact(false)}>
                   Var. %
                 </button>
-                <button
-                  aria-pressed={byAmount}
-                  onClick={() => showImpact(true)}
-                >
+                <button aria-pressed={byAmount} onClick={() => showImpact(true)}>
                   Impatto €
                 </button>
               </div>
@@ -506,17 +422,13 @@ export function Bridge({
                 {movers.length
                   ? `${ranked.length}/${n} titoli`
                   : session.busy
-                    ? "Recupero…"
-                    : "Nessuna variazione disponibile"}
+                    ? 'Recupero…'
+                    : 'Nessuna variazione disponibile'}
               </small>
             )}
           </div>
           {movers.length ? (
-            <div
-              className="session-movers"
-              role="group"
-              aria-label="Variazioni più alte e più basse"
-            >
+            <div className="session-movers" role="group" aria-label="Variazioni più alte e più basse">
               {session.amount != null ? (
                 <div className="session-breadth">
                   <div aria-hidden="true">
@@ -532,20 +444,20 @@ export function Bridge({
                   </span>
                   {flat > 0 && (
                     <span>
-                      {flat} {flat === 1 ? "invariato" : "invariati"}
+                      {flat} {flat === 1 ? 'invariato' : 'invariati'}
                     </span>
                   )}
                 </div>
               ) : (
                 <small className="session-gap">
                   {session.partial
-                    ? `Parziale · ${session.partial.count}/${n} titoli${hidden ? "" : ` · ${signed(session.partial.amount)} €`}`
-                    : `Totale sospeso · ${!session.date && !session.demo ? "Sedute di date diverse" : session.reasons[0]}`}
+                    ? `Parziale · ${session.partial.count}/${n} titoli${hidden ? '' : ` · ${signed(session.partial.amount)} €`}`
+                    : `Totale sospeso · ${!session.date && !session.demo ? 'Sedute di date diverse' : session.reasons[0]}`}
                 </small>
               )}
               {movers.map(({ s, move, value }) => {
-                const display = byAmount ? `${signed(value)} €` : pct(value);
-                const info = `${move.source}${!session.demo ? ` · ${dateLabel(move.date)}` : ""}`;
+                const display = byAmount ? `${signed(value)} €` : pct(value)
+                const info = `${move.source}${!session.demo ? ` · ${dateLabel(move.date)}` : ''}`
                 return (
                   <button
                     key={s.id}
@@ -559,31 +471,31 @@ export function Bridge({
                       <em
                         style={{
                           width: `${(Math.abs(value) * 49) / scale}%`,
-                          [value < 0 ? "right" : "left"]: "50%",
+                          [value < 0 ? 'right' : 'left']: '50%',
                         }}
                       />
                     </i>
                     <b>{display}</b>
                   </button>
-                );
+                )
               })}
             </div>
           ) : (
             <>
               <p>
                 {!n
-                  ? "Nessun titolo in portafoglio."
+                  ? 'Nessun titolo in portafoglio.'
                   : session.canLoad
-                    ? "Apri Seduta per verificare le fonti e recuperare le variazioni dalla chiusura precedente."
+                    ? 'Apri Seduta per verificare le fonti e recuperare le variazioni dalla chiusura precedente.'
                     : session.enabled
-                      ? "Verifica i codici e i listini disponibili in Quotazioni."
-                      : "Apri Seduta per verificare l’accesso e le fonti disponibili."}
+                      ? 'Verifica i codici e i listini disponibili in Quotazioni.'
+                      : 'Apri Seduta per verificare l’accesso e le fonti disponibili.'}
               </p>
               {n > 0 && (
                 <div className="flow-gaps">
                   {stats.rows.slice(0, 4).map((s) => {
-                    const change = session.tradeComparisons.get(s.id);
-                    const info = session.observations.get(s.id);
+                    const change = session.tradeComparisons.get(s.id)
+                    const info = session.observations.get(s.id)
                     return (
                       <button key={s.id} onClick={showSession}>
                         <b>{s.symbol}</b>
@@ -591,18 +503,18 @@ export function Bridge({
                           {change != null
                             ? `Tra scambi · ≈${pct(change)}`
                             : info?.book
-                              ? "Solo denaro e lettera"
+                              ? 'Solo denaro e lettera'
                               : info?.trade
-                                ? "Solo scambio"
+                                ? 'Solo scambio'
                                 : session.standalone.has(s.id)
-                                  ? "Prezzo senza confronto"
+                                  ? 'Prezzo senza confronto'
                                   : session.attempted
-                                    ? "Da verificare"
+                                    ? 'Da verificare'
                                     : s.exchange}
                         </small>
                         <ChevronRight size={14} />
                       </button>
-                    );
+                    )
                   })}
                 </div>
               )}
@@ -611,12 +523,12 @@ export function Bridge({
           <div className="session-buttons">
             <button onClick={showSession}>
               {session.busy
-                ? "Recupero…"
+                ? 'Recupero…'
                 : session.canLoad && session.gaps.size
-                  ? "Recupera seduta"
+                  ? 'Recupera seduta'
                   : session.amount == null
-                    ? "Dettagli seduta"
-                    : "Tutti i movimenti"}
+                    ? 'Dettagli seduta'
+                    : 'Tutti i movimenti'}
             </button>
             <button onClick={() => go(12)}>
               <ChartCandlestick size={16} />
@@ -634,18 +546,12 @@ export function Bridge({
           <LayoutGrid size={17} />
           {actions.length} strumenti
           <small>
-            {alerts
-              ? `${alerts} ${alerts === 1 ? "avviso" : "avvisi"}`
-              : "Dati, tesi, rischio e altro"}
+            {alerts ? `${alerts} ${alerts === 1 ? 'avviso' : 'avvisi'}` : 'Dati, tesi, rischio e altro'}
           </small>
         </summary>
         <div className="bridge-actions">
           {actions.map(([Icon, title, detail, run], i) => (
-            <button
-              key={title}
-              onClick={run}
-              style={{ "--ink": colors[i] } as CSSProperties}
-            >
+            <button key={title} onClick={run} style={{ '--ink': colors[i] } as CSSProperties}>
               <Icon size={20} />
               <span>
                 {title}
@@ -657,5 +563,5 @@ export function Bridge({
         </div>
       </details>
     </div>
-  );
+  )
 }
