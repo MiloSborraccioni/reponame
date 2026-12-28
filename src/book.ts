@@ -47,6 +47,7 @@ export type Assumptions = {
 }
 export type Book = {
   demo: boolean
+  fromPhoto?: boolean
   stocks: Stock[]
   fx: number
   fxDate: string

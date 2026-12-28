@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import {
   Bell,
   BriefcaseBusiness,
@@ -19,7 +19,6 @@ import {
   Radar,
   Sparkles,
 } from 'lucide-react'
-import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import './mobile.css'
@@ -41,24 +40,17 @@ import releases from './news.json'
 import { Research } from './research'
 import { Analyst } from './analyst'
 import { Markets } from './markets'
+import { Finder } from './finder'
+import type { Equity } from '../server/directory'
 import { offline } from './procurement'
+import { loadOpening } from './opening'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
 import { Modal, TradeForm, Dossier, DataForm } from './forms'
-import {
-  Drivers,
-  Positions,
-  ThesisList,
-  Journal,
-  Macro,
-  Risk,
-  Instrument,
-  Alerts,
-  Metric,
-  flag,
-} from './panels'
+import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Alerts, Metric, flag } from './panels'
+import './cockpit.css'
 
 const pages = [
   'Panoramica',
@@ -82,6 +74,7 @@ const icons = [
   Radar,
   Sparkles,
 ]
+const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
 type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : 'meridian.v1'
@@ -139,7 +132,8 @@ function App() {
     [page, setPage] = useState(0)
   const [dialog, show] = useState<Dialog>(null),
     [symbol, setSymbol] = useState(''),
-    [term, setTerm] = useState('')
+    [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
+    [link, setLink] = useState<string>()
   const [hidden, setHidden] = useState(false),
     [problem, setProblem] = useState(failed)
   const [period, setPeriod] = useState('6M')
@@ -147,13 +141,19 @@ function App() {
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
+  const [privateOpening, allowOpening] = useState(false)
+  const [opening, setOpening] = useState<Book>()
+  const [openingFailed, setOpeningFailed] = useState(false)
+  const [attempt, retry] = useState(0)
   const feed = useQuotes(book, access.market)
-  const stats = analyze(feed.marked ?? book)
+  const visibleBook = feed.marked ?? book
+  const stats = useMemo(() => analyze(visibleBook), [visibleBook])
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number) {
     setPage(i)
     show(null)
-    window.scrollTo(0, 0)
+    // Wait for the dialog to restore focus before positioning the new page on iOS.
+    requestAnimationFrame(() => window.scrollTo(0, 0))
   }
   function open(s: Position) {
     setSymbol(s.id)
@@ -163,8 +163,8 @@ function App() {
     setSymbol('')
     show('Operazione')
   }
-  function search() {
-    setTerm('')
+  function search(position?: Position) {
+    setLink(position?.id)
     show('Cerca')
   }
   function commit(next: Book) {
@@ -214,21 +214,46 @@ function App() {
     if (status !== 'Aggiornamento…') void refresh()
   })
   useEffect(() => {
+    if (!privateOpening || !book.demo || device || localSource) return
+    const controller = new AbortController()
+    setOpeningFailed(false)
+    void loadOpening(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then((next) => {
+        if (!controller.signal.aborted) setOpening(next)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOpeningFailed(true)
+      })
+    return () => controller.abort()
+  }, [privateOpening, book.demo, attempt])
+  // Never replace an existing archive, including an edited demo, or a form in progress.
+  useEffect(() => {
+    if (!opening || dialog || !book.demo || problem) return
+    try {
+      if (localStorage.getItem(storageKey) !== null) return
+      localStorage.setItem(storageKey, JSON.stringify(opening))
+      setBook(opening)
+    } catch {
+      setProblem(true)
+    }
+  }, [opening, book.demo, dialog, problem])
+  useEffect(() => {
     if (location.protocol === 'file:') return
     let checked = 0
     const update = () => {
       if (document.hidden || !navigator.onLine) return
       void fetch('/api/market', { cache: 'no-store' })
         .then((r) => r.json())
-        .then((a) =>
+        .then((a) => {
+          allowOpening(a.privateOpening === true)
           setAccess({
             market: a.market === true,
             ai: a.ai === true,
             institutional: a.institutional === true,
             lseg: a.lseg === true,
             calendar: a.calendar === true,
-          }),
-        )
+          })
+        })
         .catch(() => setAccess(offline))
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
@@ -258,8 +283,6 @@ function App() {
   const count = stats.rows.filter((s) => flag(s, book.theses[s.id])).length
   const view = { book, stats, open },
     props = { book, commit }
-  const matches = (q: string) => q.toLowerCase().includes(term.trim().toLowerCase())
-  const results = stats.rows.filter((s) => matches(`${s.id} ${s.name} ${s.sector}`))
   return (
     <>
       <header>
@@ -274,24 +297,27 @@ function App() {
             Meridian
           </button>
           <nav>
-            {pages.map((name, i) => {
+            {navigation.map((i) => {
               const Icon = icons[i]
               return (
                 <button key={i} className={page === i ? 'active' : ''} onClick={() => go(i)}>
                   <Icon size={16} />
-                  {name}
+                  {pages[i]}
                 </button>
               )
             })}
-            <button className={'more ' + (page >= 4 ? 'active' : '')} onClick={() => show('Menu')}>
+            <button
+              className={'more ' + (navigation.indexOf(page) >= 4 ? 'active' : '')}
+              onClick={() => show('Menu')}
+            >
               <LayoutDashboard />
               Altro
             </button>
           </nav>
           <div className="tools">
-            <button className="search" onClick={search} aria-label="Cerca">
+            <button className="search" onClick={() => search()} aria-label="Cerca">
               <Search size={16} />
-              <span>Cerca</span>
+              <span>Cerca titoli</span>
               <kbd>⌘ K</kbd>
             </button>
             <button className="icon" aria-label="Avvisi" onClick={() => show('Avvisi')}>
@@ -305,13 +331,13 @@ function App() {
         </div>
       </header>
       <Tape series={series} go={() => go(4)} />
-      <main className="wrap">
+      <main className="wrap" key={page}>
         <div className="page-heading">
           <div className="title">
             <h1>{pages[page]}</h1>
             <button className={'book ' + (book.demo ? 'demo' : '')} onClick={() => show('Dati')}>
               <span />
-              {book.demo ? 'Portafoglio demo' : 'Portafoglio locale'}
+              {book.demo ? 'Portafoglio demo' : 'Il mio portafoglio'}
               <ChevronDown size={13} />
             </button>
           </div>
@@ -327,6 +353,33 @@ function App() {
         </div>
         {problem && (
           <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
+        )}
+        {book.demo && opening && (
+          <button
+            className="secondary origin-note"
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Sostituire la demo e le eventuali modifiche locali alla demo con le posizioni delle foto?',
+                )
+              )
+                commit(opening)
+            }}
+          >
+            Carica le {opening.stocks.length} posizioni dalle foto
+          </button>
+        )}
+        {book.demo && openingFailed && (
+          <button className="secondary origin-note" onClick={() => retry(attempt + 1)}>
+            Foto non caricate · Riprova
+          </button>
+        )}
+        {book.fromPhoto && !book.quoteDate && (page === 0 || page === 1) && (
+          <details className="origin-note">
+            <summary>Da foto · prezzi senza data, non in tempo reale</summary>
+            Verifica sedi e valute: le due quotazioni in USD sono presunte. Cambio BCE del{' '}
+            {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
+          </details>
         )}
         {feed.active && (
           <button className="feed-note" onClick={() => go(7)}>
@@ -347,9 +400,10 @@ function App() {
                 period={period}
                 setPeriod={setPeriod}
                 hidden={hidden}
+                open={open}
                 toggle={() => setHidden(!hidden)}
               />
-              <Allocation rows={stats.rows} />
+              <Allocation rows={stats.rows} open={open} />
             </div>
             <div className="dashboard lower">
               <Positions {...view} more={() => go(1)} />
@@ -387,7 +441,17 @@ function App() {
         )}
         {page === 5 && <Journal book={book} trade={trade} />}
         {page === 6 && <Research {...props} rows={stats.rows} />}
-        {page === 7 && <Markets book={book} feed={feed} services={access} commit={commit} />}
+        {page === 7 && (
+          <Markets
+            book={book}
+            feed={feed}
+            services={access}
+            commit={commit}
+            focus={focus}
+            search={search}
+            clear={() => setFocus(undefined)}
+          />
+        )}
         {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
@@ -415,7 +479,12 @@ function App() {
           onClose={() => show(null)}
         >
           {dialog === 'Dossier' && chosen && (
-            <Dossier {...props} s={chosen} trade={() => show('Operazione')} />
+            <Dossier
+              {...props}
+              s={chosen}
+              trade={() => show('Operazione')}
+              research={() => search(book.demo ? undefined : chosen)}
+            />
           )}
           {dialog === 'Dati' && <DataForm {...props} fx={series[0].points.at(-1)!} />}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
@@ -435,40 +504,17 @@ function App() {
             </div>
           )}
           {dialog === 'Cerca' && (
-            <>
-              <input
-                autoFocus
-                value={term}
-                placeholder="Titolo, ticker, settore o pagina…"
-                aria-label="Cerca nel terminale"
-                onChange={(e) => setTerm(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (results[0]) open(results[0])
-                    else if (pages.some(matches)) go(pages.findIndex(matches))
-                  }
-                }}
-              />
-              <div className="results">
-                {pages.map(
-                  (p, i) =>
-                    matches(p) && (
-                      <button key={p} onClick={() => go(i)}>
-                        <ChartNoAxesCombined size={16} />
-                        {p}
-                        <ChevronRight size={15} />
-                      </button>
-                    ),
-                )}
-                {results.map((s) => (
-                  <button key={s.id} onClick={() => open(s)}>
-                    <Instrument s={s} />
-                    <ChevronRight size={15} />
-                  </button>
-                ))}
-                {!results.length && !pages.some(matches) && <p>Nessun risultato.</p>}
-              </div>
-            </>
+            <Finder
+              rows={stats.rows}
+              pages={pages}
+              go={go}
+              open={open}
+              linkTo={stats.rows.find((s) => s.id === link)}
+              choose={(item) => {
+                setFocus({ item, link })
+                go(7)
+              }}
+            />
           )}
           {dialog === 'Metodo' && (
             <div className="method">
@@ -497,6 +543,8 @@ function App() {
                   ? 'I dati restano nel contenitore dell’app, protetti dal blocco del dispositivo. Aggiorna contatta soltanto le fonti pubbliche BCE e Fed.'
                   : 'I dati sono salvati senza cifratura in questo profilo del browser. Non usare un dispositivo condiviso. Il file offline personalizzato conserva anche le posizioni iniziali.'}{' '}
                 Le registrazioni non vengono inviate a intermediari.
+                {privateOpening &&
+                  ' La copia iniziale delle foto è conservata tra i file riservati dell’app. Prima di condividere Meridian o renderla pubblica, rimuovi la copia dal servizio.'}
               </p>
               {location.protocol !== 'file:' && (
                 <>

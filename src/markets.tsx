@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, pct, today, tone, type Book } from './book'
 import {
@@ -11,7 +11,7 @@ import {
   type Report,
 } from './market'
 import { FeedPanel, marketData, type Quotes } from './quotes'
-import { Instruments } from './instruments'
+import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import type { Services } from './procurement'
 import './markets.css'
@@ -168,15 +168,18 @@ function savedCodes(key: string): string[] {
   }
 }
 const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
-type MarketProps = {
+type MarketProps = ExploreProps & {
   services: Services
   book: Book
   feed: Quotes
   commit: (book: Book) => void
 }
-function Explorer({ services, book, feed, commit }: MarketProps) {
+function Explorer({ services, book, feed, commit, focus, search: find, clear }: MarketProps) {
   const { market: enabled, institutional, lseg } = services
-  const [tab, setTab] = useState(lseg || institutional || !book.demo ? 'Titoli' : 'Opportunità')
+  const [tab, setTab] = useState('Titoli')
+  useEffect(() => {
+    if (focus) setTab('Titoli')
+  }, [focus])
   const [venue, setVenue] = useState('MI')
   const [rows, setRows] = useState<Candidate[]>(enabled ? [] : demo)
   const [filter, search] = useState(''),
@@ -274,7 +277,17 @@ function Explorer({ services, book, feed, commit }: MarketProps) {
                 : 'Esempi simulati · nessun dato di mercato'}
         </small>
       </div>
-      {tab === 'Titoli' && <Instruments book={book} enabled={institutional} lseg={lseg} commit={commit} />}
+      {tab === 'Titoli' && (
+        <Instruments
+          book={book}
+          enabled={institutional}
+          lseg={lseg}
+          commit={commit}
+          focus={focus}
+          search={find}
+          clear={clear}
+        />
+      )}
       {tab === 'Fonti' && <Sources book={book} services={services} />}
       {!enabled && tab !== 'Titoli' && tab !== 'Fonti' && (
         <p>
@@ -486,7 +499,7 @@ export function Markets(props: MarketProps) {
   return (
     <div className="markets">
       <Explorer
-        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}`}
+        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}`}
         {...props}
       />
     </div>

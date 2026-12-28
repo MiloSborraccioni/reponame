@@ -9,6 +9,13 @@ export async function GET(req: Request) {
   const viewer = await getIdentity(req)
   const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
   return json({
+    ...(viewer.verified &&
+    !viewer.simulated &&
+    viewer.kind === 'person' &&
+    viewer.stage === 'production' &&
+    viewer.appVisibility === 'private'
+      ? { privateOpening: true }
+      : {}),
     market: active && !!process.env.EODHD_API_TOKEN,
     ai: active && !!process.env.OPENAI_API_KEY,
     institutional: active && configured(),

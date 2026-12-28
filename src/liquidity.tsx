@@ -55,11 +55,11 @@ function Volumes({ series }: Pick<History, 'series'>) {
   )
 }
 
-export function Liquidity({ data, position }: { data: History; position: Position }) {
+export function Liquidity({ data, position }: { data: History; position?: Position }) {
   const [rate, setRate] = useState(5)
   const [multiple, setMultiple] = useState(2)
   const { id, fsymId, currency, series, lastClose, d20, d60, stale } = data
-  if (currency !== position.currency) {
+  if (position && currency !== position.currency) {
     return (
       <p className="panel pad amber" role="alert">
         {id} è quotato in {currency}, la posizione in {position.currency}. Verifica il mercato: capacità non
@@ -69,7 +69,7 @@ export function Liquidity({ data, position }: { data: History; position: Positio
   }
   const windows = [d20, d60]
   const scenarios = windows.map((m) =>
-    stale ? null : exitScenario(m?.adv ?? null, position.quantity, rate, multiple),
+    stale || !position ? null : exitScenario(m?.adv ?? null, position.quantity, rate, multiple),
   )
   const metrics = [
     ['Volume medio', ...windows.map((m) => amount(m?.adv ?? null))],
@@ -134,57 +134,59 @@ export function Liquidity({ data, position }: { data: History; position: Positio
             </tbody>
           </table>
         </div>
-        <div className="liq-capacity">
-          <strong>Uscita dalla posizione</strong>
-          <small>
-            {position.exchange}:{position.symbol} · {position.quantity.toLocaleString('it-IT')} titoli
-          </small>
-          <label>
-            <span className="liq-line">
-              Partecipazione ai volumi <b>{rate}%</b>
-            </span>
-            <input
-              type="range"
-              min="1"
-              max="25"
-              value={rate}
-              aria-valuetext={`${rate}%`}
-              onChange={(e) => setRate(e.currentTarget.valueAsNumber)}
-            />
-          </label>
-          <label className="liq-line">
-            Posizione futura
-            <select value={multiple} onChange={(e) => setMultiple(Number(e.currentTarget.value))}>
-              {[2, 5, 10].map((n) => (
-                <option key={n} value={n}>
-                  {n}× · {amount(position.quantity * n)} titoli
-                </option>
-              ))}
-            </select>
-          </label>
-          <table aria-live="polite" aria-label="Tempi di uscita in sedute equivalenti">
-            <thead>
-              <tr>
-                <th>Sedute di uscita</th>
-                <th>Media 20</th>
-                <th>Media 60</th>
-              </tr>
-            </thead>
-            <tbody>
-              {capacity.map(([name, recent, long]) => (
-                <tr key={name} className={name.endsWith('stress') ? 'amber' : undefined}>
-                  <th scope="row">{name}</th>
-                  <td>{recent}</td>
-                  <td>{long}</td>
+        {position && (
+          <div className="liq-capacity">
+            <strong>Uscita dalla posizione</strong>
+            <small>
+              {position.exchange}:{position.symbol} · {position.quantity.toLocaleString('it-IT')} titoli
+            </small>
+            <label>
+              <span className="liq-line">
+                Partecipazione ai volumi <b>{rate}%</b>
+              </span>
+              <input
+                type="range"
+                min="1"
+                max="25"
+                value={rate}
+                aria-valuetext={`${rate}%`}
+                onChange={(e) => setRate(e.currentTarget.valueAsNumber)}
+              />
+            </label>
+            <label className="liq-line">
+              Posizione futura
+              <select value={multiple} onChange={(e) => setMultiple(Number(e.currentTarget.value))}>
+                {[2, 5, 10].map((n) => (
+                  <option key={n} value={n}>
+                    {n}× · {amount(position.quantity * n)} titoli
+                  </option>
+                ))}
+              </select>
+            </label>
+            <table aria-live="polite" aria-label="Tempi di uscita in sedute equivalenti">
+              <thead>
+                <tr>
+                  <th>Sedute di uscita</th>
+                  <th>Media 20</th>
+                  <th>Media 60</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <small>Stress: volume dimezzato sulla posizione futura, a parità di partecipazione.</small>
-          <small>
-            Verifica che la serie corrisponda al titolo detenuto. La quantità resta sul dispositivo.
-          </small>
-        </div>
+              </thead>
+              <tbody>
+                {capacity.map(([name, recent, long]) => (
+                  <tr key={name} className={name.endsWith('stress') ? 'amber' : undefined}>
+                    <th scope="row">{name}</th>
+                    <td>{recent}</td>
+                    <td>{long}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <small>Stress: volume dimezzato sulla posizione futura, a parità di partecipazione.</small>
+            <small>
+              Verifica che la serie corrisponda al titolo detenuto. La quantità resta sul dispositivo.
+            </small>
+          </div>
+        )}
       </div>
       <details>
         <summary>Metodo e limiti</summary>

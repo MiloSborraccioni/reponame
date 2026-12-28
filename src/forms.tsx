@@ -457,7 +457,13 @@ export const blank: Thesis = {
   target: '',
   floor: '',
 }
-export function Dossier({ s, book, commit, trade }: Props & { s: Position; trade: () => void }) {
+export function Dossier({
+  s,
+  book,
+  commit,
+  trade,
+  research,
+}: Props & { s: Position; trade: () => void; research: () => void }) {
   const [th, setTh] = useState(book.theses[s.id] ?? blank)
   const field = (key: keyof Thesis) => ({
     value: th[key],
@@ -508,6 +514,9 @@ export function Dossier({ s, book, commit, trade }: Props & { s: Position; trade
           Dal carico<b>{pct(s.ret)}</b>
         </div>
       </div>
+      <button type="button" className="secondary" onClick={research}>
+        {book.demo ? 'Cerca sui mercati' : 'Cerca società e listino'}
+      </button>
       <div className="fields">
         <label>
           Strategia

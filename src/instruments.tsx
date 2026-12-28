@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Landmark, ListFilter } from 'lucide-react'
+import { Landmark, ListFilter, Search, Globe2 } from 'lucide-react'
+import { SaveListing } from './finder'
+import type { Equity } from '../server/directory'
 import type { issuers, listings, quote } from '../server/instruments'
 import type { estimates } from '../server/estimates'
 import type { liquidity } from '../server/liquidity'
@@ -111,7 +113,7 @@ function TopBook({ q, listing }: { q: Snapshot; listing: Listing }) {
   )
 }
 
-function Research({ listing, position }: { listing: Listing; position: Position }) {
+function Research({ listing, position }: { listing: Listing; position?: Position }) {
   const price = useQuery('quote', listing.id)
   const consensus = useQuery('estimates', listing.region ?? '')
   const history = useQuery('liquidity', listing.region ?? '')
@@ -161,7 +163,9 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
   const registry = useQuery('issuers', isin)
   const venues = useQuery('listings', isin)
   const [selection, select] = useState('')
-  const listing = venues.data?.find((item) => item.id === selection && item.currency === position?.currency)
+  const listing = venues.data?.find(
+    (item) => item.id === selection && (!position || item.currency === position.currency),
+  )
   const online = location.protocol !== 'file:'
   const valid = validIsin(isin)
   return (
@@ -172,26 +176,25 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
             <Landmark size={18} />
             Identità e listino
           </h2>
-          <small>{enabled ? 'FactSet configurato · diritti per servizio' : 'FactSet non configurato'}</small>
+          <small>{enabled ? 'GLEIF · FactSet' : 'GLEIF'}</small>
         </div>
-        <small>
-          Invio su richiesta del solo ISIN al servizio scelto. Per i dati successivi vengono inviati solo gli
-          identificativi FactSet. Quantità e costi restano sul dispositivo.
-        </small>
+        <small>Invia solo l’identificativo alla fonte scelta.</small>
         <div className="instrument-actions">
           <button className="secondary" disabled={!online || !valid || registry.busy} onClick={registry.load}>
             {registry.busy ? 'Verifica…' : 'Verifica emittente · GLEIF'}
           </button>
-          <button
-            className="primary"
-            disabled={!enabled || !valid || venues.busy || !position}
-            onClick={() => {
-              select('')
-              void venues.load()
-            }}
-          >
-            {venues.busy ? 'Ricerca…' : 'Cerca listini · FactSet'}
-          </button>
+          {enabled && (
+            <button
+              className="primary"
+              disabled={!valid || venues.busy}
+              onClick={() => {
+                select('')
+                void venues.load()
+              }}
+            >
+              {venues.busy ? 'Ricerca…' : 'Cerca listini · FactSet'}
+            </button>
+          )}
         </div>
         {!online && <small>Apri la versione web privata per interrogare le fonti.</small>}
         {registry.error && (
@@ -221,111 +224,173 @@ function Lookup({ isin, enabled, position }: { isin: string; enabled: boolean; p
           </small>
         )}
         {venues.data &&
-          position &&
           (venues.data.length ? (
             <>
               <label>
-                Verifica titolo, sede e valuta rispetto a {position.id} · {position.currency}
+                Verifica titolo, sede e valuta{' '}
+                {position && `rispetto a ${position.id} · ${position.currency}`}
                 <select value={selection} onChange={(e) => select(e.target.value)}>
                   <option value="">Scegli il listino autorizzato</option>
                   {venues.data.map((item) => (
-                    <option key={item.id} value={item.id} disabled={item.currency !== position.currency}>
+                    <option
+                      key={item.id}
+                      value={item.id}
+                      disabled={!!position && item.currency !== position.currency}
+                    >
                       {item.symbol} · {item.market} · {item.currency} · {item.id}
                     </option>
                   ))}
                 </select>
               </label>
-              {!venues.data.some((item) => item.currency === position.currency) && (
+              {position && !venues.data.some((item) => item.currency === position.currency) && (
                 <small className="amber">Nessun listino nella valuta della posizione.</small>
               )}
             </>
           ) : (
             <small>Nessun listino attivo e autorizzato in unità EUR o USD.</small>
           ))}
-        {!enabled && (
-          <details>
-            <summary>Alternativa FactSet · quotazioni, consenso e liquidità</summary>
-            <p>
-              Richiedi FactSet Real-Time Quotes con diritti sulle borse interessate, Estimates e Prices.
-              Configura le credenziali nei segreti dell’app privata. Il registro GLEIF è indipendente.
-            </p>
-          </details>
-        )}
       </section>
-      {listing && position && <Research key={listing.id} listing={listing} position={position} />}
+      {listing && <Research key={listing.id} listing={listing} position={position} />}
     </>
   )
 }
 
+export type ExploreProps = {
+  focus?: { item: Equity; link?: string }
+  search: (position?: Position) => void
+  clear: () => void
+}
 export function Instruments({
   book,
   enabled,
   lseg,
   commit,
-}: {
+  focus,
+  search,
+  clear,
+}: ExploreProps & {
   book: Book
   enabled: boolean
   lseg: boolean
   commit: (b: Book) => void
 }) {
   const rows = book.demo ? [] : analyze(book).rows
-  const [selected, select] = useState(rows[0]?.id)
-  const position = rows.find((r) => r.id === selected) ?? rows[0]
+  const [selected, select] = useState(focus?.link ?? rows[0]?.id)
+  const position = focus
+    ? rows.find((r) => r.id === focus.link)
+    : (rows.find((r) => r.id === selected) ?? rows[0])
   const [input, setInput] = useState('')
-  const isin = position?.isin || input
+  const item = focus?.item
+  const isin = item ? item.isin || input : position?.isin || input
   const valid = validIsin(isin)
+  const associated = position?.isin === isin && valid
+  const mismatch = !!(position && item && item.currency && position.currency !== item.currency)
   return (
     <>
+      <button className="explore-search" onClick={() => search()}>
+        <Search size={18} />
+        Cerca società, ticker o ISIN
+        <Globe2 size={18} />
+      </button>
       <section className="panel pad instrument-panel">
-        <div className="panel-title">
-          <h2>
-            <ListFilter size={18} />
-            Analisi per titolo
-          </h2>
-          {rows.length > 0 && (
-            <small>
-              {rows.filter((r) => r.isin).length} di {rows.length} posizioni con ISIN
-            </small>
-          )}
-        </div>
-        {position ? (
-          <label>
-            Posizione
-            <select
-              value={position.id}
-              onChange={(e) => {
-                select(e.target.value)
-                setInput('')
-              }}
-            >
-              {rows.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} · {row.id} · {row.currency}
-                </option>
-              ))}
-            </select>
-          </label>
+        {item ? (
+          <>
+            <div className="panel-title">
+              <span className="code">{item.symbol}</span>
+              {item.mic && <SaveListing item={item} />}
+            </div>
+            <h2>{item.name}</h2>
+            {item.market && (
+              <div className="identity-grid">
+                <span>
+                  Listino
+                  <b>
+                    {item.market} · {item.mic}
+                  </b>
+                </span>
+                <span>
+                  Valuta<b>{item.currency || '—'}</b>
+                </span>
+                <span>
+                  Settore<b>{item.sector || '—'}</b>
+                </span>
+                <span>
+                  Paese società<b>{item.country || '—'}</b>
+                </span>
+              </div>
+            )}
+            <small>FinanceDatabase · verifica classe e sede. Non è un prezzo in tempo reale.</small>
+            {position && (
+              <small>
+                Confronta con {position.name} · {position.id} · {position.currency}
+              </small>
+            )}
+            {mismatch && (
+              <small className="amber">Valuta diversa dalla posizione: collegamento non disponibile.</small>
+            )}
+            <button className="text-button" onClick={clear}>
+              Torna ai tuoi titoli
+            </button>
+          </>
         ) : (
-          <small>
-            Verifica un ISIN reale nel registro pubblico. Per l’analisi FactSet importa le posizioni da Dati:
-            i titoli dimostrativi sono fittizi.
-          </small>
+          <>
+            <div className="panel-title">
+              <h2>
+                <ListFilter size={18} />
+                Analisi per titolo
+              </h2>
+              {rows.length > 0 && (
+                <small>
+                  {rows.filter((r) => r.isin).length} di {rows.length} posizioni con ISIN
+                </small>
+              )}
+            </div>
+            {position ? (
+              <label>
+                Posizione
+                <select
+                  value={position.id}
+                  onChange={(e) => {
+                    select(e.target.value)
+                    setInput('')
+                  }}
+                >
+                  {rows.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name} · {row.id} · {row.currency}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <small>Cerca anche fuori dal portafoglio. Puoi salvare i listini con «Segui».</small>
+            )}
+            {position && (
+              <button className="secondary" onClick={() => search(position)}>
+                Trova {position.symbol} per nome
+              </button>
+            )}
+          </>
         )}
         <div className="instrument-actions">
-          <label>
-            ISIN dello strumento
-            <input
-              placeholder="Es. IT0003128367"
-              maxLength={12}
-              value={isin}
-              readOnly={!!position?.isin}
-              onChange={(e) => setInput(e.target.value.trim().toUpperCase())}
-            />
-          </label>
+          {item && item.isin ? (
+            <small>ISIN · {isin}</small>
+          ) : (
+            <label>
+              {item ? 'ISIN non disponibile nel catalogo · facoltativo' : 'ISIN · facoltativo'}
+              <input
+                placeholder="Es. IT0003128367"
+                maxLength={12}
+                value={isin}
+                readOnly={!item && !!position?.isin}
+                onChange={(e) => setInput(e.target.value.trim().toUpperCase())}
+              />
+            </label>
+          )}
           {position && (
             <button
               className="secondary"
-              disabled={!valid && !position.isin}
+              disabled={!valid || mismatch || (!!position.isin && !associated)}
               onClick={() => {
                 const next = position.isin ? undefined : isin
                 commit({
@@ -335,23 +400,34 @@ export function Instruments({
                 setInput('')
               }}
             >
-              {position.isin ? 'Scollega ISIN' : 'Salva ISIN sul dispositivo'}
+              {associated
+                ? 'Scollega ISIN'
+                : position.isin
+                  ? 'ISIN diverso già collegato'
+                  : item
+                    ? `Conferma ISIN per ${position.id}`
+                    : 'Salva ISIN sul dispositivo'}
             </button>
           )}
         </div>
         {isin && !valid && (
           <small className="amber">Verifica le 12 cifre e lettere, inclusa la cifra di controllo.</small>
         )}
-        {position && !position.isin && (
-          <small>
-            Usa l’ISIN del dossier titoli. Il controllo formale non verifica che il titolo sia quello
-            detenuto.
-          </small>
-        )}
       </section>
-      <Lookup key={`${position?.id}:${isin}`} isin={isin} enabled={enabled} position={position} />
-      <Lseg isin={isin} enabled={lseg} />
-      <Consob isin={isin} />
+      {valid && (
+        <Lookup
+          key={`${position?.id}:${isin}:${associated}`}
+          isin={isin}
+          enabled={enabled}
+          position={associated ? position : undefined}
+        />
+      )}
+      {valid && lseg && <Lseg isin={isin} enabled={lseg} />}
+      <details className="regulator">
+        <summary>Posizioni nette corte · CONSOB</summary>
+        <Consob isin={isin} />
+      </details>
+      {(!lseg || !enabled) && <small>Per i moduli professionali consulta Mercati → Fonti.</small>}
     </>
   )
 }

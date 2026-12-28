@@ -9,6 +9,7 @@ import { POST as instruments } from './api/instruments.ts'
 import { POST as lseg } from './api/lseg.ts'
 import { POST as calendar } from './api/calendar.ts'
 import { GET as eurostat } from './api/eurostat.ts'
+import { POST as directory } from './api/directory.ts'
 
 // Both local servers exercise exactly the same Request handlers as the hosted app.
 const routes = new Map([
@@ -21,6 +22,7 @@ const routes = new Map([
   ['POST /api/lseg', lseg],
   ['POST /api/calendar', calendar],
   ['GET /api/eurostat', eurostat],
+  ['POST /api/directory', directory],
 ])
 export async function api(req, res, next) {
   const handler = routes.get(`${req.method} ${req.url}`)
