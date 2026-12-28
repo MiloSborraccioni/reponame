@@ -7,6 +7,7 @@ import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'
+import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
 import { financialSeries } from './financialMetrics'
@@ -138,6 +139,7 @@ function Statements({
           {dateLabel(data.asOf)}
         </small>
       </div>
+      {!demo && <Intraday code={data.code} isin={data.isin} />}
       <div className="market-stats">
         {[...highlights, ['P/E', value(data.pe, '×')]].map(([k, v]) => (
           <div key={k}>
@@ -854,10 +856,18 @@ function Explorer({
 export function Markets(props: MarketProps) {
   return (
     <div className="markets">
-      <Explorer
-        key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
-        {...props}
-      />
+      <IntradayContext.Provider
+        value={{
+          market: props.services.market,
+          eulerpool: props.services.eulerpool,
+          quotes: props.feed.quotes,
+        }}
+      >
+        <Explorer
+          key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
+          {...props}
+        />
+      </IntradayContext.Provider>
     </div>
   )
 }

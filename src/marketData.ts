@@ -1,3 +1,22 @@
+import type { Quote } from './market.ts'
+
+export async function minutes(
+  codes: string[],
+  signal?: AbortSignal,
+): Promise<{ quotes: Quote[]; issue: string }> {
+  const response = await fetch('/api/minutes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codes }),
+    signal,
+  })
+  if (!response.headers.get('content-type')?.includes('application/json'))
+    throw Error('Verifica l’accesso alla versione web privata.')
+  const data = await response.json()
+  if (!response.ok || !Array.isArray(data.quotes)) throw Error(data.error || 'Nessun riscontro al minuto.')
+  return data
+}
+
 export class MarketError extends Error {
   status: number
   constructor(message: string, status: number) {

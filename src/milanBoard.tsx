@@ -4,6 +4,7 @@ import type { Equity } from '../server/directory'
 import { marketData } from './marketData'
 import type { MilanBoard } from './milan'
 import { localMatches } from './listingSearch'
+import { Intraday } from './intraday'
 import './milanBoard.css'
 
 const pageSize = 20
@@ -198,6 +199,7 @@ export function MilanList({
                   >
                     Eulerpool
                   </button>
+                  <Intraday code={item.symbol} isin={item.isin} />
                 </li>
               ))}
             </ul>

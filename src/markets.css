@@ -108,6 +108,27 @@
   line-height: 1.5;
   text-align: left;
 }
+.markets .intraday-check {
+  display: block;
+  grid-column: 1/-1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-block: 8px;
+}
+.markets .intraday-check summary {
+  cursor: pointer;
+  color: var(--cyan);
+  padding-block: 8px;
+}
+.markets .intraday-check small {
+  display: block;
+  line-height: 1.6;
+}
+.markets .intraday-check button {
+  min-height: 44px;
+  width: auto;
+  margin-right: 12px;
+}
 .fresh-summary {
   display: flex;
   flex-wrap: wrap;

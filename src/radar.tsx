@@ -8,6 +8,7 @@ import { CatalystsPanel } from './catalysts'
 import { TickerField } from './tickerField'
 import { AnalystNote } from './analystNote'
 import { priceNote } from './marketNotes'
+import { Intraday } from './intraday'
 import './radar.css'
 
 type Series = { code: string; history: Bar[] }
@@ -491,6 +492,8 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
             {busy ? 'Caricamento…' : 'Analizza'}
           </button>
         </form>
+        {!demo && <Intraday code={code} />}
+        {!demo && other !== code && <Intraday code={other} />}
         {code && other === code && (
           <small className="amber">Scegli due titoli diversi o cancella il secondo.</small>
         )}

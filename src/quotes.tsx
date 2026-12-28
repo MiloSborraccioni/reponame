@@ -20,7 +20,7 @@ import {
   type QuoteMap,
 } from './market'
 import { CoveragePanel } from './coveragePanel'
-import { marketData } from './marketData'
+import { marketData, minutes } from './marketData'
 import { useLive } from './useLive'
 import { regionOf } from './liveData'
 
@@ -38,20 +38,9 @@ const clock = (value: number) =>
     dateStyle: 'short',
     timeStyle: 'medium',
   })
-async function minutes(codes: string[], signal: AbortSignal): Promise<{ quotes: Quote[]; issue: string }> {
-  const response = await fetch('/api/minutes', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ codes }),
-    signal,
-  })
-  const data = await response.json()
-  if (!response.ok || !Array.isArray(data.quotes)) throw Error(data.error || 'Nessun riscontro al minuto.')
-  return data
-}
 export function useQuotes(book: Book, enabled: boolean) {
   const [session, setSession] = useState(() => ({ book, feed: savedFeed() }))
-  const [batch, setBatch] = useState<{ quotes: Quote[]; at: number }>()
+  const [batch, setBatch] = useState<Quote[]>([])
   const [message, setMessage] = useState('')
   const [nonce, retry] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -61,7 +50,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   const changed = !book.demo && !!feed?.suspended
   const active = enabled && !book.demo && !changed ? feed : null
   const live = useLive(active, savedFeed)
-  const [recovered, recover] = useState<{ feed: Feed; quote: Quote; at: number }[]>([])
+  const [recovered, recover] = useState<{ feed: Feed; quote: Quote }[]>([])
   // Radar still needs suggestions for every holding. Only active.mapping may be sent automatically.
   const mapping = feedMapping(book, active?.mapping)
   useEffect(() => {
@@ -86,7 +75,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     function reset(e: StorageEvent) {
       if (e.key === sessionKey || e.key === null) {
         setSession((current) => ({ ...current, feed: null }))
-        setBatch(undefined)
+        setBatch([])
       }
     }
     window.addEventListener('storage', reset)
@@ -118,7 +107,7 @@ export function useQuotes(book: Book, enabled: boolean) {
         return
       }
     }
-    setBatch(undefined)
+    setBatch([])
     setMessage('')
     setSession({ book, feed: config })
   }
@@ -166,9 +155,7 @@ export function useQuotes(book: Book, enabled: boolean) {
           const at = Date.now()
           setBatch((prev) => {
             const fresh = new Map(
-              (prev?.quotes ?? [])
-                .filter((q) => codes.includes(q.code) && intradayQuote(q, at))
-                .map((q) => [q.code, q]),
+              prev.filter((q) => codes.includes(q.code) && intradayQuote(q, at)).map((q) => [q.code, q]),
             )
             for (const q of quotes)
               if (
@@ -177,7 +164,7 @@ export function useQuotes(book: Book, enabled: boolean) {
                 (fresh.get(q.code)?.timestamp ?? 0) <= q.timestamp
               )
                 fresh.set(q.code, q)
-            return { at, quotes: [...fresh.values()] }
+            return [...fresh.values()]
           })
           setTime(at)
           setMessage(issue)
@@ -206,8 +193,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   // Keep fresh survivor prices during the post-sale refresh, never those of removed listings.
   const codes = new Set(Object.values(active?.mapping ?? {}))
   const now = Math.max(timestamp, Date.now())
-  const delayed =
-    active && batch ? batch.quotes.filter((q) => codes.has(q.code) && intradayQuote(q, now)) : []
+  const delayed = batch.filter((q) => codes.has(q.code) && intradayQuote(q, now))
   const observations = new Map(delayed.map((q) => [q.code, q]))
   for (const entry of recovered) {
     if (entry.feed !== active || !intradayQuote(entry.quote, now)) continue
@@ -272,7 +258,7 @@ export function useQuotes(book: Book, enabled: boolean) {
       if (active)
         recover((prev) => [
           ...prev.filter((entry) => entry.feed === active && entry.quote.code !== quote.code),
-          { feed: active, quote, at: Date.now() },
+          { feed: active, quote },
         ])
     },
     mapping,
@@ -480,14 +466,21 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
           Preseleziona fino a 50 titoli per peso
         </button>
       )}
-      {!book.demo && enabled && items.length <= 15 && (
-        <CoveragePanel
-          key={JSON.stringify(items)}
-          items={items}
-          disabled={!ready || feed.busy}
-          onConflict={feed.onConflict}
-        />
-      )}
+      {!book.demo &&
+        enabled &&
+        Array.from({ length: Math.max(1, Math.ceil(items.length / 15)) }, (_, i) => {
+          const group = items.slice(i * 15, i * 15 + 15)
+          return (
+            <div key={JSON.stringify(group)}>
+              {items.length > 15 && (
+                <small>
+                  Verifica facoltativa · gruppo {i + 1} · da {group[0].code} a {group.at(-1)?.code}
+                </small>
+              )}
+              <CoveragePanel items={group} disabled={!ready || feed.busy} onConflict={feed.onConflict} />
+            </div>
+          )
+        })}
       {book.demo && (
         <p>
           Importa le tue posizioni da Dati per attivare il flusso. La demo non usa il tuo abbonamento per
