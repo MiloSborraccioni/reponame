@@ -397,7 +397,7 @@ for (const engine of [webkit, chromium]) {
     assert.match(await europe.locator('details').innerText(), /XXX.MI/)
     await europe.getByLabel('Vista').selectOption('name')
     assert.equal(await europe.getByText(/Chiusure · fino/).count(), 0)
-    await europe.getByLabel('Piazza', { exact: true }).selectOption('AS')
+    await europe.getByRole('combobox', { name: 'Piazza' }).selectOption('AS')
     await europe.getByText(/Chiusure · fino/).click()
     await europe.getByText('1/2 chiusure').waitFor()
     await europe.getByText(/Senza due chiusure · 1/).click()
