@@ -624,6 +624,7 @@
     --mint: #046646;
     --red: #a1252a;
     --cyan: #105e78;
+    --accent-wash: #e2f2f8;
   }
   .studio[data-desk='1'] main :not(.logo, .logo *) {
     color: #15263b;
@@ -641,7 +642,7 @@
   }
   .studio[data-desk='1'] main button[aria-pressed='true'] {
     border: 1px solid #105e78;
-    background: #e2f2f8;
+    background: var(--accent-wash);
   }
   .studio[data-desk='1'] .positions table {
     font-size: 10px;
