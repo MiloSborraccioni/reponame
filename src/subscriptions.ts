@@ -5,16 +5,16 @@ export const providers = ['EODHD', 'Eulerpool', 'OpenAI'] as const
 export type Provider = (typeof providers)[number]
 export const checks = {
   EODHD: 'Conto e quota giornaliera',
-  Eulerpool: 'Metriche Prysmian · PRY.MI · EUR',
+  Eulerpool: 'Fondamentali · metriche PRY.MI · EUR',
   OpenAI: `Accesso al modello ${analystModel.name}`,
 }
 export const outcomes = {
   verified: 'Verifica riuscita',
   missing: 'Chiave assente o demo non ammessa',
   unauthorized: 'Credenziale rifiutata dal fornitore',
-  forbidden: 'Accesso negato a questa funzione',
-  limit: 'Limite di richieste raggiunto',
-  quota: 'Quota o credito insufficiente',
+  forbidden: 'Funzione non autorizzata · verifica piano e permessi',
+  limit: 'Troppe richieste · attendi prima di riprovare',
+  quota: 'Quota o credito insufficiente · controlla la fatturazione',
   exhausted: 'Accesso verificato · quota inclusa esaurita, controlla gli extra',
   unavailable: 'Servizio non raggiungibile',
   unsupported: 'Risorsa non disponibile per questo account',
@@ -23,10 +23,14 @@ export const outcomes = {
 }
 export const operations = {
   EODHD: 'Barra al minuto · PRY.MI',
-  Eulerpool: 'Ultimo scambio · PRY.MI',
+  Eulerpool: 'Prezzo intraday · last-trade · PRY.MI',
   OpenAI: `Generazione · ${analystModel.name}`,
 }
 export const results = {
+  unauthorized: outcomes.unauthorized,
+  forbidden: outcomes.forbidden,
+  limit: outcomes.limit,
+  quota: outcomes.quota,
   passed: 'Prova riuscita',
   outside: 'Fuori orario ordinario di Milano · prova sospesa',
   denied: 'Accesso operativo negato o quota raggiunta',
@@ -39,14 +43,18 @@ export type Check = {
   at: number
   remaining?: number
   limit?: number
+  daily?: number
+  used?: number
+  inputTokens?: number
+  outputTokens?: number
   operation?: keyof typeof results
   observedAt?: number
 }
 export type Report = Record<Provider, Check>
 const preference = 'meridian.autoPremiumCheck.v1'
 export function automaticPremiumCheck(storage: Pick<Storage, 'getItem'>) {
-  const value = storage.getItem(preference) ?? storage.getItem('meridian.autoEulerCheck.v1')
-  return value === null || value === 'yes'
+  // Legacy consent for one Eulerpool check does not cover paid generation.
+  return storage.getItem(preference) === 'yes'
 }
 export function savePremiumCheck(storage: Pick<Storage, 'setItem'>, enabled: boolean) {
   storage.setItem(preference, enabled ? 'yes' : 'no')
@@ -77,7 +85,16 @@ export function validReport(data: unknown, operational = false): data is Report 
           item.observedAt! <= item.at + 3000 &&
           item.at - item.observedAt! <= intradayLimit
         : item.observedAt === undefined) &&
-      [item.remaining, item.limit].every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0))
+      (item.daily === undefined || name === 'Eulerpool') &&
+      (item.used === undefined || name === 'EODHD') &&
+      ((item.inputTokens === undefined && item.outputTokens === undefined) ||
+        (name === 'OpenAI' &&
+          !!item.operation &&
+          item.inputTokens !== undefined &&
+          item.outputTokens !== undefined)) &&
+      [item.remaining, item.limit, item.daily, item.used, item.inputTokens, item.outputTokens].every(
+        (n) => n === undefined || (Number.isSafeInteger(n) && n >= 0),
+      )
     )
   })
 }

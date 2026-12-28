@@ -20,7 +20,9 @@ test('prova automatica su apertura privata: rispetta revoca e preferenza precede
       values.set(key, value)
     },
   }
-  assert.equal(automaticPremiumCheck(storage), true)
+  assert.equal(automaticPremiumCheck(storage), false)
+  values.set('meridian.autoEulerCheck.v1', 'yes')
+  assert.equal(automaticPremiumCheck(storage), false)
   values.set('meridian.autoEulerCheck.v1', 'no')
   assert.equal(automaticPremiumCheck(storage), false)
   savePremiumCheck(storage, true)
@@ -113,7 +115,7 @@ test('risposte 200 ambigue, permessi, limiti e assenza di rete non diventano ver
   t.mock.method(Date, 'now', () => start + 120000)
   const cases: [() => Response, string][] = [
     [() => Response.json({ error: 'invalid API key private' }), 'unauthorized'],
-    [() => Response.json({ message: 'quota exceeded private' }, { status: 403 }), 'limit'],
+    [() => Response.json({ message: 'quota exceeded private' }, { status: 403 }), 'quota'],
     [() => Response.json({ object: 'model', id: 'wrong' }), 'invalid'],
     [() => Response.json({ dailyRateLimit: 1, apiRequests: 1, apiRequestsDate: '2020-01-01' }), 'verified'],
     [() => Response.json({ isin: 'IT0004176001', currency: 'USD', valuation: { marketCap: 4 } }), 'invalid'],
@@ -295,8 +297,78 @@ test('una risposta incompleta, un modello diverso o un limite non certificano la
     Response.json({ ...base, model: `${analystModel.id}-2026-12-01` }),
   ]
   const mock = t.mock.method(globalThis, 'fetch', async () => responses.shift())
-  for (const operation of ['invalid', 'invalid', 'invalid', 'denied', 'passed']) {
+  for (const operation of ['invalid', 'invalid', 'invalid', 'limit', 'passed']) {
     assert.deepEqual(await exercise('OpenAI', 'fixture'), { operation })
   }
   assert.equal(mock.mock.callCount(), 5)
+})
+
+test('metriche abilitate, scambio negato dal piano e credito IA esaurito non attivano sostituzioni', async (t) => {
+  setup(t)
+  t.mock.method(Date, 'now', () => noon + 371 * 86400000)
+  delete process.env.EODHD_API_TOKEN
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('/metrics/'))
+      return Response.json(
+        { isin: 'IT0004176001', currency: 'EUR', valuation: { marketCap: 10 } },
+        { headers: { 'X-RateLimit-Remaining-Day': '9' } },
+      )
+    if (url.includes('/models/')) return Response.json({ object: 'model', id: analystModel.id })
+    if (url.includes('/last-trade/'))
+      return Response.json({ error: { code: 'plan_or_tier_required', message: 'private' } }, { status: 403 })
+    return Response.json({ error: { code: 'insufficient_quota', message: 'private' } }, { status: 429 })
+  })
+  const report = await (await POST(request({ operational: true }))).json()
+  assert.ok(validReport(report, true))
+  assert.equal(report.Eulerpool.state, 'verified')
+  assert.equal(report.Eulerpool.daily, 9)
+  assert.equal(report.Eulerpool.operation, 'forbidden')
+  assert.equal(report.OpenAI.operation, 'quota')
+  assert.doesNotMatch(JSON.stringify(report), /private/)
+  assert.equal(mock.mock.callCount(), 4)
+})
+
+test('l’uso di token è misurato anche su una generazione incompleta, mai stimato', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ status: 'incomplete', usage: { input_tokens: 11, output_tokens: 256, private: true } }),
+  )
+  assert.deepEqual(await exercise('OpenAI', 'fixture'), {
+    operation: 'invalid',
+    inputTokens: 11,
+    outputTokens: 256,
+  })
+})
+
+test('Latest è esplicito, privato e separato dalla diretta anche al limite dei 15 minuti', async (t) => {
+  setup(t)
+  t.mock.method(Date, 'now', () => noon + 400 * 86400000)
+  const ticker = 'PRY.MI'
+  const quote = {
+    ticker,
+    timestamp: (Date.now() - 900000) / 1000,
+    price: 55.55,
+    currency: 'EUR',
+    mic: 'XMIL',
+  }
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.eulerpool.com/api/1/market/quotes/latest?stocks=PRY.MI')
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer fixture-euler')
+    return Response.json({ [ticker]: quote })
+  })
+  const latest = { latest: ticker }
+  assert.equal((await POST(request(latest, 'cross-site'))).status, 403)
+  assert.equal((await POST(request({ ...latest, operational: true }))).status, 400)
+  assert.equal((await POST(request({ latest: 'PRY.MI&stocks=AAPL' }))).status, 400)
+  const res = await POST(request(latest))
+  assert.deepEqual(await res.json(), {
+    code: ticker,
+    ticker,
+    isin: 'IT0004176001',
+    timestamp: quote.timestamp * 1000,
+    price: 55.55,
+    currency: 'EUR',
+    source: 'Eulerpool · Quotes Latest',
+    delayed: true,
+  })
+  assert.equal(mock.mock.callCount(), 1)
 })

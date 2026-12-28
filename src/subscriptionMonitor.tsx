@@ -13,6 +13,7 @@ import {
   type Report,
 } from './subscriptions'
 import type { Quotes } from './quotes'
+import './diagnostics.css'
 
 const validity = 15 * 60_000
 function automatic() {
@@ -36,7 +37,8 @@ export function SubscriptionMonitor({
 }) {
   const [auto, setAuto] = useState(automatic)
   const [storageIssue, warn] = useState(false)
-  const [report, setReport] = useState<Report>()
+  const [history, record] = useState<Report[]>([])
+  const report = history[0]
   const [busy, wait] = useState(false)
   const [problem, fail] = useState('')
   const [expired, expire] = useState(false)
@@ -73,7 +75,7 @@ export function SubscriptionMonitor({
         throw Error()
       if (controller.signal.aborted) return
       deadline.current = expiresAt(data)
-      setReport(data)
+      record((previous) => [data, ...previous].slice(0, 8))
       expire(deadline.current <= Date.now())
     } catch {
       if (!controller.signal.aborted) fail('Controllo non riuscito. Verifica la connessione e riprova.')
@@ -153,9 +155,25 @@ export function SubscriptionMonitor({
           {!recent && <small>Ultimo controllo · risultati precedenti, non attuali</small>}
           <div className="sub-results">
             {providers.map((name) => {
-              const { state, at, remaining, limit, operation, observedAt } = report[name]
+              const {
+                state,
+                at,
+                remaining,
+                limit,
+                operation,
+                observedAt,
+                used,
+                daily,
+                inputTokens,
+                outputTokens,
+              } = report[name]
               return (
-                <div key={name}>
+                <div
+                  key={name}
+                  data-health={
+                    !recent ? 'old' : operation === 'passed' ? 'ok' : issues.includes(name) ? 'warn' : 'idle'
+                  }
+                >
                   <b>{name}</b>
                   <small>{checks[name]}</small>
                   <strong className={!recent ? '' : state === 'verified' ? 'green' : 'amber'}>
@@ -171,12 +189,33 @@ export function SubscriptionMonitor({
                       {limit !== undefined ? ` su ${limit.toLocaleString('it-IT')}` : ''} residue
                     </small>
                   )}
-                  {operation && (
+                  {remaining !== undefined && !!limit && (
+                    <meter min={0} max={limit} value={remaining} aria-label={`Quota residua ${name}`} />
+                  )}
+                  {daily !== undefined && (
+                    <small>Residue oggi all’accesso: {daily.toLocaleString('it-IT')}</small>
+                  )}
+                  {used !== undefined && <small>Consumo giornaliero: {used.toLocaleString('it-IT')}</small>}
+                  {name === 'EODHD' && state === 'verified' && remaining === undefined && (
+                    <small>Contatore giornaliero non aggiornato</small>
+                  )}
+                  {operation ? (
                     <div className="sub-operation">
                       <small>{operations[name]}</small>
                       <strong className={!recent ? '' : operation === 'passed' ? 'green' : 'amber'}>
                         {results[operation]}
                       </strong>
+                      {inputTokens !== undefined && (
+                        <small>
+                          Token della prova · {inputTokens} in ingresso / {outputTokens} in uscita
+                        </small>
+                      )}
+                      {name === 'Eulerpool' && operation === 'forbidden' && (
+                        <small>
+                          Le metriche restano accessibili. In Fonti puoi provare Latest separatamente, senza
+                          attivare la diretta.
+                        </small>
+                      )}
                       {observedAt && (
                         <small>
                           Dato delle{' '}
@@ -185,11 +224,43 @@ export function SubscriptionMonitor({
                         </small>
                       )}
                     </div>
+                  ) : (
+                    <div className="sub-operation">
+                      <small>{operations[name]} · non verificato</small>
+                    </div>
                   )}
                 </div>
               )
             })}
           </div>
+          <details className="check-history">
+            <summary>Cronologia e consumi · {history.length} controlli</summary>
+            <p>
+              Ultimi 8 controlli in questa scheda. I contatori sono istantanee del conto, non addebiti da
+              sommare. Importi e tariffe non comunicati: consulta la fattura del fornitore.
+            </p>
+            {history.map(({ EODHD, Eulerpool, OpenAI }, index) => (
+              <div key={index}>
+                <b>{new Date(OpenAI.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })} Roma</b>
+                <span>
+                  EODHD ·{' '}
+                  {EODHD.used === undefined ? outcomes[EODHD.state] : `${EODHD.used}/${EODHD.limit} usate`}
+                </span>
+                <span>
+                  Eulerpool ·{' '}
+                  {Eulerpool.remaining === undefined
+                    ? outcomes[Eulerpool.state]
+                    : `${Eulerpool.remaining} residue`}
+                  {Eulerpool.operation && ` · Scambio: ${results[Eulerpool.operation]}`}
+                </span>
+                <span>
+                  OpenAI · {OpenAI.operation ? results[OpenAI.operation] : outcomes[OpenAI.state]}
+                  {OpenAI.inputTokens !== undefined &&
+                    ` · ${OpenAI.inputTokens + OpenAI.outputTokens!} token`}
+                </span>
+              </div>
+            ))}
+          </details>
         </>
       )}
       <p>
@@ -224,13 +295,12 @@ export function SubscriptionMonitor({
               savePremiumCheck(localStorage, next)
               setAuto(next)
               warn(false)
-              if (next && (!recent || report?.Eulerpool.state === 'skipped')) void run(true)
             } catch {
               warn(true)
             }
           }}
         />
-        Esegui le prove operative a ogni apertura su questo dispositivo
+        Autorizzo le prove a consumo dalle prossime aperture su questo dispositivo
       </label>
       {storageIssue && <small role="alert">Preferenza non salvata. Controlla la memoria del browser.</small>}
       <small>
