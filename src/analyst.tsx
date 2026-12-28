@@ -17,7 +17,7 @@ import {
   Sparkles,
   type LucideIcon,
 } from 'lucide-react'
-import { dateLabel, fmt, pct, tone, type Analysis, type Book } from './book'
+import { dateLabel, fmt, pct, tone, type Analysis, type Book, type Position } from './book'
 import {
   impact,
   marketBrief,
@@ -268,8 +268,36 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
   )
 }
 
-function Focus({ b, book }: { b: Brief; book: Book }) {
-  const [id, select] = useState('')
+type StockResearch = { b: Brief; id: string; select: (id: string) => void; open: (s: Position) => void }
+function ThesisSelector({ b, id, select, open }: StockResearch) {
+  const chosen = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
+  if (!chosen) return null
+  const { s } = chosen
+  return (
+    <section className="panel pad thesis-selector">
+      <div>
+        <h2>
+          <Crosshair /> Comitato tesi
+        </h2>
+        <small>
+          Confronta la tesi con bilanci e valutazione. Metti alla prova la controtesi e scegli cosa aggiungere
+          alla bozza.
+        </small>
+      </div>
+      <select aria-label="Titolo per il comitato tesi" value={s.id} onChange={(e) => select(e.target.value)}>
+        {b.holdings.map(({ s }) => (
+          <option key={s.id} value={s.id}>
+            {s.id} · {s.name}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="primary" onClick={() => open(s)}>
+        Analizza {s.symbol} <ArrowRight size={16} />
+      </button>
+    </section>
+  )
+}
+function Focus({ b, book, id, select, open }: StockResearch & { book: Book }) {
   const [shock, setShock] = useState(-10)
   const chosen = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
   if (!chosen) return null
@@ -316,6 +344,9 @@ function Focus({ b, book }: { b: Brief; book: Book }) {
           ? `Scarto base ${pct(estimates[1].gap)} · Modello del ${dateLabel(book.models![s.id].date)}`
           : 'Nessuna valutazione salvata utilizzabile.'}
       </small>
+      <button type="button" className="text-button" onClick={() => open(s)}>
+        Rivedi la tesi di {s.symbol} →
+      </button>
     </section>
   )
 }
@@ -716,46 +747,53 @@ export function Analyst({
   series,
   news,
   enabled,
+  open,
 }: {
   book: Book
   stats: Analysis
   series: typeof ecb
   news: typeof releases
   enabled: boolean
+  open: (s: Position) => void
 }) {
   const [desk, select] = useState<Desk>('committee')
+  const [id, pick] = useState(() => stats.rows[0]?.id ?? '')
   const b = portfolioBrief(book, stats, flag)
+  const research = { b, id, select: pick, open }
   const markets = marketBrief(series, news)
   const evidence = committeeEvidence(book, b)
   const report = deskBrief(desk, b, book, evidence)
   return (
-    <div className="analyst">
-      <CommitteePanel {...{ desk, select, book, report }}>
-        {desk === 'macro' && <References markets={markets} />}
-        {desk !== 'macro' && desk !== 'risk' && (
-          <ModelReferences book={book} desk={desk} models={evidence.models} />
+    <>
+      <ThesisSelector {...research} />
+      <div className="analyst">
+        <CommitteePanel {...{ desk, select, book, report }}>
+          {desk === 'macro' && <References markets={markets} />}
+          {desk !== 'macro' && desk !== 'risk' && (
+            <ModelReferences book={book} desk={desk} models={evidence.models} />
+          )}
+        </CommitteePanel>
+        {enabled ? (
+          <Assistant {...{ b, markets, evidence, desk }} prompt={report.prompt} />
+        ) : (
+          <>
+            <section className="panel pad cm-online">
+              <h2>
+                <ShieldCheck /> Modalità locale
+              </h2>
+              <small>
+                Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. Per consultare{' '}
+                {analystModel.name} serve una chiave API OpenAI abilitata.
+              </small>
+            </section>
+            <SignalMixer b={b} />
+          </>
         )}
-      </CommitteePanel>
-      {enabled ? (
-        <Assistant {...{ b, markets, evidence, desk }} prompt={report.prompt} />
-      ) : (
-        <>
-          <section className="panel pad cm-online">
-            <h2>
-              <ShieldCheck /> Modalità locale
-            </h2>
-            <small>
-              Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. Per consultare{' '}
-              {analystModel.name} serve una chiave API OpenAI abilitata.
-            </small>
-          </section>
-          <SignalMixer b={b} />
-        </>
-      )}
-      <Briefing b={b} book={book} markets={markets} />
-      <div className="brief-side">
-        <Focus b={b} book={book} />
+        <Briefing b={b} book={book} markets={markets} />
+        <div className="brief-side">
+          <Focus {...research} book={book} />
+        </div>
       </div>
-    </div>
+    </>
   )
 }

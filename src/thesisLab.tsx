@@ -28,6 +28,7 @@ import './thesisLab.css'
 
 type Props = {
   book: Book
+  expanded?: boolean
   s: Position
   thesis: Thesis
   apply: (next: Thesis) => void
@@ -120,7 +121,7 @@ export function ThesisLab(props: Props) {
   return <Session key={key} {...props} />
 }
 
-function Session({ book, s, thesis, apply, services }: Props) {
+function Session({ book, s, thesis, apply, services, expanded }: Props) {
   const [reports, setReports] = useState<Statements>()
   const [choices, setChoices] = useState<Choices>(defaults)
   const [consent, setConsent] = useState('')
@@ -251,7 +252,7 @@ function Session({ book, s, thesis, apply, services }: Props) {
     </button>
   )
   return (
-    <details className="thesis-lab">
+    <details className="thesis-lab" open={expanded}>
       <summary>
         <ClipboardCheck size={19} />
         <span>

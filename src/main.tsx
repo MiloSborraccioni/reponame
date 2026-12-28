@@ -741,7 +741,7 @@ function App({ first }: { first: Book }) {
             clear={() => setFocus(undefined)}
           />
         )}
-        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news }} enabled={access.ai} />}
+        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale
@@ -772,6 +772,8 @@ function App({ first }: { first: Book }) {
           {dialog === 'Dossier' && chosen && (
             <Dossier
               {...props}
+              services={access}
+              expanded={page === 8}
               s={chosen}
               dirty={dirtyThesis}
               trade={() => {
