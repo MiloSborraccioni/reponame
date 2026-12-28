@@ -1,15 +1,138 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Layers, Send } from 'lucide-react'
 import { analystModel } from './analystModel'
 import { mandates, order, positions, sources, tokenCap, type Packet, type Role } from './committeeProtocol'
 import { runPanel, usageSummary, type Result, type Usage } from './committeeRun'
+import {
+  archiveTarget,
+  deleteResearch,
+  loadResearch,
+  saveResearch,
+  type SavedResearch,
+} from './committeeArchive'
+
+function LocalResearch({
+  snapshot,
+  dossier,
+  disabled,
+  rows,
+  attempts,
+  restore,
+}: {
+  snapshot?: Packet
+  dossier: string
+  disabled: boolean
+  rows: Result[]
+  attempts: Usage[]
+  restore: (research: SavedResearch) => void
+}) {
+  const [target, setTarget] = useState<Awaited<ReturnType<typeof archiveTarget>>>()
+  const [notice, notify] = useState('')
+  useEffect(() => {
+    if (!snapshot) return
+    let current = true
+    archiveTarget(snapshot, dossier)
+      .then((value) => {
+        if (current) setTarget(value)
+      })
+      .catch(() => {
+        if (current) notify('Archivio non disponibile in questo browser.')
+      })
+    return () => {
+      current = false
+    }
+  }, [snapshot, dossier])
+  function act(action: 'save' | 'load' | 'remove' | 'clear') {
+    if (disabled && action !== 'clear') return
+    try {
+      if (action === 'clear') {
+        if (
+          !window.confirm('Eliminare tutte le copie locali del comitato, incluse quelle degli altri dossier?')
+        )
+          return
+        deleteResearch(localStorage)
+        notify('Archivio eliminato. Le risposte aperte restano in memoria.')
+      } else if (target && action === 'remove') {
+        deleteResearch(localStorage, target)
+        notify('Copia eliminata. Le risposte aperte restano in memoria.')
+      } else if (target && action === 'load') {
+        const data = loadResearch(localStorage, target)
+        if (!data) return notify('Nessuna copia valida per questi dati esatti.')
+        restore(data)
+      } else if (target && action === 'save') {
+        const agreed = window.confirm(
+          `Salvare ${rows.length} pareri, consumi e impronta dei dati in chiaro nel browser? Chi usa questo profilo può leggerli. Sostituisce la copia per questi dati.`,
+        )
+        if (!agreed) return
+        notify(
+          saveResearch(localStorage, target, agreed, rows, attempts)
+            ? 'Copia salvata in questo browser.'
+            : 'Copia non salvata: dati non validi.',
+        )
+      }
+    } catch {
+      notify('Archivio non accessibile. Verifica permessi e spazio del browser.')
+    }
+  }
+  return (
+    <details>
+      <summary>Archivio locale · Nessun invio</summary>
+      <div className="cr-body">
+        <small>
+          Solo su conferma: pareri anche parziali, modello, data, consumi e impronta dei dati. Nessuna copia
+          dell’anteprima. I pareri possono contenere informazioni private e restano leggibili nel browser fino
+          alla cancellazione.
+        </small>
+        {!snapshot ? (
+          <small>Prepara l’anteprima per riaprire una copia con gli stessi dati.</small>
+        ) : (
+          <>
+            {rows.length ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={disabled || !target}
+                onClick={() => act('save')}
+              >
+                Salva copia locale · {rows.length}/10
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary"
+                disabled={disabled || !target}
+                onClick={() => act('load')}
+              >
+                Ricarica pareri per questa anteprima
+              </button>
+            )}
+            <button
+              type="button"
+              className="text-button"
+              disabled={disabled || !target}
+              onClick={() => act('remove')}
+            >
+              Elimina copia per questa anteprima
+            </button>
+          </>
+        )}
+        <button type="button" className="text-button" onClick={() => act('clear')}>
+          Elimina tutte le copie del comitato
+        </button>
+        {notice && <small role="status">{notice}</small>}
+      </div>
+    </details>
+  )
+}
 
 export function CommitteeRoom({
   packet,
+  dossier = '',
   disabled,
   lock,
 }: {
   packet: Packet
+  dossier?: string
   disabled: boolean
   lock: (busy: boolean) => void
 }) {
@@ -19,6 +142,7 @@ export function CommitteeRoom({
   const [limit, setLimit] = useState(1)
   const [attempts, setAttempts] = useState<Usage[]>([])
   const [rows, setRows] = useState<Result[]>([])
+  const [restored, setRestored] = useState<SavedResearch>()
   const [active, inspect] = useState<Role>('research')
   const [stage, update] = useState('')
   const [error, message] = useState('')
@@ -129,6 +253,13 @@ export function CommitteeRoom({
                 ? 'In pausa · Riprendi con un nuovo consenso'
                 : 'Nessuna risposta')}
           {attempts.length > 0 && <small>{usageSummary(attempts)}</small>}
+          {restored && (
+            <small>
+              Copia locale · {restored.rows.length} pareri del{' '}
+              {new Date(restored.saved).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })} (Roma). Consumi
+              storici inclusi. Nessun invio per la riapertura.
+            </small>
+          )}
         </div>
         {rows.length > 1 && (
           <div>
@@ -170,6 +301,25 @@ export function CommitteeRoom({
             <p>{mandates[active][1]}</p>
           )}
         </article>
+        {!busy && (
+          <LocalResearch
+            key={`${!!snapshot}-${rows.length}`}
+            snapshot={snapshot}
+            dossier={dossier}
+            disabled={disabled}
+            rows={rows}
+            attempts={attempts}
+            restore={(data) => {
+              authorize(false)
+              setLimit(1)
+              message('')
+              setRows(data.rows)
+              setAttempts(data.attempts)
+              inspect(data.rows.at(-1)!.role)
+              setRestored(data)
+            }}
+          />
+        )}
         {!snapshot ? (
           <button
             type="button"
@@ -221,8 +371,8 @@ export function CommitteeRoom({
                       {limit === 1 ? 'Una richiesta a pagamento' : `Fino a ${limit} richieste a pagamento`},
                       massimo {limit * tokenCap} token in uscita per questa autorizzazione, ragionamento
                       incluso. Anche i dati ripetuti incidono sul costo. Store: false non garantisce
-                      conservazione zero. Chiudi il comitato per fermare gli invii successivi. I pareri
-                      restano disponibili solo in questa sessione e a dati invariati.
+                      conservazione zero. Chiudi il comitato per fermare gli invii successivi. Solo «Salva
+                      copia locale» conserva i pareri oltre questa sessione.
                     </small>
                     <label className="check">
                       <input
@@ -251,6 +401,7 @@ export function CommitteeRoom({
                   onClick={() => {
                     freeze(undefined)
                     setRows([])
+                    setRestored(undefined)
                     setAttempts([])
                     setLimit(1)
                     authorize(false)
@@ -258,7 +409,7 @@ export function CommitteeRoom({
                     inspect('research')
                   }}
                 >
-                  Cancella anteprima e pareri
+                  Chiudi sessione · Mantieni le copie locali
                 </button>
               </>
             )}

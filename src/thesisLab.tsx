@@ -7,6 +7,7 @@ import { marketDate } from './market'
 import type { Services } from './procurement'
 import { prioritizedReport } from './sourcePriority'
 import { changes, metrics, monitor } from './thesisMonitor'
+import { editSection, outline, sectionText } from './thesisLabFields'
 import { savedScenarios } from './valuationPaths'
 import {
   archivedPriceDate,
@@ -40,6 +41,47 @@ type Props = {
 type Field = keyof Draft
 type Answer = { review: Review; model: string; input: string }
 const defaults = { shareDraft: false, shareReports: false }
+
+function Outline({ thesis, apply, busy }: Pick<Props, 'thesis' | 'apply'> & { busy: boolean }) {
+  const filled = outline.filter((section) => sectionText(thesis, section).trim()).length
+  return (
+    <details>
+      <summary>
+        Traccia guidata · {filled}/{outline.length} voci
+      </summary>
+      <div className="tl-stack">
+        <small>
+          Scrivi i tuoi criteri, non ordini. Ogni voce aggiorna una riga della bozza in «Tesi» o «Indicatori».
+          Solo «Salva tesi» crea una revisione.
+        </small>
+        {outline.map((section) => {
+          const [field, label, hint] = section
+          return (
+            <label key={label} className="tl-field">
+              {label} · {draftFields[field]}
+              <small>{hint}</small>
+              <textarea
+                rows={2}
+                autoComplete="off"
+                spellCheck={false}
+                value={sectionText(thesis, section)}
+                disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault()
+                }}
+                onChange={(e) => apply(editSection(thesis, section, e.target.value))}
+              />
+            </label>
+          )
+        })}
+        <small>
+          Aggiorna la voce trimestrale a ogni pubblicazione e confrontala nel monitor con la revisione
+          precedente.
+        </small>
+      </div>
+    </details>
+  )
+}
 
 function Monitor({
   book,
@@ -417,6 +459,7 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
           <small>Il comitato usa il registro, anche se la testata mostra la quotazione in diretta.</small>
         </div>
         <Monitor {...{ book, s, thesis, apply, reports, busy }} modeled={!!model} />
+        <Outline {...{ thesis, apply, busy }} />
         {evidence.alerts.length > 0 && (
           <small className="amber">{evidence.alerts.join(' · ')}. Avvisi, non prove di invalidazione.</small>
         )}
@@ -593,6 +636,7 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
               <CommitteeRoom
                 key={JSON.stringify([fingerprint, input, choices])}
                 packet={{ scope: 'thesis', input, ...choices }}
+                dossier={JSON.stringify([s.id, s.isin, s.name, s.opened, s.exchange, s.currency])}
                 disabled={!!pending || !context}
                 lock={lock}
               />
