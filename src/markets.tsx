@@ -17,6 +17,8 @@ import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
+import { ReportCheck } from './reportCheck'
+import type { Pair } from './reconciliation'
 import { emptyTrial, EulerTrial } from './eulerTrial'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
@@ -85,7 +87,17 @@ const measures: Partial<Record<keyof Period, string>> = {
   operatingCash: 'Flusso operativo',
   fcf: 'Free cash flow',
 }
-function Statements({ data, demo }: { data: Report; demo: boolean }) {
+function Statements({
+  data,
+  demo,
+  pair,
+  save,
+}: {
+  data: Report
+  demo: boolean
+  pair?: Pair
+  save?: (pair: Pair) => void
+}) {
   const [annual, setAnnual] = useState(!data.quarterly.length && !!data.yearly.length)
   const [selection, pick] = useState<Period>()
   const reading = useRef<HTMLDivElement>(null)
@@ -133,6 +145,7 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
           </div>
         ))}
       </div>
+      {save && data.code.endsWith('.MI') && <ReportCheck base={data} pair={pair} save={save} />}
       <div className="statusrow">
         <div className="tabs">
           {['Trimestri', 'Esercizi'].map((label, i) => (
@@ -247,22 +260,26 @@ function Explorer({
 }: MarketProps) {
   const { market: enabled, institutional, lseg, eulerpool } = services
   const examples = !enabled && !eulerpool && book.demo
-  const [tab, setTab] = useState(initialTab)
+  const firstTab = initialTab === 'Eulerpool' ? 'Opportunità' : initialTab
+  const [tab, setTab] = useState(firstTab)
   const [radar, selectRadar] = useState(() =>
     examples ? radarCodes?.map((_, i) => demo[i].code) : radarCodes,
   )
   const [listingDetail, inspect] = useState<Equity>()
   useEffect(() => {
-    setTab(initialTab)
-  }, [initialTab, focus])
+    setTab(firstTab)
+  }, [firstTab, focus])
   const [venue, setVenue] = useState('MI')
   // Mount the catalog only on demand, then keep its page, search and prices when switching back.
   const [catalog, setCatalog] = useState<boolean>()
   const milan = (enabled || eulerpool) && venue === 'MI'
-  const [trialMode, setTrialMode] = useState(false)
+  const [trialMode, setTrialMode] = useState(initialTab === 'Eulerpool')
   const [trial, setTrial] = useState(emptyTrial)
   const [trialQuery, setTrialQuery] = useState('PRY.MI')
   const [trialReport, setTrialReport] = useState<Report>()
+  const [pairs, setPairs] = useState<Record<string, Pair>>({})
+  const savePair =
+    enabled && eulerpool ? (pair: Pair) => setPairs((old) => ({ ...old, [pair.base.code]: pair })) : undefined
   const euler = milan && !catalog && (trialMode || !enabled)
   const [coverage, setCoverage] = useState<{
     received: number
@@ -346,6 +363,12 @@ function Explorer({
     warn('')
   }
   function openTrial(code?: string) {
+    if (venue !== 'MI') {
+      setVenue('MI')
+      setCoverage(undefined)
+      setRows(undefined)
+      setChecks({})
+    }
     if (code) setTrialQuery(code)
     setCatalog((current) => (current === undefined ? undefined : false))
     setTrialMode(true)
@@ -432,7 +455,23 @@ function Explorer({
           clear={clear}
         />
       )}
-      {tab === 'Fonti' && <Sources book={book} services={services} explore={() => setTab('Radar')} />}
+      {tab === 'Fonti' && (
+        <Sources
+          book={book}
+          services={services}
+          explore={() => setTab('Radar')}
+          navigate={(target) => {
+            if (target === 'Eulerpool') {
+              openTrial()
+              setTab('Opportunità')
+            } else {
+              if (target === 'Opportunità') switchMode()
+              setTab(target)
+            }
+            window.scrollTo(0, 0)
+          }}
+        />
+      )}
       {!enabled &&
         !examples &&
         !(tab === 'Opportunità' && eulerpool) &&
@@ -544,6 +583,7 @@ function Explorer({
               busy={busy}
               checking={wait}
               checks={trial.checks}
+              pairs={pairs}
               record={(code, result) =>
                 setTrial((old) => ({ ...old, checks: { ...old.checks, [code]: result } }))
               }
@@ -566,7 +606,12 @@ function Explorer({
               />
               {trialReport && (
                 <Modal title="Bilancio · Eulerpool" onClose={() => setTrialReport(undefined)}>
-                  <Statements data={trialReport} demo={false} />
+                  <Statements
+                    data={trialReport}
+                    demo={false}
+                    pair={pairs[trialReport.code]}
+                    save={savePair}
+                  />
                 </Modal>
               )}
             </Opportunities>
@@ -578,6 +623,7 @@ function Explorer({
               venue={venue}
               demo={examples}
               checks={checks}
+              pairs={pairs}
               record={(code, result) => setChecks((old) => ({ ...old, [code]: result }))}
               checking={wait}
               busy={busy}
@@ -684,7 +730,13 @@ function Explorer({
               >
                 Storico e notizie · {report.code} <ArrowUpRight size={16} />
               </button>
-              <Statements key={report.code} data={report} demo={examples} />
+              <Statements
+                key={report.code}
+                data={report}
+                demo={examples}
+                pair={pairs[report.code]}
+                save={savePair}
+              />
             </>
           )}
         </>

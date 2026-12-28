@@ -27,6 +27,7 @@ import {
   type Book,
   type Position,
   analyze,
+  today,
   makeBook,
   readCSV,
   dateLabel,
@@ -50,9 +51,11 @@ import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
 import { Modal, TradeForm, Dossier, DataForm } from './forms'
-import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Alerts, Metric, flag } from './panels'
+import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
 import './cockpit.css'
 import { Desk } from './desk'
+import { Pulse, ReviewQueue } from './pulse'
+import { agenda } from './priorities'
 import { Skyline } from './skyline'
 import './navigation.css'
 import './analystNote.css'
@@ -376,7 +379,9 @@ function App({ first }: { first: Book }) {
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   }, [])
-  const count = stats.rows.filter((s) => flag(s, book.theses[s.id])).length
+  const day = today()
+  const plan = useMemo(() => agenda(stats.rows, book.theses, day), [stats, book.theses, day])
+  const count = plan.active
   const view = { book, stats, open },
     props = { book, commit }
   return (
@@ -493,6 +498,29 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
+            <Pulse
+              stats={stats}
+              plan={plan}
+              hidden={hidden}
+              open={open}
+              reviews={() => show('Avvisi')}
+              stress={(sector) => {
+                go(3)
+                setShock({ sector, move: -10 })
+              }}
+              source={
+                access.eulerpool
+                  ? 'Milano · Eulerpool'
+                  : access.market
+                    ? 'Listini · EODHD'
+                    : book.demo
+                      ? 'Simulazione'
+                      : 'Fonti di mercato'
+              }
+              discover={() =>
+                go(7, access.eulerpool ? 'Eulerpool' : access.market || book.demo ? 'Opportunità' : 'Fonti')
+              }
+            />
             <Desk
               stats={stats}
               hidden={hidden}
@@ -508,7 +536,7 @@ function App({ first }: { first: Book }) {
               }}
               macro={() => go(4)}
               analyst={() => go(8)}
-              radarDemo={book.demo && !access.market}
+              radarDemo={book.demo && !access.market && !access.eulerpool}
               radar={(selected, peer) => {
                 go(7, 'Radar')
                 const ticker = (s: Position) => feed.mapping[s.id]
@@ -641,7 +669,7 @@ function App({ first }: { first: Book }) {
             <DataForm {...props} privateOpening={privateOpening} fx={series[0].points.at(-1)!} />
           )}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
-          {dialog === 'Avvisi' && <Alerts {...view} />}
+          {dialog === 'Avvisi' && <ReviewQueue plan={plan} open={open} />}
           {dialog === 'Menu' && (
             <div className="section-launcher">
               {sections.map(({ name, icon: Icon, hint }, i) => (

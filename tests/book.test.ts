@@ -75,6 +75,58 @@ test('acquisti al costo medio ponderato incluse spese, dividendi senza riduzione
   close(next.trades[0].cash, 12)
   close(next.trades[0].realized, 12)
 })
+test('quote frazionarie: accetta solo lo scarto numerico, senza eliminare piccole quantità reali', () => {
+  const initial = makeBook([{ ...rows[1], quantity: 0.3 }], 1.25, date, date)
+  const partial = execute(initial, { ...trade, qty: 0.1 })
+  assert.equal(execute(partial, { ...trade, qty: 0.2 }).stocks.length, 0)
+  assert.throws(() => execute(partial, { ...trade, qty: 0.2000000001 }), /Quantità superiore/)
+  assert.ok(execute(partial, { ...trade, qty: 0.2 - 1e-11 }).stocks[0].quantity > 0)
+})
+test('la ricerca segue un rientro verificato, non un ticker riciclato o un archivio senza ISIN', () => {
+  const original = { ...rows[1], isin: 'IT0003128367' }
+  const id = trade.symbol
+  const thesis = {
+    strategy: '',
+    idea: 'Prima società',
+    state: '',
+    watch: '',
+    invalid: '',
+    review: date,
+    floor: '10',
+    target: '35',
+  }
+  const model = { eps: 2, multiple: 20, growth: 10, years: 5, discount: 10, date, source: 'Bilancio' }
+  const start = {
+    ...book,
+    stocks: [rows[0], original],
+    theses: { [id]: thesis },
+    models: { [id]: model },
+    revisions: { [id]: [{ ...thesis, date }] },
+  }
+  for (const closed of [execute(start, { ...trade, qty: 4 }), updated(start, [rows[0]], 1.25, date, date)]) {
+    assert.deepEqual(closed.theses, {})
+    for (const other of [
+      { ...original, isin: 'IT0003132476' },
+      rows[1],
+      { ...original, currency: 'EUR' as const },
+    ]) {
+      const next = execute(closed, { ...trade, type: 'Acquisto' }, other)
+      assert.equal(next.theses[id], undefined)
+      assert.equal(next.models?.[id], undefined)
+      assert.equal(next.revisions?.[id], undefined)
+      assert.deepEqual(next.archivedResearch?.[0].revisions, start.revisions[id])
+    }
+    const restored = updated(closed, start.stocks, 1.25, date, date)
+    assert.deepEqual(restored.theses, start.theses)
+    assert.deepEqual(restored.models, start.models)
+    assert.deepEqual(restored.revisions, start.revisions)
+    assert.deepEqual(restored.archivedResearch, [])
+  }
+  const legacy = updated({ ...start, stocks: [rows[0]] }, start.stocks, 1.25, date, date)
+  assert.equal(legacy.theses[id], undefined)
+  assert.equal(legacy.archivedResearch?.[0].thesis, thesis)
+  assert.equal(start.theses[id], thesis)
+})
 test('shock congiunto di settore e valuta', () => {
   const impacts = stress(analyze(book).rows, 'Industria', -20, -10)
   close(impacts[0].impact, 0)

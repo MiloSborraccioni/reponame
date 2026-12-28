@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Download, ExternalLink, Library } from 'lucide-react'
+import { ArrowRight, Copy, Download, ExternalLink, Gauge, KeyRound, Library } from 'lucide-react'
 import {
   calendarRequest,
   coverage,
@@ -16,16 +16,6 @@ import { saveFile } from './forms'
 import './sources.css'
 
 const products = [
-  [
-    'market',
-    'EODHD',
-    'https://eodhd.com/commercial-pricing',
-    'Prezzi e Radar',
-    'Prova Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Prezzi azionari differiti di circa 15–20 minuti. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Chiedi conferma del supplemento server.',
-    'Mercati → Quotazioni · conferma codici, sedi e valute',
-    'EODHD_API_TOKEN',
-    'Piani aziendali e prova',
-  ],
   [
     'institutional',
     'FactSet',
@@ -69,7 +59,6 @@ const products = [
 ] as const
 
 const letters: Partial<Record<keyof Services, string>> = {
-  market: quotesRequest,
   lseg: trialRequest,
   calendar: calendarRequest,
   institutional: factsetRequest,
@@ -108,7 +97,56 @@ function Letter({ text, provider }: { text: string; provider: string }) {
   )
 }
 
-function CheckEod({ explore }: { explore: () => void }) {
+function Configuration({ keys }: { keys: string }) {
+  return (
+    <>
+      <code>{keys}</code>
+      <p>
+        Inserisci le credenziali solo in{' '}
+        <a href="https://cursor.com/dashboard/apps/security/secrets" target="_blank" rel="noreferrer">
+          App Secrets
+        </a>{' '}
+        e riapri Meridian dopo l’aggiornamento. Non inviarle in chat.
+      </p>
+    </>
+  )
+}
+
+function KeyStatus({ configured }: { configured: boolean }) {
+  return (
+    <small className="source-key" data-configured={configured}>
+      <KeyRound aria-hidden size={14} />
+      {configured ? 'Chiave configurata' : 'Non disponibile qui'}
+    </small>
+  )
+}
+
+export function EodUsage({ used, limit, date }: Usage) {
+  return (
+    <div className="source-usage" role="status">
+      <strong>
+        {fmt(used, 0)} / {fmt(limit, 0)} chiamate
+      </strong>
+      <meter
+        aria-label="Quota giornaliera EODHD utilizzata"
+        min={0}
+        max={limit}
+        value={Math.min(used, limit)}
+      />
+      <small>Intero account · {date ? `contatore del ${dateLabel(date)} (UTC)` : 'data non indicata'}</small>
+      {used >= limit && <small className="amber">Il contatore ha raggiunto il limite giornaliero.</small>}
+    </div>
+  )
+}
+
+type SourcesProps = {
+  book: Book
+  services: Services
+  explore: () => void
+  navigate?: (tab: 'Opportunità' | 'Quotazioni' | 'Eulerpool') => void
+}
+
+function EodControls({ explore, navigate }: Pick<SourcesProps, 'explore' | 'navigate'>) {
   const [result, set] = useState<Usage>()
   const [busy, wait] = useState(false)
   const [error, warn] = useState('')
@@ -126,55 +164,137 @@ function CheckEod({ explore }: { explore: () => void }) {
   }
   return (
     <>
-      <div className="letter-actions">
-        <button className="secondary" disabled={busy} onClick={check}>
-          {busy ? 'Verifica…' : 'Verifica EODHD'}
-        </button>
-        <button className="primary" onClick={explore}>
+      <div className="source-actions">
+        {navigate && (
+          <>
+            <button className="primary" onClick={() => navigate('Quotazioni')}>
+              Quotazioni <ArrowRight aria-hidden />
+            </button>
+            <button className="secondary" onClick={() => navigate('Opportunità')}>
+              Opportunità
+            </button>
+          </>
+        )}
+        <button className="secondary" onClick={explore}>
           Apri Radar
         </button>
+        <button className="secondary" disabled={busy} aria-busy={busy} onClick={check}>
+          <Gauge aria-hidden />
+          {busy ? 'Verifica…' : 'Verifica quota'}
+        </button>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {result && (
-        <div role="status">
-          <strong className="green">EODHD risponde</strong> · {fmt(result.used, 0)} / {fmt(result.limit, 0)}{' '}
-          chiamate
-          <small>
-            Intero account ·{' '}
-            {result.date ? `contatore del ${dateLabel(result.date)} (UTC)` : 'data non indicata'}. La verifica
-            non conferma la copertura dei singoli titoli.
-          </small>
-        </div>
+      <small>La verifica della quota legge solo i consumi dell’account, senza inviare titoli.</small>
+      {error && (
+        <p className="error" role="alert">
+          Quota non disponibile. {error}
+        </p>
       )}
-      <small>
-        La verifica legge solo i consumi, senza inviare titoli. Licenza personale per investimenti propri; per
-        la holding occorrono diritti aziendali.
-      </small>
+      {result && <EodUsage {...result} />}
     </>
   )
 }
 
-export function Sources({
-  book,
-  services,
-  explore,
-}: {
-  book: Book
-  services: Services
-  explore: () => void
-}) {
-  const [preview, setPreview] = useState(false)
+export function Sources({ book, services, explore, navigate }: SourcesProps) {
   const [index, select] = useState(0)
   const [key, name, url, , text, where, keys, cta] = products[index]
   const request = letters[key]
-  const { count, csv } = coverage(book)
   return (
     <>
+      <div className="source-desk">
+        <small>Web privata · Chiave e quota non confermano la copertura dei singoli titoli.</small>
+        <section className="panel pad source-plan" aria-label="EODHD">
+          <div className="panel-title">
+            <h2>EODHD</h2>
+            <KeyStatus configured={services.market} />
+          </div>
+          <p>Prezzi del portafoglio, storico e notizie in Radar, selezione in Opportunità e bilanci.</p>
+          {services.market ? (
+            <>
+              <small>
+                {book.demo
+                  ? 'Per verificare la copertura in Quotazioni, importa prima le posizioni da Dati.'
+                  : 'Quotazioni → Verifica copertura · fino a 6 richieste per ticker al clic.'}
+              </small>
+              <EodControls explore={explore} navigate={navigate} />
+            </>
+          ) : (
+            <small>Per attivare i controlli, verifica la chiave e l’accesso alla versione web privata.</small>
+          )}
+          <details>
+            <summary>Configura EODHD · piani e richiesta di prova</summary>
+            <div className="source-setup">
+              <Configuration keys="EODHD_API_TOKEN" />
+              <p>
+                In Quotazioni conferma codici, sedi e valute. Dopo l’attivazione: fino a 15 posizioni ogni 15
+                minuti con app visibile, a cambio fisso. A Milano si cerca prima il prezzo differito Euronext,
+                che non prova la copertura EODHD.
+              </p>
+              <p>
+                Licenza personale per investimenti propri. Per la holding chiedi Commercial Internal Use con
+                Live (Delayed), Fundamentals e Screener. Verifica ritardi e supplemento server.
+              </p>
+              <a
+                className="vendor-link"
+                href="https://eodhd.com/commercial-pricing"
+                rel="noreferrer"
+                target="_blank"
+              >
+                Piani aziendali e prova <ExternalLink size={15} />
+              </a>
+              <Letter text={quotesRequest} provider="eodhd" />
+            </div>
+          </details>
+        </section>
+        <section className="panel pad source-plan" aria-label="Eulerpool">
+          <div className="panel-title">
+            <h2>Eulerpool</h2>
+            <KeyStatus configured={services.eulerpool} />
+          </div>
+          <p>
+            Milano · Prezzi, multipli e bilanci su richiesta, anche senza EODHD. Non aggiorna il portafoglio.
+          </p>
+          <small>
+            {services.eulerpool
+              ? 'Opportunità → Prova Eulerpool · cerca un titolo e avvia l’analisi per verificarne i dati.'
+              : 'Verifica la chiave e l’accesso alla versione web privata per usare la prova in Opportunità.'}
+          </small>
+          <dl className="source-cost">
+            <div>
+              <dt>Analisi</dt>
+              <dd>Fino a 2 richieste</dd>
+            </div>
+            <div>
+              <dt>Bilancio</dt>
+              <dd>Fino a 4 richieste</dd>
+            </div>
+          </dl>
+          <small>Per titolo · La ricerca nel listino non consuma quota Eulerpool.</small>
+          {services.eulerpool && navigate && (
+            <button className="primary" onClick={() => navigate('Eulerpool')}>
+              Apri prova Eulerpool <ArrowRight aria-hidden />
+            </button>
+          )}
+          <details>
+            <summary>Configura Eulerpool · chiave di prova</summary>
+            <div className="source-setup">
+              <Configuration keys="EULERPOOL_API_TOKEN oppure EULERPOOL_API_KEY (ne basta una)" />
+              <a
+                className="vendor-link"
+                href="https://eulerpool.com/developers/quickstart"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Guida e chiave Eulerpool <ExternalLink size={15} />
+              </a>
+            </div>
+          </details>
+        </section>
+      </div>
       <section className="panel pad source-plan">
         <div className="panel-title">
           <h2>
             <Library size={18} />
-            Dati Premium
+            Altri servizi premium
           </h2>
           <small>Uso interno · web privata</small>
         </div>
@@ -190,10 +310,10 @@ export function Sources({
         <div className="panel-title">
           <h2>{name}</h2>
           <small className={services[key] ? 'green' : ''}>
-            {services[key] ? 'Credenziali presenti' : 'Non configurato'}
+            {services[key] ? 'Credenziali presenti' : 'Non disponibile qui'}
           </small>
         </div>
-        {key === 'market' && services.market ? <CheckEod explore={explore} /> : <p>{text}</p>}
+        <p>{text}</p>
         <a className="vendor-link" href={url} rel="noreferrer" target="_blank">
           {cta}
           <ExternalLink size={15} />
@@ -208,48 +328,14 @@ export function Sources({
             Chiavi del progetto API
           </a>
         )}
-        {request && <Letter key={key} text={request} provider={key === 'market' ? 'eodhd' : key} />}
+        {request && <Letter key={key} text={request} provider={key} />}
         <small>{where}</small>
         <details>
           <summary>Configurazione dopo l’acquisto</summary>
-          <p>
-            Inserisci le credenziali solo in{' '}
-            <a href="https://cursor.com/dashboard/apps/security/secrets" target="_blank" rel="noreferrer">
-              App Secrets
-            </a>{' '}
-            e riapri Meridian dopo l’aggiornamento. Non inviarle in chat. Verifica i dati con il fornitore.
-          </p>
-          <code>{keys}</code>
+          <Configuration keys={keys} />
         </details>
       </section>
-      {key === 'lseg' && (
-        <section className="panel pad source-plan">
-          <h2>Verifica copertura LSEG</h2>
-          <p>
-            La matrice facoltativa per LSEG elenca tutti i titoli con ISIN e listino validi, senza quantità,
-            pesi o prezzi. Controllala prima di inviarla. Meridian non spedisce nulla.
-          </p>
-          <div className="instrument-actions">
-            <button className="secondary" disabled={!count} onClick={() => setPreview(!preview)}>
-              {preview ? 'Nascondi' : 'Verifica'} elenco ISIN
-            </button>
-          </div>
-          <small>
-            {book.demo
-              ? 'Importa le posizioni per creare la matrice. I titoli demo sono esclusi.'
-              : `${count} di ${book.stocks.length} posizioni incluse. Completa gli ISIN mancanti in Titoli.`}
-          </small>
-          {preview && count > 0 && (
-            <div className="source-public">
-              <pre>{csv}</pre>
-              <button className="secondary" onClick={() => saveFile('meridian-copertura.csv', csv)}>
-                <Download size={16} />
-                Scarica matrice CSV
-              </button>
-            </div>
-          )}
-        </section>
-      )}
+      {key === 'lseg' && <LsegCoverage book={book} />}
       <section className="panel pad source-plan">
         <h2>Senza abbonamento</h2>
         <p>
@@ -265,5 +351,38 @@ export function Sources({
         </p>
       </section>
     </>
+  )
+}
+
+function LsegCoverage({ book }: { book: Book }) {
+  const [preview, setPreview] = useState(false)
+  const { count, csv } = coverage(book)
+  return (
+    <section className="panel pad source-plan">
+      <h2>Verifica copertura LSEG</h2>
+      <p>
+        La matrice facoltativa per LSEG elenca tutti i titoli con ISIN e listino validi, senza quantità, pesi
+        o prezzi. Controllala prima di inviarla. Meridian non spedisce nulla.
+      </p>
+      <div className="instrument-actions">
+        <button className="secondary" disabled={!count} onClick={() => setPreview(!preview)}>
+          {preview ? 'Nascondi' : 'Verifica'} elenco ISIN
+        </button>
+      </div>
+      <small>
+        {book.demo
+          ? 'Importa le posizioni per creare la matrice. I titoli demo sono esclusi.'
+          : `${count} di ${book.stocks.length} posizioni incluse. Completa gli ISIN mancanti in Titoli.`}
+      </small>
+      {preview && count > 0 && (
+        <div className="source-public">
+          <pre>{csv}</pre>
+          <button className="secondary" onClick={() => saveFile('meridian-copertura.csv', csv)}>
+            <Download size={16} />
+            Scarica matrice CSV
+          </button>
+        </div>
+      )}
+    </section>
   )
 }

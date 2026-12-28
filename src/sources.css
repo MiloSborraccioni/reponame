@@ -1,4 +1,70 @@
-.source-plan {
+.source-desk {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  line-height: 1.5;
+}
+.source-desk > small {
+  grid-column: 1 / -1;
+}
+.source-desk:has(details[open]) {
+  align-items: start;
+}
+.source-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--weak);
+  padding: 4px 9px;
+  border-radius: 16px;
+  font-weight: 550;
+}
+.source-key[data-configured='true'] {
+  background: #103749;
+  color: var(--cyan);
+}
+.source-actions,
+.source-cost {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.source-actions button {
+  padding-inline: 6px;
+}
+.source-cost div,
+.source-usage {
+  background: #081522;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.source-cost dt {
+  font-size: 12px;
+  color: var(--sub);
+}
+.source-cost dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-usage strong {
+  font-family: var(--mono);
+}
+.source-usage meter {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin-block: 4px;
+}
+.source-desk .source-plan {
+  gap: 10px;
+}
+.source-desk .source-plan > details {
+  border-top: 1px solid var(--line);
+}
+.source-plan,
+.source-setup {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -11,9 +77,23 @@
 }
 .source-plan .panel-title {
   gap: 6px;
+  flex-wrap: wrap;
 }
 .source-plan :is(a, summary) {
   color: var(--mint);
+}
+.source-plan :is(button, summary),
+.source-plan > a {
+  min-height: 44px;
+}
+.source-plan summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding-block: 12px;
+}
+.source-plan summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
 }
 .source-plan strong {
   font-size: 13px;
@@ -22,7 +102,7 @@
   font: 12px/1.55 var(--mono);
   color: var(--sub);
 }
-.source-plan details p {
+.source-plan details > p {
   margin-top: 10px;
 }
 .source-public {
@@ -39,7 +119,7 @@
 .providers {
   display: grid;
   gap: 6px;
-  grid-template-columns: repeat(auto-fit, minmax(min(45%, 175px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .providers button {
   flex-direction: column;
@@ -62,13 +142,10 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.source-plan .vendor-link,
-.letter-actions button {
-  min-height: 44px;
-}
 .source-plan .vendor-link {
-  color: #062335;
-  background: var(--cyan);
+  min-height: 44px;
+  color: var(--cyan);
+  background: #103749;
   border-radius: 8px;
   padding: 8px;
   font-weight: 600;
@@ -76,16 +153,12 @@
 .letter-actions button {
   flex: auto;
 }
-@media (max-width: 650px) {
-  .providers button:last-child {
-    grid-column: 1/-1;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    min-height: 44px;
+@media (max-width: 800px) {
+  .source-desk {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .providers button small {
-    font-size: 11px;
+  .providers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .lseg-table table {

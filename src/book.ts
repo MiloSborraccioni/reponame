@@ -47,6 +47,15 @@ export type Assumptions = {
   source: string
   date: string
 }
+type ArchivedResearch = {
+  id: string
+  name?: string
+  isin?: string
+  currency?: Stock['currency']
+  thesis?: Thesis
+  model?: Assumptions
+  revisions?: (Thesis & { date: string })[]
+}
 export type Book = {
   demo: boolean
   fromPhoto?: boolean
@@ -61,6 +70,7 @@ export type Book = {
   snapshots: { date: string; value: number }[]
   models?: Record<string, Assumptions>
   revisions?: Record<string, (Thesis & { date: string })[]>
+  archivedResearch?: ArchivedResearch[]
 }
 export const fmt = (n: number, digits = 2) =>
   n.toLocaleString('it-IT', {
@@ -214,6 +224,50 @@ function recordValue(book: Book) {
   snapshots.push({ date: book.asOf, value: analyze(book).nav })
   return { ...book, snapshots }
 }
+
+// A ticker can be reassigned. Keep closed research in the local archive,
+// but only reactivate it for a verified return of the same listing.
+function reconcileResearch(book: Book, stocks: Stock[]): Book {
+  const before = new Map(book.stocks.map((s) => [stockKey(s), s]))
+  const after = new Set(stocks.map(stockKey))
+  const theses = { ...book.theses }
+  const models = { ...book.models }
+  const revisions = { ...book.revisions }
+  const archive = [...(book.archivedResearch ?? [])]
+  const keys = new Set([...Object.keys(theses), ...Object.keys(models), ...Object.keys(revisions)])
+  let changed = false
+  for (const id of keys) {
+    const previous = before.get(id)
+    // Older archives can have research for a closed position but no recorded ISIN.
+    if (previous && after.has(id)) continue
+    archive.unshift({
+      id,
+      name: previous?.name,
+      isin: previous?.isin,
+      currency: previous?.currency,
+      thesis: theses[id],
+      model: models[id],
+      revisions: revisions[id],
+    })
+    delete theses[id]
+    delete models[id]
+    delete revisions[id]
+    changed = true
+  }
+  for (const s of stocks) {
+    const id = stockKey(s)
+    if (before.has(id) || !s.isin || !validIsin(s.isin)) continue
+    const i = archive.findIndex((old) => old.id === id && old.isin === s.isin && old.currency === s.currency)
+    if (i < 0) continue
+    const [entry] = archive.splice(i, 1)
+    if (entry.thesis) theses[id] = entry.thesis
+    if (entry.model) models[id] = entry.model
+    if (entry.revisions) revisions[id] = entry.revisions
+    changed = true
+  }
+  return changed ? { ...book, theses, models, revisions, archivedResearch: archive } : book
+}
+
 export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string, date: string) {
   if (book.asOf && date < book.asOf) throw Error('La data precede l’ultima rilevazione.')
   if (!positive(fx)) throw Error('Cambio EUR/USD non valido.')
@@ -229,7 +283,14 @@ export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string,
       ...(prev?.opened && !s.opened && { opened: prev.opened }),
     }
   })
-  return recordValue({ ...book, stocks: reconciled, fx, fxDate, asOf: date, quoteDate: date })
+  return recordValue({
+    ...reconcileResearch(book, reconciled),
+    stocks: reconciled,
+    fx,
+    fxDate,
+    asOf: date,
+    quoteDate: date,
+  })
 }
 
 // Snapshot accounting: the opening price already includes any historical costs.
@@ -245,8 +306,11 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
   const buy = t.type === 'Acquisto',
     div = t.type === 'Dividendo'
   const held = old?.quantity ?? 0
-  if (!buy && t.qty > held) throw Error('Quantità superiore alla posizione disponibile.')
-  const qty = held + (div ? 0 : buy ? t.qty : -t.qty)
+  // 0.3 − 0.1 is slightly smaller than 0.2. Only absorb round-off at
+  // the scale of this holding, never discard a fixed minimum quantity.
+  const full = Math.abs(held - t.qty) <= 2 * Number.EPSILON * held
+  if (!buy && t.qty > held && !full) throw Error('Quantità superiore alla posizione disponibile.')
+  const qty = div ? held : buy ? held + t.qty : full ? 0 : held - t.qty
   const gross = t.price * t.qty,
     fx = s.currency === 'USD' ? t.fx : 1
   const cash = ((buy ? -1 : 1) * gross - t.fee) / fx
@@ -258,10 +322,10 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
     cost: buy ? (held * s.cost + gross + t.fee) / qty : s.cost,
   }
   const stocks = book.stocks.filter((x) => stockKey(x) !== t.symbol)
-  if (qty > 1e-10) stocks.push(row)
+  if (qty > 0) stocks.push(row)
   const trades = [{ ...t, fx, name: s.name, currency: s.currency, cash, realized }, ...book.trades]
   return {
-    ...book,
+    ...reconcileResearch(book, stocks),
     trades,
     asOf: t.date,
     stocks: stocks.map((x) => ({ ...x, change: undefined, dayEUR: undefined })),

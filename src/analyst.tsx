@@ -29,7 +29,7 @@ import {
   type Markets,
 } from './brief'
 import { Modal } from './forms'
-import { flag } from './panels'
+import { flag } from './priorities'
 import type ecb from './ecb.json'
 import type releases from './news.json'
 import './analyst.css'

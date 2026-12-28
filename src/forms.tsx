@@ -406,6 +406,7 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
             {
               symbol: get('symbol').toUpperCase(),
               exchange: get('exchange').toUpperCase(),
+              isin: get('isin').toUpperCase(),
               name: get('name'),
               sector: get('sector'),
               currency: get('currency') as Stock['currency'],
@@ -474,6 +475,11 @@ export function TradeForm({ book, commit, initial }: { initial?: string } & Prop
               <input required name={key} />
             </label>
           ))}
+          <label>
+            ISIN · facoltativo
+            <input name="isin" maxLength={12} autoCapitalize="characters" autoCorrect="off" />
+            <small>Per riaprire il dossier servono lo stesso ISIN, borsa, ticker e valuta.</small>
+          </label>
           <label>
             Valuta
             <select name="currency">
@@ -654,6 +660,21 @@ export function Dossier({
         <input type="date" {...field('review')} />
       </label>
       <p>Le soglie generano avvisi locali sui prezzi caricati, non ordini automatici.</p>
+      {book.archivedResearch
+        ?.filter((entry) => entry.id === s.id)
+        .map((entry, i) => (
+          <details key={i}>
+            <summary>
+              Vecchio dossier separato · {entry.name || entry.id} · {entry.isin || 'ISIN non noto'}
+            </summary>
+            <p>Identità non confermata per la posizione attuale. Soglie e stime precedenti non applicate.</p>
+            {entry.thesis && <p>{entry.thesis.idea}</p>}
+            <p>
+              Revisioni: {entry.revisions?.length ?? 0} · Valutazione:{' '}
+              {entry.model ? dateLabel(entry.model.date) : 'assente'}. Dettagli nell’archivio JSON.
+            </p>
+          </details>
+        ))}
       <ErrorLine message={error} />
       <button className="primary">Salva tesi</button>
       {book.revisions?.[s.id]?.map((r, i) => (
