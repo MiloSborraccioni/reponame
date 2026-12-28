@@ -32,7 +32,7 @@ export async function marketData<T>(query: Record<string, unknown>, signal?: Abo
   const response = await measuredFetch(
     six
       ? 'SIX'
-      : query.action === 'officialSession' || query.action === 'milan'
+      : query.action === 'officialSession' || query.action === 'milan' || query.action === 'tradeBoard'
         ? 'Listini'
         : String(query.action).startsWith('euler')
           ? 'Eulerpool'

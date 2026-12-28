@@ -190,7 +190,12 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
   }
   // Public files do not consume either subscription's quota. Load once per
   // snapshot, including when the other providers have no credentials or data.
-  const listings = codes.filter((code) => officialSource(code) && !conflicts.has(code))
+  const listings = codes.filter(
+    (code) =>
+      officialSource(code) &&
+      !conflicts.has(code) &&
+      (/\.(MI|F|XETRA)$/.test(code) || needed(code, true) || needed(code, false)),
+  )
   if (!stop && listings.length) {
     try {
       const result = await marketData<{

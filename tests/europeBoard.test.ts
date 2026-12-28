@@ -1,0 +1,142 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { POST } from '../api/market.ts'
+import { cachedPair } from '../server/europe.ts'
+import { parseMilanFile } from '../server/milan.ts'
+import { strToU8, zipSync } from 'fflate'
+import { exchanges } from '../src/europe.ts'
+
+const at = Date.parse('2026-12-29T00:01:00+01:00')
+const send = (body: unknown) =>
+  POST(
+    new Request('https://localhost/api/market', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify(body),
+    }),
+  )
+test('Europa · 20 piazze selezionabili, solo richieste esplicite e senza simboli privati', async (t) => {
+  assert.equal(Object.keys(exchanges).length, 20)
+  const env = process.env
+  t.after(() => {
+    process.env = env
+  })
+  process.env = { ...env, EODHD_API_TOKEN: 'synthetic' }
+  t.mock.method(Date, 'now', () => at)
+  const calls: string[] = []
+  const isin = 'CH0012221716'
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const u = new URL(url)
+    calls.push(u.pathname)
+    assert.equal(u.hostname, 'eodhd.com')
+    assert.equal(options.redirect, 'error')
+    assert.equal(u.searchParams.has('symbols'), false)
+    assert.doesNotMatch(url, /synthetic|ABJ|CH001/)
+    if (u.pathname.includes('exchange-symbol-list'))
+      return Response.json(
+        ['ABJ', 'ZZZ', 'ALT', 'DUP', 'INCOMPLETE'].map((Code) => ({
+          Code,
+          Exchange: 'XETRA',
+          Type: 'Common Stock',
+          Currency: 'EUR',
+          Isin: Code === 'ABJ' ? isin : null,
+        })),
+      )
+    const date = u.searchParams.get('date') === '2026-12-28' ? '2026-12-28' : '2026-12-23'
+    const bar = {
+      exchange_short_name: 'XETRA',
+      date,
+      open: 100,
+      close: date === '2026-12-28' ? 105 : 100,
+      volume: 0,
+      adjusted_close: 900,
+    }
+    return Response.json([
+      { ...bar, code: 'ABJ' },
+      { ...bar, code: 'ALT', exchange_short_name: 'F' },
+      { ...bar, code: 'ZZZ', currency: 'CHF' },
+      { ...bar, code: 'DUP' },
+      { ...bar, code: 'DUP' },
+      { ...bar, code: 'INCOMPLETE', final: false },
+    ])
+  })
+  const query = { action: 'europeBoard', exchange: 'XETRA' }
+  for (const bad of [
+    { ...query, quantity: 1 },
+    { ...query, exchange: 'US' },
+    { ...query, exchange: 'constructor' },
+    { ...query, exchange: 'MI/../US' },
+    { action: 'tradeBoard', exchange: 'F' },
+  ])
+    assert.equal((await send(bad)).status, 400)
+  assert.equal(calls.length, 0)
+  const data = await (await send(query)).json()
+  assert.equal(data.rows.length, 5)
+  assert.equal(data.rows[0].volume, 0)
+  assert.equal(data.rows[0].close, 105)
+  assert.equal(data.rows[0].previous, 100)
+  assert.equal(data.prior, '2026-12-23')
+  for (const r of data.rows.slice(1)) assert.equal(r.close, null)
+  assert.equal(cachedPair('ABJ.XETRA', 'CH0038863350', at), undefined)
+  assert.equal(cachedPair('ABJ.XETRA', isin, at + 901000), undefined)
+  const res = await send({ action: 'sessionGroup', trade: false, codes: ['ABJ.XETRA'] })
+  assert.deepEqual((await res.json())[0].bars, [
+    { date: '2026-12-23', close: 100, isin },
+    { date: '2026-12-28', close: 105, isin },
+  ])
+  assert.equal(calls.length, 3)
+})
+
+test('Milano · prima della riapertura il riferimento effettivo oltre cinque giorni non scade a mezzanotte', () => {
+  const columns = [
+    'TradingDateTime',
+    'MifidInstrumentID',
+    'MifidPrice',
+    'MifidQuantity',
+    'MifidPriceNotation',
+    'MifidCurrency',
+    'MmtMarketMechanism',
+    'MmtNegotiationIndicator',
+    'MmtModificationIndicator',
+    'MmtBenchMarkIndicator',
+    'MmtContributionToPrice',
+    'Venue',
+    'MissingPrice',
+    'MmtContingentTransactionIndicator',
+    'x',
+    'y',
+    'z',
+    'p',
+    'q',
+    'r',
+  ]
+  const cells = [
+    '2026-12-23T14:00:00Z',
+    'CH0038863350',
+    '94',
+    '10',
+    'MONE',
+    'EUR',
+    '1',
+    '-',
+    '-',
+    '-',
+    '-',
+    'BGEM',
+    '',
+    '-',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+  ]
+  const file = Buffer.from(
+    zipSync({
+      'Trades_Equities.csv': strToU8('Euronext\n' + columns.join(',') + '\n"' + cells.join('","') + '"'),
+    }),
+  )
+  assert.equal(parseMilanFile(file, at).get('1NESN.MI')?.price, 94)
+  assert.equal(parseMilanFile(file, at + 10 * 3600000).size, 0)
+})

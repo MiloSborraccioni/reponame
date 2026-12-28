@@ -297,7 +297,10 @@ export function matchesPosition(q: Quote, stock: Stock) {
     )
   if (q.source !== 'Euronext') return true
   return (
-    q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)
+    /\.(MI|PA|AS|BR|LS)$/.test(q.code) &&
+    stock.currency === 'EUR' &&
+    !!q.isin &&
+    (!stock.isin || stock.isin === q.isin)
   )
 }
 

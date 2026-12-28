@@ -359,6 +359,7 @@ export class ProviderError extends Error {
 }
 
 const cache = new Map<string, { expires: number; result: Promise<unknown> }>()
+export { load as loadEod }
 async function load<T>(
   path: string,
   params: Record<string, string>,

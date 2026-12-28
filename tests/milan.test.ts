@@ -155,6 +155,7 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
       isin: enel,
       source: 'Euronext',
       trade: { price: 10.25, timestamp: now - 3600000 },
+      priorTrade: { price: 10.25, timestamp: now - 86400000 },
     },
   ])
   const prices = raw as Quote[]
@@ -192,6 +193,17 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
   assert.equal(analyze(book).nav, 16)
   book.stocks[0].isin = abb
   assert.equal(markedBook(book, feedMapping(book), recent, open), null)
+})
+
+test('Euronext · ISIN, MIC e valuta devono coincidere anche fra sedi dello stesso gruppo', () => {
+  const france = { MifidInstrumentID: 'FR0010208488', Venue: 'XPAR' }
+  const data = file(
+    trade(france),
+    trade({ ...france, Venue: 'XAMS', MifidPrice: '120', TradingDateTime: iso(1000) }),
+    trade({ ...france, MifidCurrency: 'USD', MifidPrice: '150', TradingDateTime: iso(500) }),
+  )
+  assert.equal(parseMilanFile(data, now, 'PA').get('ENGI.PA')?.price, 10.25)
+  assert.equal(parseMilanFile(data, now, 'MI').size, 0)
 })
 
 test('scambi per ISIN e segmento anche con duplicati; archivio precedente corrotto', async (t) => {

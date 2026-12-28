@@ -1,0 +1,84 @@
+.euro-board {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.euro-board .panel-title {
+  margin: 0;
+}
+.euro-board small {
+  display: block;
+  line-height: 1.5;
+}
+.euro-actions,
+.euro-nav {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.euro-actions label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 175px;
+  margin: 0;
+  min-width: 0;
+}
+.euro-actions :is(input, select, button),
+.euro-nav button {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+}
+.euro-nav {
+  justify-content: space-between;
+  align-items: center;
+}
+.euro-nav button {
+  width: 44px;
+}
+.euro-coverage {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 7px;
+  padding: 14px;
+  color: var(--mint);
+  background: linear-gradient(120deg, #113b4b, #091c30);
+  border: 1px solid #2b596d;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.euro-coverage span {
+  font-size: 13px;
+  text-align: right;
+}
+.euro-coverage meter,
+.euro-coverage small {
+  grid-column: 1/-1;
+  width: 100%;
+}
+.euro-board details {
+  border-top: 1px solid var(--line);
+}
+.euro-board summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.65fr) minmax(64px, auto);
+  gap: 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 9px 0;
+  cursor: pointer;
+}
+.euro-board summary span:first-child {
+  color: var(--cyan);
+}
+.euro-board summary :is(span:nth-child(2), b) {
+  text-align: right;
+}
+.euro-board details:not([open]) summary small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
