@@ -172,7 +172,7 @@ test('seduta: bastano le chiusure grezze, date duplicate escluse e nessun campo 
   })
   const query = { action: 'session', code: 'TEST.PA' }
   const result = await marketQuery(query)
-  const params = new URL(mock.mock.calls[0].arguments[0]).searchParams
+  const params = new URL(String(mock.mock.calls[0].arguments[0])).searchParams
   assert.deepEqual(result, [
     { date: params.get('from'), close: null },
     { date: params.get('to'), close: 15 },

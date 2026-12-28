@@ -79,6 +79,7 @@ test('il limite di quota blocca la coda e sospende il recupero automatico', asyn
   const fetches = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 429 }))
   const result = await minuteBatch(codes, 'fixture', new AbortController().signal)
   assert.equal(fetches.mock.callCount(), 4)
+  assert.equal(result.paused, true)
   assert.deepEqual(result.blocked, codes)
   assert.match(result.issue, /Limite/)
 })
