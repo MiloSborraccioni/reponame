@@ -86,6 +86,7 @@ import { ControlDeck } from './controlDeck'
 import { Bridge } from './bridge'
 import { DeskLinks } from './deskLinks'
 import { useForeground } from './foreground'
+import { SessionPanel, SessionSummary, useSession } from './sessionDesk'
 import './meridian.css'
 
 const sections = [
@@ -119,6 +120,7 @@ const groups: Record<number, string> = {
 }
 const mobilePages = [0, 1, 7, 8]
 type Dialog =
+  | 'Seduta'
   | 'Cerca'
   | 'Dati'
   | 'Dossier'
@@ -369,6 +371,11 @@ function App({ first }: { first: Book }) {
     [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
+  const session = useSession(book, stats, feed, access.market && !accessIssue)
+  function chart(id: string) {
+    go(7, 'Radar')
+    setRadarCodes([feed.mapping[id]])
+  }
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
@@ -913,6 +920,9 @@ function App({ first }: { first: Book }) {
                 macro={() => go(4)}
                 analyst={() => go(8)}
                 radarDemo={book.demo && !access.market && !access.eulerpool}
+                session={session}
+                showSession={() => show('Seduta')}
+                chart={chart}
                 radar={(selected, peer) => {
                   go(7, 'Radar')
                   const ticker = (s: Position) => feed.mapping[s.id]
@@ -969,9 +979,11 @@ function App({ first }: { first: Book }) {
                 value={<span className={tone(stats.pl)}>{signed(stats.pl)} €</span>}
               />
               <Metric
-                name="Seduta riportata"
+                name="Seduta"
                 value={
-                  stats.day == null ? '—' : <span className={tone(stats.day)}>{signed(stats.day)} €</span>
+                  <button onClick={() => show('Seduta')}>
+                    <SessionSummary session={session} hidden={hidden} />
+                  </button>
                 }
               />
             </div>
@@ -1070,6 +1082,14 @@ function App({ first }: { first: Book }) {
             if (leaveDossier()) show(null)
           }}
         >
+          {dialog === 'Seduta' && (
+            <SessionPanel
+              session={session}
+              hidden={hidden}
+              chart={chart}
+              configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
+            />
+          )}
           {dialog === 'Dossier' && chosen && (
             <Dossier
               {...props}

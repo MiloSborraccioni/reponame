@@ -393,7 +393,7 @@ function daily(code: string, full: boolean) {
       )
         close = { code, price, closeDate: date, timestamp: 0, previous: null }
     }
-    return { close, bars: full ? parseHistory(data, from, to) : [] }
+    return { close, bars: parseHistory(data, from, to) }
   })
 }
 
@@ -636,6 +636,8 @@ export function marketQuery(input: unknown) {
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
   if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
   if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
+  if (action === 'session' && validCode(code))
+    return daily(code, false).then(({ bars }) => bars.slice(-10).map(({ date, close }) => ({ date, close })))
   if (
     action === 'quotes' &&
     Array.isArray(codes) &&

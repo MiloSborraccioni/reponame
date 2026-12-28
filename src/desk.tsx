@@ -21,6 +21,7 @@ import { PriceOrigin } from './priceOrigin'
 import { scenario } from './scenario'
 import { Logo } from './visuals'
 import { CapitalWheel } from './capitalWheel'
+import { SessionSummary, type Session } from './sessionDesk'
 import './desk.css'
 
 const measures = ['Seduta', 'Dal carico', 'Peso'] as const
@@ -39,6 +40,9 @@ type Props = {
   analyst: () => void
   radar: (selected: Position, second?: Position) => void
   radarDemo: boolean
+  session: Session
+  showSession: () => void
+  chart: (id: string) => void
 }
 
 function Simulation({
@@ -140,11 +144,12 @@ export function Desk({
   analyst,
   radar,
   radarDemo,
+  session,
+  showSession,
+  chart,
 }: Props) {
   const { rows, nav, pl, basis } = stats
-  const [metric, measure] = useState<(typeof measures)[number]>(() =>
-    rows.some((s) => s.change != null) ? 'Seduta' : 'Peso',
-  )
+  const [metric, measure] = useState<(typeof measures)[number]>('Seduta')
   const [mode, changeMode] = useState<(typeof modes)[number]>('Titolo')
   const [active, pick] = useState('')
   const [other, pair] = useState('')
@@ -158,10 +163,11 @@ export function Desk({
   const second = comparing
     ? (rows.find((s) => s.id === other && s !== selected) ?? rows.find((s) => s !== selected))
     : undefined
-  const value = (s: Position) => (metric === 'Seduta' ? s.change : metric === 'Peso' ? s.weight : s.ret)
+  const value = (s: Position) =>
+    metric === 'Seduta' ? session.moves.get(s.id)?.change : metric === 'Peso' ? s.weight : s.ret
   function label(s: Position) {
     const v = value(s)
-    return v == null ? '—' : metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
+    return v == null ? 'n.d.' : metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
   }
   function signal(s: Position) {
     const v = value(s)
@@ -194,12 +200,18 @@ export function Desk({
               Valore titoli · {rows.length} {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
             <div className="amount">{amount(nav)}</div>
-            <div className="desk-gain">
-              <b className={tone(pl)}>
-                {hidden ? '•••' : signed(pl) + ' €'} · {pct((pl / basis) * 100)}
-              </b>{' '}
-              dal carico
-            </div>
+            {metric === 'Seduta' ? (
+              <button className="desk-gain" onClick={showSession}>
+                <SessionSummary session={session} hidden={hidden} />
+              </button>
+            ) : (
+              <div className="desk-gain">
+                <b className={tone(pl)}>
+                  {hidden ? '•••' : signed(pl) + ' €'} · {pct((pl / basis) * 100)}
+                </b>{' '}
+                dal carico
+              </div>
+            )}
           </div>
           <button className="desk-lens" onClick={() => setWheel(!wheel)}>
             {wheel ? (
@@ -220,6 +232,12 @@ export function Desk({
             </button>
           ))}
         </div>
+        {metric === 'Seduta' && (
+          <button className="day-detail" onClick={showSession}>
+            <span>{session.moves.get(selected.id)?.source ?? session.gaps.get(selected.id)}</span>
+            {session.gaps.size ? 'Recupera seduta' : 'Dettagli seduta'} ↗
+          </button>
+        )}
         {wheel ? (
           <CapitalWheel
             rows={rows}
@@ -299,8 +317,18 @@ export function Desk({
             <ChevronRight size={15} />
           </button>
         )}
+        <button className="radar-link" onClick={() => chart(selected.id)}>
+          <ChartNoAxesCombined size={17} />
+          Grafico e analisi · {selected.symbol}
+          <ChevronRight size={15} />
+        </button>
         {second ? (
-          <Compare a={selected} b={second} hidden={hidden} open={open} />
+          <Compare
+            a={{ ...selected, change: session.moves.get(selected.id)?.change }}
+            b={{ ...second, change: session.moves.get(second.id)?.change }}
+            hidden={hidden}
+            open={open}
+          />
         ) : mode === 'Simula' ? (
           <Simulation stats={stats} s={selected} hidden={hidden} stress={stress} />
         ) : (
