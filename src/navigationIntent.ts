@@ -56,6 +56,12 @@ export function matchHoldings<T extends { symbol: string; name: string }>(rows: 
   return rows.filter((s) =>
     [s.symbol, s.name].some((label) => {
       const name = normalize(label)
+      // Short tickers can be Italian words ("grafico su ASML", "apri il dossier di …").
+      if (
+        name.length === 1 ||
+        ['su', 'di', 'in', 'al', 'il', 'la', 'le', 'da', 'ai', 'un', 'per', 'con'].includes(name)
+      )
+        return text.trim() === name || question.split(/[^\p{L}\d]+/u).includes(name.toUpperCase())
       return name && text.includes(` ${name} `)
     }),
   )

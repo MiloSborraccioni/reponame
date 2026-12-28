@@ -249,10 +249,10 @@ export function Bridge({
       sync,
     ],
   ] as const
-  const movers = stats.rows
+  const ranked = stats.rows
     .filter((s) => session.moves.has(s.id))
-    .sort((a, b) => Math.abs(session.moves.get(b.id)!.change) - Math.abs(session.moves.get(a.id)!.change))
-    .slice(0, 4)
+    .sort((a, b) => session.moves.get(b.id)!.change - session.moves.get(a.id)!.change)
+  const movers = ranked.length > 4 ? [...ranked.slice(0, 2), ...ranked.slice(-2)] : ranked
   const scale = Math.max(0.01, ...movers.map((s) => Math.abs(session.moves.get(s.id)!.change)))
   return (
     <>
@@ -299,7 +299,7 @@ export function Bridge({
             <SessionSummary session={session} hidden={hidden} />
           </button>
           {movers.length ? (
-            <div className="session-movers">
+            <div className="session-movers" aria-label="Variazioni più alte e più basse">
               {movers.map((s) => {
                 const value = session.moves.get(s.id)!.change
                 return (
@@ -346,7 +346,9 @@ export function Bridge({
       <details className="all-tools">
         <summary>
           <LayoutGrid size={17} />8 strumenti della holding{' '}
-          <small>{alerts ? `${alerts} avvisi` : 'Dati, tesi, rischio e altro'}</small>
+          <small>
+            {alerts ? `${alerts} ${alerts === 1 ? 'avviso' : 'avvisi'}` : 'Dati, tesi, rischio e altro'}
+          </small>
         </summary>
         <div className="bridge-actions">
           {actions.map(([Icon, title, detail, run], i) => (

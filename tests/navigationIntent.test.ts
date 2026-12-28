@@ -14,6 +14,9 @@ test('destinazioni italiane senza rete, niente modifica e nessuna scelta arbitra
   ]
   assert.equal(matchHoldings(rows, 'mostrami ASML').length, 2)
   assert.equal(matchHoldings(rows, 'ASMLX').length, 0)
+  const su = { symbol: 'SU', name: 'Schneider Electric' }
+  assert.deepEqual(matchHoldings([su, ...rows], 'grafico su ASML'), rows)
+  assert.deepEqual(matchHoldings([su, ...rows], 'grafico di SU'), [su])
   for (const value of ['non-json', '{"destination":"compra"}', '{"destination":"tesi","url":"external"}'])
     assert.equal(parseDestination(value), 'nessuna')
 })
