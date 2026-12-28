@@ -55,6 +55,7 @@ import './cockpit.css'
 import { Desk } from './desk'
 import { Skyline } from './skyline'
 import './navigation.css'
+import './analystNote.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Orbite e pesi' },

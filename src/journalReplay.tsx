@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from '
 import { ChevronLeft, ChevronRight, Pause, Play, Rewind } from 'lucide-react'
 import { dateLabel, signed, tone, type Book } from './book'
 import { replay, tapeCurve } from './replay.ts'
+import { AnalystNote } from './analystNote'
 import './replay.css'
 
 // Deliberately separate from the demo book and its exports.
@@ -56,6 +57,17 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
     seek(Math.round((((e.clientX - left) / width - 0.04) * end) / 0.92))
   }
   const figure = money ? `${signed(frame[mode])} €` : `${frame.balance}`
+  const daily = frame.realized - (frames[i - 1]?.realized ?? 0)
+  const moves = frame.events.filter((e) => e.type === 'Vendita' && e.realized != null)
+  const results = (gain: boolean) =>
+    moves
+      .filter((e) => (gain ? e.realized! > 0 : e.realized! < 0))
+      .sort((a, b) => Math.abs(b.realized!) - Math.abs(a.realized!))
+      .slice(0, 1)
+      .map(
+        (e) =>
+          `${gain ? 'Migliore' : 'Peggiore'} vendita della giornata: ${e.symbol} (${signed(e.realized!)} €).`,
+      )
   return (
     <section className="panel replay" aria-label="Cronologia interattiva">
       <div className="replay-top">
@@ -209,6 +221,21 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
       <small>
         Trascina sul grafico. Un passo per giorno con movimenti{manual ? '' : ', senza operazioni manuali'}.
       </small>
+      <AnalystNote
+        context={`${example ? 'Simulazione' : manual ? 'Manuale' : 'Investing.com'} · ${dateLabel(frame.date)}`}
+        title={
+          moves.length
+            ? `Le vendite del giorno ${Math.abs(daily) < 0.005 ? 'lasciano invariato il risultato' : `portano un risultato di ${signed(daily)} €`}.`
+            : 'Nessuna vendita con risultato registrato nella giornata.'
+        }
+        positives={results(true)}
+        risks={results(false)}
+        watch={
+          manual
+            ? 'Il flusso netto include acquisti e capitale incassato con le vendite. Non equivale al guadagno realizzato.'
+            : 'Il risultato cumulato esclude le posizioni ancora aperte. Il numero di lotti non misura il capitale esposto.'
+        }
+      />
     </section>
   )
 }

@@ -7,7 +7,7 @@
   border: 1px solid #275372;
   border-radius: 12px;
 }
-.trajectory svg {
+.trajectory > svg {
   width: 100%;
   touch-action: none;
   cursor: crosshair;

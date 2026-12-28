@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { searchDirectory } from '../server/directory.ts'
+import { milanDirectory, searchDirectory } from '../server/directory.ts'
+import { directoryCode, listingFilter, localMatches, milanFilter } from '../src/listingSearch.ts'
 import { POST } from '../api/directory.ts'
 import { areas, byMic, listingPlace, places } from '../src/geography.ts'
 
@@ -49,6 +50,118 @@ test('catalogo internazionale indipendente da demo, account dei fornitori e port
   assert.equal(searchDirectory('QZQ nonexistent corporation').total, 0)
 })
 
+test('Prysmian: stesso ISIN e prima sede Milano in ricerca, globo e catalogo anche senza prezzi', () => {
+  for (const q of [
+    'Prysmian',
+    'prysmian spa',
+    'Prysmian S.p.A.',
+    'Prysmian Group',
+    'Prysmian Euronext',
+    'Euronext Milan Prysmian',
+    'Prysmian Borsa Italiana',
+    'BIT:PRY',
+    'PRY IM',
+    'PRY',
+    'PRY.MI',
+    'IT0004176001',
+  ]) {
+    const [item] = searchDirectory(q).items
+    assert.equal(item?.isin, 'IT0004176001', q)
+    assert.equal(directoryCode(item), 'PRY.MI', q)
+    assert.deepEqual(searchDirectory(q, 0, '380', 'XMIL').items[0], item)
+    assert.deepEqual(milanDirectory().filter(milanFilter(q)), [item], q)
+  }
+  assert.ok(!searchDirectory('Prysmian', 0, '276').items.some((r) => r.mic === 'XMIL'))
+  assert.ok(searchDirectory('Prysmian').items.some((r) => directoryCode(r) === 'AEU.XETRA'))
+})
+
+test('nomi legali, gruppi e punteggiatura: stessi risultati a Milano, nel globo e nei seguiti', () => {
+  const milan = milanDirectory()
+  for (const item of milan) assert.ok(milanFilter(`${item.name} Group`)(item), item.symbol)
+  for (const [q, symbol] of [
+    ['Eni S.p.A. Group', 'ENI.MI'],
+    ['Enel S.p.A. Euronext Milan', 'ENEL.MI'],
+    ['Gruppo Intesa San Paolo S.p.A.', 'ISP.MI'],
+    ['Banca Monte dei Paschi di Siena SpA', 'BMPS.MI'],
+    ['DeLonghi Group', 'DLG.MI'],
+    ['Pirelli & C. S.p.A.', 'PIRC.MI'],
+    ['Uni Credit Milano', 'UCG.MI'],
+    ['Poste Italiane Borsa Italiana', 'PST.MI'],
+    ['G IM Equity', 'G.MI'],
+    ['XMIL:BAMI', 'BAMI.MI'],
+    ['ABB Ltd Milano', '1ABB.MI'],
+  ]) {
+    assert.equal(searchDirectory(q).items[0]?.symbol, symbol, q)
+    assert.equal(searchDirectory(q, 0, '380', 'XMIL').items[0]?.symbol, symbol, q)
+    assert.equal(localMatches(milan, q)[0]?.symbol, symbol, q)
+  }
+  assert.deepEqual(
+    milan.filter(milanFilter('Webuild Group')).map((r) => r.symbol),
+    ['WBD.MI', 'WBDR.MI'],
+  )
+  assert.ok(milan.filter(milanFilter('servizi pubblici')).some((r) => r.symbol === 'ENEL.MI'))
+})
+
+test('sedi e classi internazionali: corrispondenze esatte prima degli alias', () => {
+  for (const [q, symbol] of [
+    ['Ferrari Group', 'FERGR.AS'],
+    ['Nasdaq, Inc.', 'NDAQ'],
+    ['ASML Holding N.V.', 'ASML.AS'],
+    ['LVMH Moët Hennessy Louis Vuitton SE', 'MC.PA'],
+    ['Hermès International SCA Paris', 'RMS.PA'],
+    ['Loreal SA Euronext Paris', 'OR.PA'],
+    ['SIX:NESN', 'NESN.SW'],
+    ['Nestlé S.A. Zurigo', 'NESN.SW'],
+    ['ABBN SW Equity', 'ABBN.SW'],
+    ['ETR:SAP', 'SAP.DE'],
+    ['SAP.XETRA', 'SAP.DE'],
+    ['FRA:SAP', 'SAP.F'],
+    ['BME:SAN', 'SAN.MC'],
+    ['LSE:AZN', 'AZN.L'],
+    ['AAPL US Equity', 'AAPL'],
+    ['NASDAQ:AAPL', 'AAPL'],
+    ['F.US', 'F'],
+    ['NYSE:BRK.B', 'BRK-B'],
+    ['BRK-B.US', 'BRK-B'],
+  ])
+    assert.equal(searchDirectory(q).items[0]?.symbol, symbol, q)
+  assert.deepEqual(
+    searchDirectory('Berkshire Hathaway NYSE').items.map((r) => r.symbol),
+    ['BRK-A', 'BRK-B'],
+  )
+  assert.equal(directoryCode(searchDirectory('ABBN.SW').items[0]), '')
+  assert.equal(searchDirectory('SIX:NESN', 0, '380').total, 0)
+  assert.equal(searchDirectory('NYSE:RACE', 0, '840', 'XNAS').total, 0)
+  for (const q of ['AAPL.MI', 'ABB.MI', 'NYSE:AAPL', 'NASDAQ:RACE', 'SIX:ABB', 'XETR:ENEL']) {
+    assert.equal(searchDirectory(q).total, 0, q)
+    assert.equal(milanDirectory().filter(milanFilter(q)).length, 0, q)
+  }
+})
+
+test('opportunità: nome, settore e codice EODHD senza dedurre MIC o ISIN', () => {
+  const item = {
+    code: 'ISP.MI',
+    name: 'Intesa Sanpaolo SpA',
+    sector: 'Financial Services',
+  }
+  for (const q of ['Gruppo Intesa San Paolo', 'BIT:ISP', 'ISP IM', 'Financial Services'])
+    assert.ok(listingFilter(q)(item), q)
+  for (const q of ['NYSE:ISP', 'ISP.US', 'IT0000072618']) assert.ok(!listingFilter(q)(item), q)
+  const us = { code: 'AAPL.US', name: 'Apple Inc.', sector: 'Technology' }
+  assert.ok(listingFilter('Apple US')(us))
+  assert.ok(!listingFilter('NASDAQ:AAPL')(us))
+  assert.ok(!listingFilter('AAPL.MI')(us))
+})
+
+test('codici suggeriti solo per corrispondenze di sede, suffisso e valuta', () => {
+  const [item] = searchDirectory('PRY.MI').items
+  assert.equal(directoryCode({ ...item, mic: 'XPAR' }), '')
+  assert.equal(directoryCode({ ...item, currency: 'USD' }), '')
+  assert.equal(directoryCode({ ...item, mic: 'OTCM' }), '')
+  assert.equal(directoryCode(searchDirectory('AAPL').items[0]), 'AAPL.US')
+  assert.equal(directoryCode(searchDirectory('ASML Amsterdam').items[0]), 'ASML.AS')
+})
+
 test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’esterno', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('rete non prevista'))
   const request = (body: unknown, site = 'same-origin') =>
@@ -66,7 +179,7 @@ test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’e
     { q: '   ' },
     { q: '...' },
     { q: 42 },
-    { q: 'A'.repeat(81) },
+    { q: 'A'.repeat(201) },
     { q: 'Bank', position: 'test' },
     { q: 'Bank', offset: -1 },
     { q: '', scope: '380', mic: 'XNYS' },
@@ -75,6 +188,7 @@ test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’e
     { q: '', scope: ['380'] },
   ])
     assert.equal((await request(body)).status, 400)
+  assert.equal((await request({ q: '東'.repeat(200) })).status, 200)
   const response = await request({ q: 'Bank' })
   assert.equal(response.headers.get('cache-control'), 'private, no-store')
   const first = await response.json()

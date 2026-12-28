@@ -132,9 +132,9 @@ function Board({
               <Search size={15} />
               <input
                 type="search"
-                maxLength={80}
+                maxLength={200}
                 aria-label="Filtra il listino"
-                placeholder="Nome o ticker"
+                placeholder="Nome, ticker o ISIN"
                 value={filter}
                 onChange={(e) => {
                   search(e.target.value)

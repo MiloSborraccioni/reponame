@@ -37,10 +37,19 @@ function scale(values: (number | null)[]) {
   return { ticks, y: (n: number) => ((top - n / step) / (top - bottom)) * 100 }
 }
 
-export function FinancialLens({ periods, annual }: { periods: Period[]; annual: boolean }) {
+export function FinancialLens({
+  periods,
+  annual,
+  selected,
+  pick,
+}: {
+  periods: Period[]
+  annual: boolean
+  selected: Period
+  pick: (period: Period) => void
+}) {
   const [key, select] = useState<FinancialMetric>('revenue')
   const [growth, setGrowth] = useState(false)
-  const [selected, pick] = useState<Period>()
   const [preview, hover] = useState<Period>()
   if (!periods.length) return null
 
@@ -51,7 +60,7 @@ export function FinancialLens({ periods, annual }: { periods: Period[]; annual: 
     return <small className="amber">Valuta di bilancio assente: grafico e confronti non disponibili.</small>
 
   const last = periods.length - 1
-  const index = last - Math.max(0, periods.indexOf(preview ?? selected ?? periods[0]))
+  const index = last - Math.max(0, periods.indexOf(preview ?? selected))
   const current = points[index]
   const divisor = ratio ? 1 : 1e6
   const unit = ratio ? '%' : `mln ${currency}`
@@ -219,8 +228,9 @@ export function FinancialLens({ periods, annual }: { periods: Period[]; annual: 
         </div>
       </div>
       <small className="fl-help">
-        Seleziona una voce e una colonna. A/a: confronto con {annual ? 'l’esercizio' : 'il trimestre'} di un
-        anno prima (chiusura ±7 giorni). Il trattino indica un dato assente o non confrontabile.
+        Seleziona una colonna per aggiornare anche l’analisi sotto la tabella. A/a: confronto con{' '}
+        {annual ? 'l’esercizio' : 'il trimestre'} di un anno prima (chiusura ±7 giorni). Il trattino indica un
+        dato assente o non confrontabile.
       </small>
     </section>
   )

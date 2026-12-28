@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
-import { dateLabel, fmt, pct, today, tone, type Book } from './book'
+import { dateLabel, fmt, today, type Book } from './book'
 import { validCode, venues, type Candidate, type EconomicEvent, type Period, type Report } from './market'
 import { FeedPanel, type Quotes } from './quotes'
 import { marketData } from './marketData'
@@ -9,15 +9,20 @@ import { Sources } from './sources'
 import { MarketRadar } from './radar'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
+import { AnalystNote } from './analystNote'
+import { statementNote } from './statementNote'
+import { eventNote } from './marketNotes'
+import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
+import { Opportunities } from './opportunityBoard'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
 import type { Services } from './procurement'
 import './markets.css'
 
 const demo: Candidate[] = [
-  ['NOVA', 'Nova Industriale', 'Industria', 54, 2.4, 3.1, 0.7, 29],
+  ['NOVA', 'Nova Industriale', 'Industria', 54, 5, 3.1, 3.4, 29],
   ['ARCO', 'Arco Sistemi', 'Tecnologia', 122, 3.2, 6.4, 0, 23],
   ['LUME', 'Lume Reti', 'Servizi', 18, 1.5, -1.3, 4.5, 17],
   ['ALBA', 'Alba Medical', 'Salute', 45, 2.2, -3.5, 1.4, 12],
@@ -50,7 +55,7 @@ function exampleReport(s: Candidate): Report {
         equity: scale * 0.35,
         netDebt: scale * 0.08,
         operatingCash: revenue * 0.12,
-        fcf: revenue * 0.07,
+        fcf: revenue * (s.code === 'LUME.MI' ? 0.03 : 0.07),
         filed: null,
       }
     })
@@ -78,9 +83,13 @@ const measures: Partial<Record<keyof Period, string>> = {
   operatingCash: 'Flusso operativo',
   fcf: 'Free cash flow',
 }
-function Statements({ data }: { data: Report }) {
-  const [annual, setAnnual] = useState(false)
+function Statements({ data, demo }: { data: Report; demo: boolean }) {
+  const [annual, setAnnual] = useState(!data.quarterly.length && !!data.yearly.length)
+  const [selection, pick] = useState<Period>()
+  const reading = useRef<HTMLDivElement>(null)
   const periods = annual ? data.yearly : data.quarterly
+  const selected = selection && periods.includes(selection) ? selection : periods[0]
+  const note = statementNote(data, annual, selected?.date)
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -113,9 +122,28 @@ function Statements({ data }: { data: Report }) {
             </button>
           ))}
         </div>
-        <small>In milioni · valuta di bilancio</small>
+        {selected && (
+          <button
+            className="text-button"
+            onClick={() => {
+              reading.current?.focus({ preventScroll: true })
+              reading.current?.scrollIntoView({ block: 'center' })
+            }}
+          >
+            Vai alla lettura dell’analista ↓
+          </button>
+        )}
       </div>
-      {periods.length > 0 && <FinancialLens periods={periods} annual={annual} />}
+      {selected && (
+        <FinancialLens
+          key={String(annual)}
+          periods={periods}
+          annual={annual}
+          selected={selected}
+          pick={pick}
+        />
+      )}
+      <small>In milioni · valuta di bilancio</small>
       {!periods.length ? (
         <p>Nessuna rilevazione per la frequenza selezionata.</p>
       ) : (
@@ -124,8 +152,8 @@ function Statements({ data }: { data: Report }) {
             <thead>
               <tr>
                 <th>Voce</th>
-                {periods.map((p) => (
-                  <th key={p.date}>
+                {periods.map((p, i) => (
+                  <th key={i} aria-current={p === selected ? 'true' : undefined}>
                     {dateLabel(p.date)}
                     <small>{p.currency}</small>
                   </th>
@@ -136,16 +164,16 @@ function Statements({ data }: { data: Report }) {
               {Object.entries(measures).map(([k, label]) => (
                 <tr key={k}>
                   <td>{label}</td>
-                  {periods.map((p) => {
+                  {periods.map((p, i) => {
                     const n = p[k as keyof Period]
-                    return <td key={p.date}>{typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}</td>
+                    return <td key={i}>{typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}</td>
                   })}
                 </tr>
               ))}
               <tr>
                 <td>Deposito</td>
-                {periods.map((p) => (
-                  <td key={p.date}>{p.filed ? dateLabel(p.filed) : '—'}</td>
+                {periods.map((p, i) => (
+                  <td key={i}>{p.filed ? dateLabel(p.filed) : '—'}</td>
                 ))}
               </tr>
             </tbody>
@@ -156,6 +184,11 @@ function Statements({ data }: { data: Report }) {
         TTM = ultimi dodici mesi. Il trattino indica dati assenti, non zero. Verifica valuta, periodo e
         perimetro nel bilancio dell’emittente.
       </small>
+      {selected && (
+        <div ref={reading} tabIndex={-1}>
+          <AnalystNote {...note} context={`${demo ? 'Simulazione' : 'EODHD'} · ${note.context}`} />
+        </div>
+      )}
     </section>
   )
 }
@@ -168,7 +201,6 @@ function savedCodes(key: string): string[] {
     return []
   }
 }
-const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
 type MarketProps = ExploreProps & {
   initialTab: string
   radarCodes?: string[]
@@ -199,23 +231,22 @@ function Explorer({
     setTab(initialTab)
   }, [initialTab, focus])
   const [venue, setVenue] = useState('MI')
-  const [screener, setScreener] = useState(false)
+  // Mount the catalog only on demand, then keep its page, search and prices when switching back.
+  const [catalog, setCatalog] = useState<boolean>()
   const milan = enabled && venue === 'MI'
-  const catalog = milan && !screener
   const [screenResults, setRows] = useState<Candidate[] | undefined>(examples ? demo : undefined)
+  const [checks, setChecks] = useState<Record<string, Report | string>>(() =>
+    examples ? Object.fromEntries(demo.map((s) => [s.code, exampleReport(s)])) : {},
+  )
   const rows = screenResults ?? []
-  const [filter, search] = useState(''),
-    [maxPE, limit] = useState(''),
-    [minYield, income] = useState('')
-  const [order, sort] = useState('Cap.'),
-    [busy, wait] = useState(false),
+  const [busy, wait] = useState(false),
     [error, warn] = useState('')
   const storage = enabled ? 'meridian.list' : 'meridian.list.demo'
   const [saved, save] = useState(() => savedCodes(storage))
   const codes = enabled
     ? [
         ...new Set(
-          [...(book.demo ? [] : Object.values(feed.mapping)), ...saved, ...rows.map((r) => r.code)].filter(
+          [...(book.demo ? [] : Object.values(feed.mapping)), ...saved, ...rows.map((r) => r?.code)].filter(
             validCode,
           ),
         ),
@@ -236,8 +267,13 @@ function Explorer({
     wait(true)
     warn('')
     try {
-      if (action === 'screen') setRows(await marketData<Candidate[]>({ action, venue }))
-      else {
+      if (action === 'screen') {
+        setRows(undefined)
+        setChecks({})
+        const result = await marketData<Candidate[]>({ action, venue })
+        if (!Array.isArray(result)) throw Error('Risposta dello screener non valida.')
+        setRows(result)
+      } else {
         setTab('Bilanci')
         setSymbol(code)
         show(undefined)
@@ -253,23 +289,18 @@ function Explorer({
       wait(false)
     }
   }
-  const visible = rows.filter(
-    (r) =>
-      [r.code, r.name, r.sector].join(' ').toLowerCase().includes(filter.trim().toLowerCase()) &&
-      (!maxPE || (pe(r) ?? Infinity) <= Number(maxPE.replace(',', '.'))) &&
-      (!minYield || (r.yieldPct ?? -1) >= Number(minYield.replace(',', '.'))),
-  )
-  const score = (r: Candidate) =>
-    order === 'P/E'
-      ? -(pe(r) ?? Infinity)
-      : order === '5 sedute'
-        ? (r.week ?? -Infinity)
-        : order === 'Dividendo'
-          ? (r.yieldPct ?? -Infinity)
-          : r.cap
-  visible.sort((a, b) => score(b) - score(a))
-  function switchMode(screen: boolean) {
-    setScreener(screen)
+  function analyzeListing(code: string, target: 'Radar' | 'Bilanci') {
+    inspect(undefined)
+    warn('')
+    if (target === 'Bilanci') void run('report', code)
+    else {
+      selectRadar([code])
+      setTab('Radar')
+    }
+    requestAnimationFrame(() => window.scrollTo(0, 0))
+  }
+  function switchMode(showCatalog?: boolean) {
+    setCatalog(showCatalog)
     warn('')
   }
   const marketSelect = (
@@ -280,7 +311,8 @@ function Explorer({
       onChange={(e) => {
         setVenue(e.target.value)
         setRows(undefined)
-        switchMode(false)
+        setChecks({})
+        switchMode()
       }}
     >
       {Object.entries(venues).map(([key, v]) => (
@@ -297,7 +329,7 @@ function Explorer({
         busy={busy}
         choose={(k) => {
           setTab(k)
-          if (k === 'Opportunità') setScreener(false)
+          if (k === 'Opportunità') setCatalog(undefined)
           warn('')
         }}
         source={
@@ -325,6 +357,7 @@ function Explorer({
             lseg={lseg}
             commit={commit}
             focus={{ item: listingDetail }}
+            analyzeListing={enabled ? analyzeListing : undefined}
             search={() => {
               inspect(undefined)
               find()
@@ -341,6 +374,7 @@ function Explorer({
           lseg={lseg}
           commit={commit}
           focus={focus}
+          analyzeListing={enabled ? analyzeListing : undefined}
           search={find}
           clear={clear}
         />
@@ -404,161 +438,68 @@ function Explorer({
       )}
       {(enabled || examples) && tab === 'Opportunità' && (
         <section className={milan ? 'panel pad milan-panel' : 'panel pad'}>
-          <div className="panel-title">
-            <h2>Ricerca azionaria</h2>
-            {!catalog && screenResults && (
-              <small>
-                {visible.length} su {rows.length}
-              </small>
-            )}
-          </div>
           {milan && (
             <div className="tabs" role="group" aria-label="Ricerca a Milano">
+              <button
+                className={!catalog ? 'selected' : ''}
+                aria-pressed={!catalog}
+                disabled={busy}
+                onClick={() => catalog && switchMode(false)}
+              >
+                Selezione
+              </button>
               <button
                 className={catalog ? 'selected' : ''}
                 aria-pressed={catalog}
                 disabled={busy}
-                onClick={() => switchMode(false)}
+                onClick={() => switchMode(true)}
               >
                 Listino Milano
               </button>
-              <button
-                className={screener ? 'selected' : ''}
-                aria-pressed={screener}
-                disabled={busy}
-                onClick={() => switchMode(true)}
-              >
-                Screener EODHD
-              </button>
             </div>
           )}
-          {milan && (
+          {milan && catalog !== undefined && (
             <MilanList active={catalog} inspect={inspect}>
               {marketSelect}
             </MilanList>
           )}
           {!catalog && (
-            <>
+            <Opportunities
+              key={venue}
+              rows={screenResults}
+              venue={venue}
+              demo={examples}
+              checks={checks}
+              record={(code, result) => setChecks((old) => ({ ...old, [code]: result }))}
+              checking={wait}
+              busy={busy}
+              saved={saved}
+              toggle={toggle}
+              report={(code) => {
+                const result = checks[code]
+                if (!result || typeof result === 'string') return void run('report', code)
+                setSymbol(code)
+                show(result)
+                setTab('Bilanci')
+                warn('')
+                window.scrollTo(0, 0)
+              }}
+              radar={(code) => {
+                selectRadar([code])
+                setTab('Radar')
+                warn('')
+              }}
+            >
               {enabled && (
                 <div className="market-query">
                   {marketSelect}
                   <button className="primary" disabled={busy} onClick={() => run('screen')}>
-                    <Search />
-                    {busy ? 'Ricerca…' : 'Esplora'}
+                    <Search aria-hidden />
+                    {busy ? 'Analisi…' : screenResults ? 'Aggiorna' : 'Analizza'}
                   </button>
                 </div>
               )}
-              <p>
-                Fino ai 100 titoli a maggiore capitalizzazione del listino, filtrati sul dispositivo. Tocca un
-                titolo per {enabled ? 'richiederne il bilancio a EODHD' : 'aprire il bilancio simulato'}.
-              </p>
-              <div className="market-filter">
-                <label>
-                  Titolo o settore
-                  <input
-                    type="search"
-                    placeholder="Cerca…"
-                    value={filter}
-                    onChange={(e) => search(e.target.value)}
-                  />
-                </label>
-                <label>
-                  P/E massimo
-                  <input
-                    inputMode="decimal"
-                    placeholder="Tutti"
-                    value={maxPE}
-                    onChange={(e) => limit(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Dividendo min. %
-                  <input
-                    inputMode="decimal"
-                    placeholder="Tutti"
-                    value={minYield}
-                    onChange={(e) => income(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Ordina per
-                  <select value={order} onChange={(e) => sort(e.target.value)}>
-                    {['Cap.', 'P/E', '5 sedute', 'Dividendo'].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {visible.length ? (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Titolo</th>
-                        <th>Chiusura rett.</th>
-                        <th>5 sedute</th>
-                        <th>P/E indic.</th>
-                        <th>Dividendo</th>
-                        <th>Cap. mld</th>
-                        <th>Settore</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visible.map((r) => (
-                        <tr key={r.code}>
-                          <td>
-                            <div className="market-name">
-                              <button
-                                aria-label={'Segui ' + r.code}
-                                aria-pressed={saved.includes(r.code)}
-                                onClick={() => toggle(r.code)}
-                              >
-                                <Bookmark size={16} fill={saved.includes(r.code) ? 'currentColor' : 'none'} />
-                              </button>
-                              <button disabled={busy} onClick={() => run('report', r.code)}>
-                                {r.code}
-                                <ArrowUpRight size={13} />
-                                <small>{r.name}</small>
-                              </button>
-                            </div>
-                          </td>
-                          <td>
-                            {fmt(r.price)} {venue === 'US' ? '$' : '€'}
-                            <small>{dateLabel(r.date)}</small>
-                          </td>
-                          <td className={tone(r.week ?? 0)}>{r.week === null ? '—' : pct(r.week)}</td>
-                          <td>{value(pe(r), '×')}</td>
-                          <td>{value(r.yieldPct, '%')}</td>
-                          <td>{fmt(r.cap / 1e9, 1)}</td>
-                          <td>{r.sector}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : screenResults?.length === 0 && !busy ? (
-                <div role="status">
-                  <p>EODHD non ha restituito metriche finanziarie per questo listino.</p>
-                  {milan && (
-                    <button className="secondary" onClick={() => switchMode(false)}>
-                      Torna al listino di Milano
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <p role="status">
-                  {rows.length
-                    ? 'Nessun risultato per i filtri indicati.'
-                    : busy
-                      ? 'Richiesta in corso…'
-                      : 'Seleziona un listino e tocca Esplora.'}
-                </p>
-              )}
-              <small>
-                P/E indicativo = chiusura rettificata / EPS positivo del fornitore. Valuta del listino, nessun
-                cambio applicato. Verifica le quotazioni secondarie e le ADR.
-              </small>
-            </>
+            </Opportunities>
           )}
         </section>
       )}
@@ -567,12 +508,16 @@ function Explorer({
           <div className="market-query">
             {enabled ? (
               <>
-                <input
-                  aria-label="Ticker EODHD"
+                <TickerField
+                  label="Società, ticker o ISIN"
                   list="symbols"
                   value={symbol}
-                  placeholder="Es. AAPL.US"
-                  onChange={(e) => setSymbol(e.target.value.trim().toUpperCase())}
+                  disabled={busy}
+                  change={(value) => {
+                    setSymbol(value)
+                    show(undefined)
+                    warn('')
+                  }}
                 />
                 <datalist id="symbols">
                   {codes.map((c) => (
@@ -584,7 +529,10 @@ function Explorer({
               <select
                 aria-label="Titolo di esempio"
                 value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
+                onChange={(e) => {
+                  setSymbol(e.target.value)
+                  show(exampleReport(demo.find((s) => s.code === e.target.value)!))
+                }}
               >
                 {codes.map((c) => (
                   <option key={c}>{c}</option>
@@ -612,7 +560,7 @@ function Explorer({
               >
                 Storico e notizie · {report.code} <ArrowUpRight size={16} />
               </button>
-              <Statements data={report} />
+              <Statements key={report.code} data={report} demo={examples} />
             </>
           )}
         </>
@@ -734,6 +682,7 @@ export function Events() {
           ) : (
             <p>Nessun evento disponibile.</p>
           )}
+          {!!visible?.length && <AnalystNote {...eventNote(visible, past)} />}
         </>
       )}
     </section>

@@ -3,6 +3,7 @@ import { ArrowUpRight, Bookmark, ChevronRight, Globe2, Search, X } from 'lucide-
 import type { Equity, searchDirectory } from '../server/directory'
 import { type Position } from './book'
 import { validIsin } from './isin'
+import { localMatches } from './listingSearch'
 
 type Result = ReturnType<typeof searchDirectory>
 const normalize = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
@@ -25,9 +26,10 @@ export function bookmarks(): Equity[] {
 export function SaveListing({ item }: { item: Equity }) {
   const [list, setList] = useState(bookmarks)
   const [error, setError] = useState(false)
-  const saved = list.some((r) => r.symbol === item.symbol)
+  const same = (r: Equity) => r.symbol === item.symbol && r.mic === item.mic
+  const saved = list.some(same)
   function toggle() {
-    const next = saved ? list.filter((r) => r.symbol !== item.symbol) : [item, ...list]
+    const next = saved ? list.filter((r) => !same(r)) : [item, ...list]
     try {
       localStorage.setItem(savedKey, JSON.stringify(next))
       setList(next)
@@ -68,9 +70,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
   const web = location.protocol !== 'file:'
   const searchable = web && /[\p{L}\p{N}]/u.test(q)
   const matches = (s: string) => normalize(s).includes(normalize(q))
-  const positions = linkTo
-    ? []
-    : rows.filter((s) => matches(`${s.symbol} ${s.name} ${s.exchange} ${s.sector} ${s.isin ?? ''}`))
+  const positions = linkTo ? [] : localMatches(rows, q)
   const links = linkTo ? [] : pages.filter(matches)
   useEffect(() => {
     input.current?.focus()
@@ -116,7 +116,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
     warn('')
     wait(false)
   }
-  const saved = list.filter((s) => matches(`${s.symbol} ${s.name} ${s.isin}`))
+  const saved = localMatches(list, q)
   const listings = (items: Equity[]) =>
     items.map((item) => (
       <button key={`${item.mic}:${item.symbol}`} className="match" onClick={() => choose(item)}>
@@ -124,7 +124,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
         <span>
           <b>{item.name}</b>
           <small>
-            {item.market} · {item.currency || '—'}
+            {item.mic === 'XMIL' ? 'Euronext Milano' : item.market} · {item.currency || '—'}
           </small>
         </span>
         <ArrowUpRight size={17} />
@@ -167,7 +167,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
           spellCheck={false}
           aria-label="Cerca titolo o pagina"
           placeholder="Società, ticker o ISIN"
-          maxLength={80}
+          maxLength={200}
           value={text}
           onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
@@ -206,7 +206,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
               <Globe2 size={14} /> Esplora le borse
             </h3>
             <div className="suggestions">
-              {['Ferrari', 'ASML', 'AAPL', 'Toyota'].map((name) => (
+              {['Prysmian', 'Ferrari', 'ASML', 'AAPL', 'Toyota'].map((name) => (
                 <button key={name} onClick={() => change(name)}>
                   {name}
                 </button>

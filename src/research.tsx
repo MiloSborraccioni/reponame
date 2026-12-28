@@ -12,6 +12,8 @@ import {
   dateLabel,
 } from './book'
 import { Instrument } from './panels'
+import { AnalystNote } from './analystNote'
+import { valuationAmount as amount, valuationNote } from './portfolioNotes'
 import { valuationPaths } from './valuationPaths'
 import './trajectory.css'
 import './valuationPaths.css'
@@ -31,18 +33,18 @@ const levers = [
 ] as const
 
 const colors = ['#ffba82', '#63eaff', '#ac99ff']
-const amount = (n: number) =>
-  n >= 1e6 || (n > 0 && n < 0.01) ? n.toExponential(2).replace('.', ',') : fmt(n)
 const yearX = (i: number) => 12 + (296 * i) / 19
 
 function ScenarioPaths({
   s,
   model,
+  estimates,
   emptyEPS,
   update,
 }: {
   s: Position
   model: Assumptions
+  estimates: ReturnType<typeof scenarios>
   emptyEPS: boolean
   update: (key: keyof Assumptions, value: number) => void
 }) {
@@ -241,12 +243,7 @@ function ScenarioPaths({
           {active.unit}
         </b>
       </label>
-      {emptyEPS && (
-        <small>
-          EPS iniziale necessario per giustificare il prezzo di oggi con le ipotesi illustrative. Inserisci il
-          tuo EPS per vedere i valori stimati.
-        </small>
-      )}
+      <AnalystNote {...valuationNote(s, model, estimates, selected)} />
     </section>
   )
 }
@@ -346,6 +343,25 @@ function Trajectory({ s }: { s: Position }) {
         Da {fmt(s.price)} {s.currency}, crescita composta costante. Non è una previsione. Esclusi cambio,
         dividendi e costi. Le ipotesi qui sopra non modificano la valutazione.
       </small>
+      <AnalystNote
+        context={`${s.id} · traiettoria ipotetica`}
+        title={
+          gain < 0
+            ? `Dopo un calo del ${fmt(-gain)}% serve un rialzo del ${fmt((1 / factor - 1) * 100)}% per recuperare.`
+            : gain === 0
+              ? 'Prezzo invariato: nessuna plusvalenza rispetto a oggi.'
+              : `A P/E costante e con utili positivi, l’EPS dovrebbe crescere del ${fmt((annual - 1) * 100)}% annuo.`
+        }
+        positives={[]}
+        risks={
+          gain > 0
+            ? [
+                `Se il P/E finale fosse più basso del 20%, la crescita annua necessaria salirebbe al ${fmt(((factor / 0.8) ** (1 / years) - 1) * 100)}%.`,
+              ]
+            : []
+        }
+        watch="Confronta questo percorso con le ipotesi su utili e multipli negli scenari. Il prezzo obiettivo non è una stima del valore di oggi."
+      />
     </section>
   )
 }
@@ -386,6 +402,7 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
       <ScenarioPaths
         s={s}
         model={a}
+        estimates={estimates}
         emptyEPS={!form.eps.trim()}
         update={(key, value) => setForm({ ...form, [key]: String(value) })}
       />

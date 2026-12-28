@@ -1,0 +1,53 @@
+.ticker-field {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.ticker-field label {
+  margin: 0;
+}
+.ticker-matches {
+  max-height: 260px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ticker-field .ticker-matches button {
+  display: grid;
+  gap: 2px;
+  justify-content: start;
+  border: 1px solid #224156;
+  border-radius: 8px;
+  text-align: left;
+  background: #0c1e2f;
+  padding: 10px;
+  font-size: 13px;
+  white-space: normal;
+}
+.ticker-matches button:hover {
+  background: #153545;
+}
+.ticker-matches strong {
+  color: var(--cyan);
+}
+.market-query:has(.ticker-field) {
+  align-items: start;
+}
+.market-query:has(.ticker-field) > button {
+  margin-top: 24px;
+}
+.radar-form form:has(.ticker-matches) {
+  align-items: start;
+}
+@media (max-width: 650px) {
+  .markets .market-query:has(.ticker-field),
+  .radar-form form:has(.ticker-field) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .market-query:has(.ticker-field) > button {
+    margin-top: 0;
+  }
+}

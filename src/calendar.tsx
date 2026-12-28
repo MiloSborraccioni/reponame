@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarDays, RefreshCw } from 'lucide-react'
 import type { calendar, CalendarCountry } from '../server/calendar'
+import { AnalystNote, type Note } from './analystNote'
 import { dateLabel } from './book'
 import './calendar.css'
 
@@ -27,6 +28,45 @@ const stamp = new Intl.DateTimeFormat('it-IT', {
 })
 const delta = new Intl.NumberFormat('it-IT', { signDisplay: 'exceptZero', maximumFractionDigits: 8 })
 const value = (v: string | null) => v?.replace(/^([+-]?\d+)\.(\d+[%KMBT]?)$/, '$1,$2') ?? '—'
+
+export function calendarNote({ country, events, retrieved }: Snapshot): Note | null {
+  if (!events.length) return null
+  const published = events.filter((e) => e.time <= retrieved && e.actual !== null)
+  const last = published.findLast((e) => e.surprise)
+  const upcoming = events.filter((e) => e.time > retrieved && e.actual === null)
+  const next = upcoming.find((e) => e.importance === 3) ?? upcoming[0]
+  const risks: string[] = []
+  let title = published.length
+    ? `Dati effettivi: ${published.length}. Nessuno è confrontabile con il consenso.`
+    : 'Nessun valore effettivo disponibile alla rilevazione.'
+  if (last?.surprise) {
+    const { value: gap, unit } = last.surprise
+    const diff = `${delta.format(gap)} ${unit}`.trim()
+    const relation =
+      gap === 0 ? 'in linea con il consenso' : `${gap > 0 ? 'sopra' : 'sotto'} il consenso (${diff})`
+    title = `${last.name} (${dateLabel(last.day)}): ${value(last.actual)}, ${relation}.`
+    if (last.original && last.previous && last.original !== last.previous)
+      risks.push(`Dato precedente rivisto da ${value(last.original)} a ${value(last.previous)}.`)
+  }
+  const excluded = published.filter((e) => !e.surprise).length
+  if (excluded) risks.push(`Senza consenso o scala confrontabile: ${excluded} su ${published.length}.`)
+  const pending = events.findLast((e) => e.time <= retrieved && e.actual === null)
+  let watch = pending
+    ? `${pending.name}: nessun dato effettivo all’ora della rilevazione.`
+    : 'Nessun altro evento in attesa nel periodo mostrato.'
+  if (next) {
+    const when = `${stamp.format(next.time)} Roma${next.estimated === false ? '' : ' (orario indicativo)'}`
+    const forecast = next.consensus ? `Consenso: ${value(next.consensus)}.` : 'Consenso non disponibile.'
+    watch = `${next.name}${next.importance === 3 ? ' (importanza alta)' : ''} · ${when}. ${forecast}`
+  }
+  return {
+    context: `Calendario · ${areas[country]}`,
+    title,
+    positives: [],
+    risks,
+    watch,
+  }
+}
 
 function EventRow({ item }: { item: Release }) {
   const { importance, estimated, surprise } = item
@@ -78,6 +118,7 @@ function EventRow({ item }: { item: Release }) {
 }
 
 function Agenda({ data }: { data: Snapshot }) {
+  const note = calendarNote(data)
   const days = new Map<string, Release[]>()
   for (const item of data.events) {
     if (!days.has(item.day)) days.set(item.day, [])
@@ -105,6 +146,7 @@ function Agenda({ data }: { data: Snapshot }) {
           ))}
         </details>
       ))}
+      {note && <AnalystNote {...note} />}
       <small>
         Importanza e orari secondo Trading Economics (TE). «Stima» indica data e ora indicative. Scarto =
         effettivo meno consenso degli economisti, solo a parità di scala (pp = punti percentuali). La stima TE

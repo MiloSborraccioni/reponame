@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Landmark, ListFilter, Search, Globe2 } from 'lucide-react'
 import { SaveListing } from './finder'
+import { directoryCode } from './listingSearch'
+import { listing } from './market'
+import { AnalystNote } from './analystNote'
 import type { Equity } from '../server/directory'
 import type { issuers, listings, quote } from '../server/instruments'
 import type { estimates } from '../server/estimates'
@@ -109,6 +112,21 @@ function TopBook({ q, listing }: { q: Snapshot; listing: Listing }) {
         Fotografia, non streaming. Orari di Roma. La qualità indica il flusso autorizzato, non l’età dello
         scambio. Prezzi esclusi dal valore di portafoglio.
       </small>
+      {result.mid && (
+        <AnalystNote
+          context={`${listing.symbol} · ${listing.market} · primo livello`}
+          title={
+            result.basisPoints === 0
+              ? 'Denaro e lettera coincidono nella rilevazione.'
+              : `Comprare alla lettera e rivendere al denaro costerebbe ${fmt(result.basisPoints)} punti base sul prezzo medio.`
+          }
+          positives={[]}
+          risks={[
+            'Il primo livello non indica quante azioni siano eseguibili a quel prezzo. Commissioni e impatto dell’ordine sono esclusi.',
+          ]}
+          watch="Confronta lo spread con altre rilevazioni sulla stessa sede prima di giudicare il costo di esecuzione."
+        />
+      )}
     </section>
   )
 }
@@ -268,9 +286,11 @@ export function Instruments({
   focus,
   search,
   clear,
+  analyzeListing,
   returnLabel = 'Torna ai tuoi titoli',
 }: ExploreProps & {
   returnLabel?: string
+  analyzeListing?: (code: string, target: 'Radar' | 'Bilanci') => void
   book: Book
   enabled: boolean
   lseg: boolean
@@ -283,6 +303,7 @@ export function Instruments({
     : (rows.find((r) => r.id === selected) ?? rows[0])
   const [input, setInput] = useState('')
   const item = focus?.item
+  const code = item ? directoryCode(item) : position ? listing(position) : ''
   const isin = item ? item.isin || input : position?.isin || input
   const valid = validIsin(isin)
   const associated = position?.isin === isin && valid
@@ -307,7 +328,7 @@ export function Instruments({
                 <span>
                   Listino
                   <b>
-                    {item.market} · {item.mic}
+                    {item.mic === 'XMIL' ? 'Euronext Milano' : item.market} · {item.mic}
                   </b>
                 </span>
                 <span>
@@ -322,8 +343,8 @@ export function Instruments({
               </div>
             )}
             <small>
-              {item.market === 'Euronext GEM' ? 'Borsa Italiana' : 'FinanceDatabase'} · verifica classe e sede.
-              Non è un prezzo in tempo reale.
+              {item.market === 'Euronext GEM' ? 'Borsa Italiana' : 'FinanceDatabase'} · verifica classe e
+              sede. Non è un prezzo in tempo reale.
             </small>
             {position && (
               <small>
@@ -376,6 +397,19 @@ export function Instruments({
               </button>
             )}
           </>
+        )}
+        {analyzeListing && code && (
+          <div className="instrument-actions">
+            <button className="primary" onClick={() => analyzeListing(code, 'Bilanci')}>
+              Bilancio · {code}
+            </button>
+            <button className="secondary" onClick={() => analyzeListing(code, 'Radar')}>
+              Radar · {code}
+            </button>
+            <small>
+              Bilancio richiede i dati a EODHD. La presenza in catalogo non garantisce la copertura.
+            </small>
+          </div>
         )}
         <div className="instrument-actions">
           {item && item.isin ? (

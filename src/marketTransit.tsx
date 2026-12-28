@@ -6,7 +6,7 @@ const stops = [
   { name: 'Radar', icon: Radar, hint: 'Storico e notizie' },
   { name: 'Titoli', icon: Building2, hint: 'Società e strumenti' },
   { name: 'Fonti', icon: Database, hint: 'Piano dati' },
-  { name: 'Opportunità', icon: ScanSearch, hint: 'Ricerca azionaria' },
+  { name: 'Opportunità', icon: ScanSearch, hint: 'Idee da approfondire' },
   { name: 'Bilanci', icon: ChartColumnBig, hint: 'Conti e indicatori' },
   { name: 'Quotazioni', icon: Activity, hint: 'Prezzi del portafoglio' },
 ]
