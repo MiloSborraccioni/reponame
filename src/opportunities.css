@@ -111,7 +111,7 @@
   color: var(--sub);
 }
 .idea-heading button:hover,
-.idea-heading button[aria-pressed="true"] {
+.idea-heading button[aria-pressed='true'] {
   color: var(--mint);
   background: #16352f;
 }
