@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { Copy, Download, ExternalLink, Library } from 'lucide-react'
-import { calendarRequest, coverage, trialRequest, quotesRequest, type Services } from './procurement'
+import {
+  calendarRequest,
+  coverage,
+  factsetRequest,
+  trialRequest,
+  quotesRequest,
+  type Services,
+} from './procurement'
 import type { Book } from './book'
 import { saveFile } from './forms'
 import './sources.css'
@@ -10,17 +17,27 @@ const products = [
     'market',
     'EODHD',
     'https://eodhd.com/commercial-pricing',
-    'Prezzi e bilanci',
-    'Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Prima di pagare verifica ciascun listino e l’eventuale supplemento server.',
+    'Prezzi automatici',
+    'Prova Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Prezzi azionari differiti di circa 15–20 minuti. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Chiedi conferma del supplemento server.',
     'Mercati → Quotazioni · conferma codici, sedi e valute',
     'EODHD_API_TOKEN',
     'Piani aziendali e prova',
   ],
   [
+    'institutional',
+    'FactSet',
+    'https://developer.factset.com/contact',
+    'Revisioni e liquidità',
+    'Per confrontare il consenso a 30/90 giorni e stimare la liquidità, prova Real-Time Quotes v4 per individuare il listino, Estimates v2 e Prices v1. Il primo livello è su richiesta: non rivaluta automaticamente il portafoglio. Fai quotare il tempo reale a parte.',
+    'Mercati → Titoli',
+    'FACTSET_USERNAME_SERIAL · FACTSET_API_KEY',
+    'Contatta FactSet',
+  ],
+  [
     'lseg',
     'LSEG Data Platform',
     'https://www.lseg.com/en/data-analytics/contact-sales',
-    'Ricerca azionaria',
+    'Segmenti e azionisti',
     'Chiedi una prova DataGrid via server, non il solo Workspace. Fundamentals, segmenti, I/B/E/S FY1 e FY2, Ownership, Insiders e chiusure con RIC. Verifica copertura europea e accesso all’endpoint beta per ISIN. Interrogazione manuale, non aggiorna il portafoglio.',
     'Mercati → Titoli',
     'LSEG_CLIENT_ID · LSEG_CLIENT_SECRET',
@@ -46,22 +63,13 @@ const products = [
     'OPENAI_API_KEY oppure OPENAI_KEY (ne basta una)',
     'Fatturazione API',
   ],
-  [
-    'institutional',
-    'FactSet',
-    'https://developer.factset.com/contact',
-    'Alternativa · Level 1',
-    'Real-Time Quotes v4 per la ricerca dei listini e il primo livello. Estimates per revisioni a 30/90 giorni e Prices per liquidità e stress. Anche questi due moduli usano la ricerca listini.',
-    'Mercati → Titoli',
-    'FACTSET_USERNAME_SERIAL · FACTSET_API_KEY',
-    'Richiedi una prova API',
-  ],
 ] as const
 
 const letters: Partial<Record<keyof Services, string>> = {
   market: quotesRequest,
   lseg: trialRequest,
   calendar: calendarRequest,
+  institutional: factsetRequest,
 }
 
 function Letter({ text, provider }: { text: string; provider: string }) {
@@ -113,6 +121,7 @@ export function Sources({ book, services }: { book: Book; services: Services }) 
           </h2>
           <small>Uso interno · web privata</small>
         </div>
+        <small>Scegli l’obiettivo. Verifica i singoli listini prima di acquistare più abbonamenti.</small>
         <div className="providers" role="group" aria-label="Servizio">
           {products.map(([id, title, , need], i) => (
             <button key={id} aria-pressed={i === index} onClick={() => select(i)}>
