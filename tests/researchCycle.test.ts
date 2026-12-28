@@ -10,8 +10,8 @@ import {
 } from '../src/statementHistory.ts'
 import { dcf } from '../src/dcf.ts'
 import { readArchive } from '../src/opening.ts'
-import { committeeEvidence } from '../src/committee.ts'
-import { portfolioBrief } from '../src/brief.ts'
+import { committeeContext, committeeEvidence } from '../src/committee.ts'
+import { marketBrief, portfolioBrief } from '../src/brief.ts'
 const date = '2026-01-20'
 const book = makeBook(
   [
@@ -75,12 +75,12 @@ test('verifiche ancorate alla classe, confronto omogeneo e prova per il comitato
     false,
   )
   const archive = readArchive(JSON.stringify({ ...book, statementHistory: h, dcf: { [id]: m } }))
-  const text = committeeEvidence(
-    archive,
-    portfolioBrief(archive, analyze(archive), () => ''),
-  )
-    .supporting.get(s.id)!
-    .join(' ')
+  const brief = portfolioBrief(archive, analyze(archive), () => '')
+  const evidence = committeeEvidence(archive, brief)
+  const context = (share = false) =>
+    committeeContext(brief, marketBrief([], []), false, 'committee', evidence, s.id, share)
+  assert.doesNotMatch(context(), /DCF FCFE|rettifica/)
+  const text = context(true)
   assert.match(text, /DCF FCFE/)
   assert.match(text, /rettifica/)
   assert.doesNotMatch(text, /riservata|FR0000121014/)

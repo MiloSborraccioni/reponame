@@ -100,6 +100,7 @@ export function committeeContext(
   desk: Desk,
   e: Evidence,
   focus = '',
+  shareChecks = false,
 ) {
   const base = analystContext(b, markets, symbols)
   if (e.stress === null) return base
@@ -122,7 +123,7 @@ export function committeeContext(
         model
           ? `Scarti prudente/base/espansivo: ${model.gaps.map(pct).join(' / ')}. Crescita EPS annua implicita a sconto invariato ${pct(model.required)}, con P/E finale ridotto del 20% ${pct(model.compressed)}. Ipotesi locali, non consenso.`
           : 'Modello non disponibile per gli EPS. Non stimare un valore da multipli.',
-        ...(e.supporting.get(item.s.id) ?? []),
+        ...(shareChecks ? (e.supporting.get(item.s.id) ?? []) : []),
       ]
     : []
   return [

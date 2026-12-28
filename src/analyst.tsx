@@ -537,6 +537,7 @@ function Assistant({
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
   const [focus, focusOn] = useState('')
+  const [shareChecks, share] = useState(false)
   const [review, setReview] = useState<RequestData>()
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
@@ -544,7 +545,7 @@ function Assistant({
   const [panelBusy, lock] = useState(false)
   const busy = !!pending || panelBusy
   const request = useRef<AbortController | null>(null)
-  const context = committeeContext(b, markets, symbols, desk, evidence, focus)
+  const context = committeeContext(b, markets, symbols, desk, evidence, focus, shareChecks)
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(data: RequestData) {
@@ -563,6 +564,7 @@ function Assistant({
     setResult(undefined)
     setPending(data.desk)
     focusOn('')
+    share(false)
     setSymbols(false)
     try {
       const response = await measuredFetch('OpenAI', '/api/analyst', {
@@ -617,7 +619,14 @@ function Assistant({
         {!!b.holdings.length && (
           <label>
             Approfondimento facoltativo
-            <select value={focus} disabled={busy} onChange={(event) => focusOn(event.target.value)}>
+            <select
+              value={focus}
+              disabled={busy}
+              onChange={(event) => {
+                focusOn(event.target.value)
+                share(false)
+              }}
+            >
               <option value="">Solo portafoglio</option>
               {b.holdings.map(({ s }) => (
                 <option key={s.id} value={s.id}>
@@ -633,6 +642,18 @@ function Assistant({
                   : 'Senza codice o nome; i dati potrebbero comunque renderlo riconoscibile.'}
               </small>
             )}
+          </label>
+        )}
+        {!!evidence.supporting.get(focus)?.length && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareChecks}
+              disabled={busy}
+              onChange={(e) => share(e.target.checked)}
+            />
+            Includi le verifiche salvate disponibili (DCF, variazioni dei rapporti di bilancio e soglie).
+            Confermo i diritti di condivisione.
           </label>
         )}
         {!question && !busy && (
@@ -697,7 +718,7 @@ function Assistant({
         {pending && <small role="status">In attesa di OpenAI · {deskNames[pending]}…</small>}
         {desk === 'committee' && (
           <CommitteeRoom
-            key={JSON.stringify([question, focus, symbols, b.demo])}
+            key={JSON.stringify([question, focus, symbols, b.demo, shareChecks])}
             packet={{ scope: 'analyst', question: question.trim(), context }}
             disabled={!!pending || !!review}
             lock={lock}
