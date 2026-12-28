@@ -1,15 +1,32 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { BookOpenCheck, Landmark, Trash2 } from 'lucide-react'
-import { analyze, dateLabel, eur, pct, signed, today, tone, type Book } from './book.ts'
-import { closedSummary } from './activity.ts'
+import { BookOpenCheck, CalendarDays, Landmark, Trash2 } from 'lucide-react'
 import {
+  analyze,
+  dateLabel,
+  eur,
+  fmt,
+  pct,
+  signed,
+  stockKey,
+  today,
+  tone,
+  type Book,
+  type Execution,
+} from './book.ts'
+import { closedSummary, type ClosedLot } from './activity.ts'
+import {
+  dividendPlan,
   ledgerTotals,
+  liquidity,
   nav,
   performanceOf,
   periodBounds,
+  realizedGroups,
+  usdEquivalent,
   validAccounting,
   type AccountingData,
   type Closing,
+  type DividendForecast,
 } from './accounting.ts'
 import { decimal, formats, parseStatement, reconcileStatement, type Statement } from './accountingCsv.ts'
 import { AccountingRing } from './accountingRing.tsx'
@@ -164,10 +181,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
   const rows = data.closings
   const last = rows.at(-1)
   function save(closings: Closing[]) {
-    const next = { ...book, accounting: { closings } }
+    const next = { ...book, accounting: { ...data, closings } }
     if (!validAccounting(next.accounting))
       return fail(
-        'Verifica date crescenti, indice positivo, NAV positivo prima e dopo il flusso, importi e limite di 5.000 chiusure.',
+        'Verifica date crescenti, indice positivo, cambio EUR/USD per la cassa in dollari, NAV positivo prima e dopo il flusso e limite di 5.000 chiusure.',
       )
     fail('')
     onChange(next)
@@ -183,6 +200,8 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
         date: get('date'),
         securities: decimal(get('securities')),
         cash: decimal(get('cash')),
+        cashUsd: decimal(get('cashUsd')),
+        cashFx: optional('cashFx'),
         flow: last ? decimal(get('flow')) : 0,
         index: optional('index'),
         taxes: optional('taxes'),
@@ -208,7 +227,9 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
       </summary>
       <p>
         Parti dal saldo iniziale, poi registra in ordine ogni fine mese e ogni giorno di versamento (+) o
-        prelievo (−). Importi in euro a fine giornata, dopo i flussi. Nessun separatore delle migliaia.
+        prelievo (−). Importi in euro a fine giornata, dopo i flussi, salvo la cassa USD. Inserisci 0 per i
+        saldi assenti. Se hai dollari, indica il cambio di chiusura (USD per 1 EUR). Nessun separatore delle
+        migliaia.
       </p>
       <p>
         Solo capitale esterno nei flussi (0 se assente), mai operazioni o dividendi. Per il confronto usa
@@ -222,7 +243,12 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
             <input name="date" type="date" max={today()} required />
           </label>
           {num('Valore titoli', 'securities', true)}
-          {num('Liquidità', 'cash', true)}
+          {num('Cassa EUR', 'cash', true)}
+          {num('Cassa USD', 'cashUsd', true)}
+          <label>
+            Cambio EUR/USD
+            <input name="cashFx" inputMode="decimal" placeholder="Se cassa USD ≠ 0" />
+          </label>
           {num('Livello benchmark', 'index')}
           {last && (
             <>
@@ -275,7 +301,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
                 <tr>
                   <th>Chiusura</th>
                   <th>Titoli</th>
-                  <th>Cassa</th>
+                  <th>Cassa EUR</th>
+                  <th>Cassa USD</th>
+                  <th>EUR/USD</th>
+                  <th>Totale cassa</th>
                   <th>Flusso</th>
                   <th>Indice</th>
                   <th>Imposte</th>
@@ -287,7 +316,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
                   <tr key={r.date}>
                     <td>{dateLabel(r.date)}</td>
                     <td>{eur(r.securities)}</td>
-                    <td>{eur(r.cash)}</td>
+                    <td>{r.cashUsd == null ? '—' : eur(r.cash)}</td>
+                    <td>{r.cashUsd == null ? '—' : fmt(r.cashUsd)}</td>
+                    <td>{r.cashFx ?? '—'}</td>
+                    <td>{eur(liquidity(r))}</td>
                     <td>{eur(r.flow)}</td>
                     <td>{r.index ?? '—'}</td>
                     <td>{r.taxes == null ? '—' : eur(r.taxes)}</td>
@@ -309,6 +341,255 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
         </>
       )}
     </details>
+  )
+}
+
+function Dividends({ book, data, onChange }: Props & { data: AccountingData }) {
+  const [year, selectYear] = useState(today().slice(0, 4))
+  const [error, fail] = useState('')
+  const forecasts = data.forecasts ?? []
+  const years = new Set([
+    today().slice(0, 4),
+    year,
+    ...forecasts.map((f) => f.date.slice(0, 4)),
+    ...book.trades.filter((t) => t.type === 'Dividendo').map((t) => t.date.slice(0, 4)),
+  ])
+  const plan = dividendPlan(data, book.trades, year)
+  function save(forecasts: DividendForecast[]) {
+    const accounting = { ...data, forecasts }
+    if (!validAccounting(accounting)) {
+      fail('Verifica titolo, data e importo positivo. Una previsione per titolo e data, massimo 2.000.')
+      return false
+    }
+    const next = { ...book, accounting }
+    onChange(next)
+    fail('')
+    return true
+  }
+  function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const fields = new FormData(form)
+    const stock = book.stocks.find((s) => stockKey(s) === fields.get('symbol'))
+    if (!stock) return fail('Scegli un titolo aperto.')
+    const date = String(fields.get('date'))
+    const netEUR = decimal(String(fields.get('netEUR')))
+    if (
+      save([
+        ...forecasts,
+        { symbol: stockKey(stock), name: stock.name, currency: stock.currency, date, netEUR },
+      ])
+    ) {
+      selectYear(date.slice(0, 4))
+      form.reset()
+    }
+  }
+  return (
+    <section className="ac-box">
+      <div className="ac-between">
+        <h2>Dividendi · piano e incassi</h2>
+        <select aria-label="Anno dei dividendi" value={year} onChange={(e) => selectYear(e.target.value)}>
+          {[...years]
+            .sort()
+            .reverse()
+            .map((y) => (
+              <option key={y}>{y}</option>
+            ))}
+        </select>
+      </div>
+      <div className="ac-grid" aria-live="polite">
+        <Amount label="Attesi · stime manuali" n={plan.expected} />
+        <Amount label="Incassati · diario" n={plan.paid} />
+      </div>
+      <p>
+        Anno solare. Le stime restano separate dagli incassi anche dopo la data prevista: non generano
+        operazioni e non modificano saldo o rendimento. Registra gli incassi effettivi nel diario.
+      </p>
+      {!!plan.entries.length && (
+        <div className="ac-scroll" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Titolo</th>
+                <th>Atteso</th>
+                <th>Incassato</th>
+                <th>Fonte</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.entries.map((f, i) => (
+                <tr key={i}>
+                  <td>{dateLabel(f.date)}</td>
+                  <td>
+                    {f.symbol}
+                    <small>{f.name}</small>
+                  </td>
+                  <td>{f.estimate ? eur(f.value) : '—'}</td>
+                  <td>{!f.estimate ? eur(f.value) : '—'}</td>
+                  <td>
+                    {f.estimate ? (
+                      <button
+                        className="secondary"
+                        aria-label={`Elimina stima ${f.symbol} del ${f.date}`}
+                        onClick={() => {
+                          if (window.confirm(`Eliminare la stima ${f.symbol} del ${dateLabel(f.date)}?`))
+                            save(forecasts.filter((item) => item.symbol !== f.symbol || item.date !== f.date))
+                        }}
+                      >
+                        <Trash2 size={15} /> Stima
+                      </button>
+                    ) : (
+                      'Diario'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!!book.stocks.length && (
+        <details>
+          <summary>
+            <CalendarDays size={18} /> Aggiungi previsione
+          </summary>
+          <p>
+            Indica il netto totale atteso in euro per il titolo, non l’importo per azione. Per titoli in
+            dollari inserisci il tuo controvalore stimato.
+          </p>
+          <form className="ac-grid" onSubmit={add}>
+            <label>
+              Titolo
+              <select name="symbol" required defaultValue="">
+                <option disabled value="">
+                  Seleziona
+                </option>
+                {book.stocks.map((s) => (
+                  <option key={stockKey(s)} value={stockKey(s)}>
+                    {stockKey(s)} · {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Data incasso
+              <input name="date" type="date" required />
+            </label>
+            <label>
+              Netto atteso (€)
+              <input name="netEUR" required inputMode="decimal" />
+            </label>
+            <button className="primary" style={{ alignSelf: 'end' }}>
+              Salva stima
+            </button>
+          </form>
+          {error && (
+            <p className="red" role="alert">
+              {error}
+            </p>
+          )}
+        </details>
+      )}
+    </section>
+  )
+}
+
+function Realized({ book, trades, lots }: { book: Book; trades: Execution[]; lots: ClosedLot[] }) {
+  const [sector, groupBySector] = useState(false)
+  const sales = trades.filter((t) => t.type === 'Vendita')
+  if (!sales.length && !lots.length) return null
+  const groups = realizedGroups(book.stocks, sales, sector)
+  const photos = realizedGroups(
+    [],
+    lots.map((l) => ({ ...l, date: l.closed })),
+    false,
+  )
+  return (
+    <>
+      {groups.length > 0 && (
+        <>
+          <div className="ac-between">
+            <h3>Vendite · P/L netto di costi</h3>
+            <select
+              aria-label="Raggruppa vendite"
+              value={sector ? 'sector' : 'stock'}
+              onChange={(e) => groupBySector(e.target.value === 'sector')}
+            >
+              <option value="stock">Per titolo</option>
+              <option value="sector">Per settore</option>
+            </select>
+          </div>
+          <div className="ac-scroll" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  <th>{sector ? 'Settore' : 'Titolo'}</th>
+                  <th>Strategico</th>
+                  <th>Tattico</th>
+                  <th>Non classificato</th>
+                  <th>Netto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((g) => (
+                  <tr key={g.key}>
+                    <td>
+                      {!sector && (
+                        <>
+                          {g.symbol} · {g.currency}
+                          <small>{g.name}</small>
+                        </>
+                      )}
+                      {g.sector ?? 'Settore non verificato'}
+                    </td>
+                    {[g.strategic, g.tactical, g.other, g.net].map((n, i) => (
+                      <td key={i} className={tone(n)}>
+                        {eur(n)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Solo vendite del diario, prima delle imposte. Settore attuale per corrispondenza di listino,
+            simbolo, nome e valuta. Settore non verificato se il titolo è chiuso o l’apertura nota non precede
+            la vendita.
+          </p>
+        </>
+      )}
+      {!!photos.length && (
+        <details>
+          <summary>
+            Storico foto separato · {lots.length} lotti chiusi · {eur(closedSummary(lots).net)} realizzati
+          </summary>
+          <p>Esclusi dal diario per evitare duplicazioni. Settore e strategia storici non verificati.</p>
+          <div className="ac-scroll" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Titolo</th>
+                  <th>Realizzato in foto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {photos.map((g) => (
+                  <tr key={g.key}>
+                    <td>
+                      {g.symbol}
+                      <small>{g.name}</small>
+                    </td>
+                    <td className={tone(g.net)}>{eur(g.net)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </>
   )
 }
 
@@ -383,7 +664,7 @@ export function AccountingDesk({ book, onChange }: Props) {
           <Amount label="Benchmark" n={result?.benchmark} format={pct} />
           <Amount label="TWR − benchmark" n={delta} format={(n) => signed(n) + ' pp'} colored />
           <Amount label={end ? 'NAV · ' + dateLabel(end.date) : 'NAV finale'} n={end ? nav(end) : null} />
-          <Amount label="Cassa finale" n={end?.cash} />
+          <Amount label="Cassa totale" n={end ? liquidity(end) : null} />
           <Amount label="Flussi esterni" n={result?.netFlows} />
           <Amount label="P/L del periodo" n={result?.profit} colored />
           <Amount label="Effetto cambio" n={result?.fxImpact} colored />
@@ -391,6 +672,23 @@ export function AccountingDesk({ book, onChange }: Props) {
           <Amount label="Realizzato · vendite" n={totals?.sales} colored />
           <Amount label="Dividendi netti di costi" n={totals?.dividends} />
         </div>
+        {end && (
+          <p>
+            {end.cashUsd == null ? (
+              'Saldo storico aggregato: ripartizione per valuta non disponibile.'
+            ) : (
+              <>
+                Cassa EUR · <b>{eur(end.cash)}</b> &nbsp; Cassa USD · <b>{fmt(end.cashUsd)} $</b>
+                {end.cashUsd !== 0 && (
+                  <>
+                    {' '}
+                    = {eur(usdEquivalent(end))} al cambio EUR/USD {end.cashFx}
+                  </>
+                )}
+              </>
+            )}
+          </p>
+        )}
         <p>
           TWR: crescita concatenata prima dei flussi di fine giornata. XIRR: rendimento annualizzato su 365
           giorni, omesso con più cambi di segno o fuori intervallo. Il P/L è la variazione del NAV al netto
@@ -409,8 +707,11 @@ export function AccountingDesk({ book, onChange }: Props) {
               </tr>
             </thead>
             <tbody>
-              {['Strategici¹', 'Tattici', 'Totale'].map((name, i) => {
-                const subset = trades.filter((t) => i === 2 || t.tactical === (i === 1))
+              {['Strategici¹', 'Tattici', 'Non classificati', 'Totale'].map((name, i) => {
+                const subset = trades.filter(
+                  (t) => i === 3 || (i === 2 ? typeof t.tactical !== 'boolean' : t.tactical === (i === 1)),
+                )
+                if (i === 2 && !subset.length) return null
                 const row = ledgerTotals(subset)
                 return (
                   <tr key={name}>
@@ -429,14 +730,10 @@ export function AccountingDesk({ book, onChange }: Props) {
           ¹ Eseguiti non marcati come tattici. Classificazione dell’operazione, non del lotto. Cambio
           all’esecuzione; costi già nel carico o nell’incasso. Dati gestionali, non fiscali.
         </p>
-        {!!lots?.length && (
-          <p>
-            Storico foto separato · {lots.length} lotti chiusi · {eur(closedSummary(lots).net)} realizzati.
-            Esclusi dal diario per evitare duplicazioni.
-          </p>
-        )}
+        <Realized book={book} trades={trades} lots={lots ?? []} />
       </section>
       <RecordClose data={data} book={book} onChange={onChange} />
+      <Dividends data={data} book={book} onChange={onChange} />
       <Reconciliation book={book} />
     </div>
   )

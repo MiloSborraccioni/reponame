@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execute, makeBook } from '../src/book.ts'
-import { performanceOf, validAccounting, ledgerTotals } from '../src/accounting.ts'
+import {
+  performanceOf,
+  validAccounting,
+  ledgerTotals,
+  dividendPlan,
+  realizedGroups,
+  liquidity,
+  nav,
+} from '../src/accounting.ts'
 import { formats, parseStatement, reconcileStatement } from '../src/accountingCsv.ts'
 
 const start = { date: '2022-12-31', securities: 90, cash: 10, flow: 0, index: 200 }
@@ -107,5 +115,84 @@ test('reject malformed files, duplicate holdings, formulas, and unrecognized num
     formats.movimenti + '\n' + line.replace('Vendita', 'Acquisto'),
   ]) {
     assert.throws(() => parseStatement(text))
+  }
+})
+
+test('USD liquidity uses each closing rate, without guessing a missing rate or changing legacy NAV', () => {
+  const first = { ...start, cashUsd: 125, cashFx: 1.25 }
+  const last = { ...first, date: end.date, cashFx: 1 }
+  assert.equal(nav(start), 100)
+  assert.equal(liquidity(first), 110)
+  assert.equal(nav(first), 200)
+  close(performanceOf({ closings: [first, last] })!.twr, 12.5)
+  assert.ok(validAccounting({ closings: [{ ...start, cashUsd: 0 }] }))
+  for (const extras of [
+    { cashUsd: 100 },
+    { cashFx: 1.25 },
+    { cashUsd: 5, cashFx: 0 },
+    { cashUsd: null },
+    { cashUsd: Infinity, cashFx: 1 },
+  ]) {
+    assert.ok(!validAccounting({ closings: [{ ...start, ...extras }] }))
+  }
+})
+
+test('manual dividend plans never create income, consume a payment, or affect performance', () => {
+  const forecast = {
+    date: end.date,
+    name: 'Apple',
+    symbol: 'NASDAQ:AAPL',
+    currency: 'USD' as const,
+    netEUR: 15,
+  }
+  const planned = { ...data, forecasts: [forecast] }
+  assert.ok(validAccounting(planned))
+  assert.deepEqual(performanceOf(planned), performanceOf(data))
+  const paid = execute(traded, { ...traded.trades[0], type: 'Dividendo', price: 5, fee: 1 })
+  const result = dividendPlan(planned, paid.trades, '2023')
+  assert.equal(result.expected, 15)
+  assert.equal(result.paid, 7.2)
+  assert.equal(result.entries.length, 2)
+  assert.equal(dividendPlan(planned, traded.trades, '2023').paid, null)
+  assert.equal(dividendPlan(planned, paid.trades, '2024').expected, null)
+  for (const forecasts of [
+    [forecast, forecast],
+    [{ ...forecast, netEUR: -1 }],
+    [{ ...forecast, date: '2025-02-29' }],
+    [{ ...forecast, symbol: '=formula' }],
+    [null],
+  ]) {
+    assert.ok(!validAccounting({ ...data, forecasts }))
+  }
+})
+
+test('sale attribution preserves net amounts, losses, strategy and unclassified trades', () => {
+  const sale = traded.trades[0]
+  const second = { ...sale, symbol: 'NASDAQ:MSFT', name: 'Microsoft', tactical: false, realized: -2 }
+  const stocks = [...book.stocks, { ...book.stocks[0], name: second.name, symbol: 'MSFT' }]
+  const sales = [sale, second, { ...sale, tactical: undefined, realized: 1 }]
+  assert.equal(realizedGroups(stocks, sales, false).length, 2)
+  const [group] = realizedGroups(stocks, sales, true)
+  assert.equal(group.sector, 'Tech')
+  assert.equal(group.strategic, -2)
+  assert.equal(group.tactical, 14.4)
+  assert.equal(group.other, 1)
+  assert.equal(group.net, 13.4)
+})
+
+test('unmatched, ambiguous, closed and reopened listings keep their P/L without guessing a sector', () => {
+  const stock = book.stocks[0]
+  for (const stocks of [
+    [],
+    [stock, stock],
+    [{ ...stock, exchange: 'OTHER' }],
+    [{ ...stock, name: 'Not Apple' }],
+    [{ ...stock, opened: end.date }],
+    [{ ...stock, opened: '2024-01-01' }],
+    [{ ...stock, currency: 'EUR' as const }],
+  ]) {
+    const [unknown] = realizedGroups(stocks, traded.trades, true)
+    assert.equal(unknown.sector, undefined)
+    assert.equal(unknown.net, 14.4)
   }
 })

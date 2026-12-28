@@ -1,24 +1,59 @@
-import { calendarDate, today, total, type Execution } from './book.ts'
+import { calendarDate, stockKey, today, total, validFx, type Execution, type Stock } from './book.ts'
 
 // Independent of book.snapshots, which value securities only. Each point
 // attests to the entire interval since its predecessor, including cash.
 export type Closing = {
   date: string
   securities: number
+  // EUR balance, or the aggregate EUR equivalent for pre-split records.
   cash: number
+  cashUsd?: number
+  cashFx?: number
   flow: number
   index?: number
   taxes?: number
   fxImpact?: number
 }
-export type AccountingData = { closings: Closing[] }
+export type DividendForecast = {
+  date: string
+  symbol: string
+  name: string
+  currency: Stock['currency']
+  netEUR: number
+}
+export type AccountingData = { closings: Closing[]; forecasts?: DividendForecast[] }
 
-export const nav = (p: Closing) => total([p.securities, p.cash])
+export const usdEquivalent = (p: Closing) => (p.cashUsd ? p.cashUsd / p.cashFx! : 0)
+export const liquidity = (p: Closing) => total([p.cash, usdEquivalent(p)])
+export const nav = (p: Closing) => total([p.securities, p.cash, usdEquivalent(p)])
 const money = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e12
 
 export function validAccounting(raw: unknown): raw is AccountingData {
   const rows = (raw as AccountingData)?.closings
   if (!Array.isArray(rows) || rows.length > 5000) return false
+  const forecasts = (raw as AccountingData).forecasts
+  if (forecasts !== undefined) {
+    if (!Array.isArray(forecasts) || forecasts.length > 2000) return false
+    const seen = new Set<string>()
+    for (const f of forecasts) {
+      if (
+        !f ||
+        !calendarDate(f.date) ||
+        typeof f.symbol !== 'string' ||
+        !/^[A-Z0-9.-]{1,16}:[A-Z0-9.-]{1,16}$/.test(f.symbol) ||
+        typeof f.name !== 'string' ||
+        !f.name.trim() ||
+        f.name.length > 100 ||
+        !['EUR', 'USD'].includes(f.currency) ||
+        !money(f.netEUR) ||
+        f.netEUR <= 0
+      )
+        return false
+      const key = f.date + f.symbol
+      if (seen.has(key)) return false
+      seen.add(key)
+    }
+  }
   const now = today()
   return rows.every(
     (r, i) =>
@@ -27,6 +62,11 @@ export function validAccounting(raw: unknown): raw is AccountingData {
       r.date <= now &&
       (i ? r.date > rows[i - 1].date : r.flow === 0 && r.taxes === undefined && r.fxImpact === undefined) &&
       [r.securities, r.cash, r.flow].every(money) &&
+      (r.cashUsd === undefined
+        ? r.cashFx === undefined
+        : money(r.cashUsd) &&
+          (r.cashFx === undefined ? r.cashUsd === 0 : validFx(r.cashFx)) &&
+          money(usdEquivalent(r))) &&
       r.securities >= 0 &&
       nav(r) > 0 &&
       nav(r) > r.flow &&
@@ -115,4 +155,71 @@ export function ledgerTotals(rows: Execution[]) {
     fees: total(rows.map((t) => t.fee / (t.currency === 'USD' ? t.fx : 1))),
     cash: total(rows.map((t) => t.cash)),
   }
+}
+
+// Forecasts are manually estimated total net payments. Grouped by year,
+// never promoted to journal events or matched to a specific ex-date.
+export function dividendPlan(data: AccountingData, trades: Execution[], year: string) {
+  const expected = (data.forecasts ?? []).filter((f) => f.date.startsWith(year + '-'))
+  const paid = trades.filter((t) => t.type === 'Dividendo' && t.date.startsWith(year + '-'))
+  const sum = (ns: number[]) => (ns.length ? total(ns) : null)
+  return {
+    expected: sum(expected.map((f) => f.netEUR)),
+    paid: sum(paid.map((t) => t.cash)),
+    entries: [
+      ...expected.map((f) => ({ ...f, estimate: true, value: f.netEUR })),
+      ...paid.map((t) => ({ ...t, estimate: false, value: t.cash })),
+    ].sort((a, b) => a.date.localeCompare(b.date)),
+  }
+}
+
+// Current sector is an annotated lookup, not a trade-time fact. Never
+// match on a bare ticker, a changed issuer or a later reopening.
+type Sale = Pick<Execution, 'symbol' | 'name' | 'currency' | 'realized' | 'date'> & { tactical?: boolean }
+export function realizedGroups(stocks: Stock[], sales: Sale[], bySector: boolean) {
+  const listings = new Map<string, Stock | undefined>()
+  for (const s of stocks) {
+    const id = stockKey(s)
+    listings.set(id, listings.has(id) ? undefined : s)
+  }
+  type Group = { key: string; sector?: string; symbol: string; name: string; currency: string; sales: Sale[] }
+  const groups = new Map<string, Group>()
+  for (const t of sales) {
+    const stock = listings.get(t.symbol)
+    const sector =
+      stock &&
+      stock.name === t.name &&
+      stock.currency === t.currency &&
+      (!stock.opened || stock.opened < t.date)
+        ? stock.sector
+        : undefined
+    const key = bySector ? JSON.stringify([sector]) : JSON.stringify([t.symbol, t.name, t.currency, sector])
+    const group = groups.get(key) ?? {
+      key,
+      sector,
+      symbol: t.symbol,
+      name: t.name,
+      currency: t.currency,
+      sales: [],
+    }
+    group.sales.push(t)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+    .map(({ sales, ...info }) => {
+      const strategy = (value?: boolean) =>
+        total(
+          sales
+            .filter((t) => (typeof t.tactical === 'boolean' ? t.tactical === value : value === undefined))
+            .map((t) => t.realized),
+        )
+      return {
+        ...info,
+        net: total(sales.map((t) => t.realized)),
+        tactical: strategy(true),
+        strategic: strategy(false),
+        other: strategy(),
+      }
+    })
+    .sort((a, b) => Math.abs(b.net) - Math.abs(a.net))
 }
