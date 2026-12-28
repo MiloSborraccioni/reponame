@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
-import { dateLabel, fmt, today, type Book } from './book'
-import { validCode, venues, type Candidate, type EconomicEvent, type Period, type Report } from './market'
+import { dateLabel, fmt, stockKey, today, type Book } from './book'
+import {
+  reportingCurrency,
+  statementIssuer,
+  validCode,
+  venues,
+  type Candidate,
+  type EconomicEvent,
+  type Period,
+  type Report,
+} from './market'
 import { FeedPanel, type Quotes } from './quotes'
 import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
@@ -10,7 +19,7 @@ import { MarketRadar } from './radar'
 import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
-import { financialSeries } from './financialMetrics'
+import { annualGrowth, financialSeries } from './financialMetrics'
 import { AnalystNote } from './analystNote'
 import { statementNote } from './statementNote'
 import { eventNote } from './marketNotes'
@@ -101,23 +110,30 @@ function Statements({
   demo,
   pair,
   save,
+  embedded = false,
 }: {
   data: Report
   demo: boolean
   pair?: Pair
   save?: (pair: Pair) => void
+  embedded?: boolean
 }) {
-  const [annual, setAnnual] = useState(!data.quarterly.length && !!data.yearly.length)
+  const [annual, setAnnual] = useState(
+    (embedded || !!data.statementCode || !data.quarterly.length) && !!data.yearly.length,
+  )
+  const [years, horizon] = useState<3 | 5>(3)
   const [selection, pick] = useState<Period>()
   const reading = useRef<HTMLDivElement>(null)
   const periods = annual ? data.yearly : data.quarterly
   const selected = selection && periods.includes(selection) ? selection : periods[0]
   const note = statementNote(data, annual, selected?.date)
+  const interimCurrencies = [...new Set(data.quarterly.map((period) => period.currency))]
+  const noInterimCash = data.quarterly.length > 0 && data.quarterly.every((p) => p.fcf === null)
   const highlights =
-    data.source === 'Eulerpool'
+    data.source === 'Eulerpool' || data.statementCode
       ? [
           [
-            'Ricavi trim. a/a',
+            'Ricavi infrann. a/a',
             value(financialSeries(data.quarterly, 'revenue').points.at(-1)?.change ?? null, '%'),
           ],
           [
@@ -146,25 +162,84 @@ function Statements({
           {dateLabel(data.asOf)}
         </small>
       </div>
-      {!demo && <Intraday code={data.code} isin={data.isin} />}
+      {data.statementCode && (
+        <small>
+          Bilanci {data.statementCode} · {data.isin} · esercizi in {reportingCurrency(data)}. I prezzi restano
+          su {data.code}. Nessuna conversione degli importi.
+          {data.statementCode === 'RR.LSE' && ' Le ultime pubblicazioni sono semestrali.'}
+        </small>
+      )}
+      {!demo && !embedded && <Intraday code={data.code} isin={data.isin} />}
       <div className="market-stats">
-        {[...highlights, ['P/E', value(data.pe, '×')]].map(([k, v]) => (
+        {[
+          ...highlights,
+          data.statementCode
+            ? [
+                'Margine netto annuo',
+                value(financialSeries(data.yearly, 'netMargin').points.at(-1)?.value ?? null, '%'),
+              ]
+            : ['P/E', value(data.pe, '×')],
+        ].map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>
             <strong>{v}</strong>
           </div>
         ))}
       </div>
+      {data.yearly.length >= 4 && (
+        <div className="growth-strip">
+          <div className="radar-row">
+            <b>Crescita annua composta · fino al {dateLabel(data.yearly[0].date)}</b>
+            <div className="tabs">
+              {([3, 5] as const).map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={years === n}
+                  className={years === n ? 'selected' : ''}
+                  onClick={() => horizon(n)}
+                >
+                  {n} anni
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="radar-legend">
+            {(
+              [
+                ['revenue', 'Ricavi'],
+                ['income', 'Utile netto'],
+                ['fcf', 'Cassa libera'],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key}>
+                {label}
+                <strong>{value(annualGrowth(data.yearly, key, years), '%')}</strong>
+              </div>
+            ))}
+          </div>
+          <small>
+            Il trattino indica esercizi non confrontabili o un valore iniziale o finale non positivo.
+          </small>
+        </div>
+      )}
       {data.warnings?.length ? (
         <p className="amber" role="status">
           Analisi parziale · {data.warnings.join(' ')}
         </p>
       ) : null}
+      {interimCurrencies.length > 1 && (
+        <small className="amber">
+          Periodi infrannuali in {interimCurrencies.join(' e ')}: nessun confronto tra valute diverse.
+        </small>
+      )}
+      {noInterimCash && (
+        <small className="amber">Cassa libera non disponibile per i periodi infrannuali.</small>
+      )}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
       {!demo && <StatementMap reports={pair ? [data, counterpart(data, pair)!] : [data]} />}
       <div className="statusrow">
         <div className="tabs">
-          {['Trimestri', 'Esercizi'].map((label, i) => (
+          {[data.statementCode ? 'Infrannuali' : 'Trimestri', 'Esercizi'].map((label, i) => (
             <button key={label} className={annual === !!i ? 'selected' : ''} onClick={() => setAnnual(!!i)}>
               {label}
             </button>
@@ -218,12 +293,14 @@ function Statements({
                   })}
                 </tr>
               ))}
-              <tr>
-                <td>Deposito</td>
-                {periods.map((p, i) => (
-                  <td key={i}>{p.filed ? dateLabel(p.filed) : '—'}</td>
-                ))}
-              </tr>
+              {periods.some((p) => p.filed) && (
+                <tr>
+                  <td>Deposito</td>
+                  {periods.map((p, i) => (
+                    <td key={i}>{p.filed ? dateLabel(p.filed) : '—'}</td>
+                  ))}
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -231,7 +308,9 @@ function Statements({
       <small>
         {data.source === 'Eulerpool'
           ? 'Indicatori sugli ultimi periodi disponibili. EBIT usato come utile operativo. Debito netto = debiti finanziari meno liquidità e investimenti a breve. La data di consultazione non indica la data di deposito.'
-          : 'TTM = ultimi dodici mesi.'}{' '}
+          : data.statementCode
+            ? 'Indicatori calcolati sui periodi disponibili.'
+            : 'TTM = ultimi dodici mesi.'}{' '}
         Il trattino indica dati assenti, non zero. Verifica valuta, periodo e perimetro nel bilancio
         dell’emittente.
       </small>
@@ -343,7 +422,10 @@ function Explorer({
           ),
         ]
       : demo.map((r) => r.code)
-  const [symbol, setSymbol] = useState(codes[0] ?? '')
+  const [symbol, setSymbol] = useState((initialTab === 'Bilanci' ? radar?.[0] : undefined) ?? codes[0] ?? '')
+  const identities = Object.fromEntries(
+    book.demo ? [] : book.stocks.map((s) => [feed.mapping[stockKey(s)], s.isin]),
+  )
   const [report, show] = useState<Report | undefined>(examples ? exampleReport(demo[0]) : undefined)
   function toggle(code: string) {
     const next = saved.includes(code) ? saved.filter((item) => item !== code) : [...saved, code]
@@ -388,6 +470,8 @@ function Explorer({
           const controller = new AbortController()
           pendingReport.current = controller
           const result = await prioritizedReport(code, services, controller.signal)
+          if (identities[code] && result.report.isin !== identities[code])
+            throw Error('ISIN del bilancio non confermato per la posizione.')
           if (result.pair) savePair?.(result.pair)
           else
             setPairs((old) => {
@@ -483,9 +567,9 @@ function Explorer({
                   ? eulerpool
                     ? 'Eulerpool · su richiesta'
                     : 'Eulerpool · da configurare'
-                  : tab === 'Bilanci' && eulerpool
+                  : (tab === 'Bilanci' || tab === 'Radar') && eulerpool
                     ? enabled
-                      ? 'EODHD · Eulerpool se necessario'
+                      ? 'Eulerpool · EODHD'
                       : 'Eulerpool · su richiesta'
                     : catalog && tab === 'Opportunità'
                       ? 'Milano · prezzi Euronext su richiesta'
@@ -546,35 +630,32 @@ function Explorer({
           }}
         />
       )}
-      {!enabled &&
-        !examples &&
-        !(['Opportunità', 'Bilanci'].includes(tab) && eulerpool) &&
-        ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
-          <section className="panel pad source-plan">
-            <h2>{tab} · EODHD</h2>
-            <p>
-              {tab === 'Bilanci'
-                ? 'I bilanci richiedono Fundamentals.'
-                : tab === 'Radar'
-                  ? 'Gli storici richiedono la chiave EODHD nella versione privata.'
-                  : 'La selezione per multipli richiede Screener.'}{' '}
-              Puoi già cercare società e consultare i tuoi titoli.
-            </p>
-            <button className="secondary" onClick={() => setTab('Titoli')}>
-              I miei titoli
-            </button>
-            <button className="secondary" onClick={() => setTab('Fonti')}>
-              Dati Premium
-            </button>
-          </section>
-        )}
+      {!enabled && !examples && !eulerpool && ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
+        <section className="panel pad source-plan">
+          <h2>{tab} · EODHD</h2>
+          <p>
+            {tab === 'Bilanci'
+              ? 'I bilanci richiedono Fundamentals.'
+              : tab === 'Radar'
+                ? 'Gli storici richiedono EODHD o Eulerpool nella versione privata.'
+                : 'La selezione per multipli richiede Screener.'}{' '}
+            Puoi già cercare società e consultare i tuoi titoli.
+          </p>
+          <button className="secondary" onClick={() => setTab('Titoli')}>
+            I miei titoli
+          </button>
+          <button className="secondary" onClick={() => setTab('Fonti')}>
+            Dati Premium
+          </button>
+        </section>
+      )}
       {examples && tab !== 'Titoli' && tab !== 'Fonti' && tab !== 'Mondo' && tab !== 'Radar' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
         </p>
       )}
-      {(enabled || examples) &&
+      {(enabled || eulerpool || examples) &&
         !(tab === 'Opportunità' && euler) &&
         ['Opportunità', 'Bilanci', 'Radar'].includes(tab) &&
         saved.length > 0 && (
@@ -600,7 +681,7 @@ function Explorer({
           {error}
         </p>
       )}
-      {(enabled || examples) && tab === 'Radar' && (
+      {(enabled || eulerpool || examples) && tab === 'Radar' && (
         <MarketRadar
           key={radar?.join(':')}
           initial={radar}
@@ -608,6 +689,11 @@ function Explorer({
           saved={saved}
           toggle={toggle}
           demo={examples}
+          services={services}
+          identities={identities}
+          statements={({ report, pair }) => (
+            <Statements key={report.code} data={report} demo={false} pair={pair} embedded />
+          )}
           report={(code) => void run('report', code)}
         />
       )}
@@ -683,7 +769,7 @@ function Explorer({
                 const result = trial.checks[code]
                 if (result && typeof result !== 'string') setTrialReport(result)
               }}
-              radar={enabled ? (code) => analyzeListing(code, 'Radar') : undefined}
+              radar={(code) => analyzeListing(code, 'Radar')}
             >
               {marketSelect}
               {notice && (
@@ -831,11 +917,14 @@ function Explorer({
           {!examples && (
             <p>
               {enabled && eulerpool
-                ? 'Prima Eulerpool in Europa, EODHD negli USA. Se necessario interviene l’altra fonte: fino a 4 richieste Eulerpool e una EODHD.'
+                ? 'Prima Eulerpool in Europa, EODHD negli USA e per i bilanci sulla sede primaria. Fino a 4 richieste Eulerpool e una EODHD.'
                 : enabled
                   ? 'Una richiesta EODHD.'
                   : 'Eulerpool · fino a 4 richieste.'}{' '}
               Solo identificativi del titolo. Suffissi: {Object.keys(venues).join(', ')}.
+              {enabled &&
+                statementIssuer(symbol) &&
+                ` Per ${symbol} bilanci EODHD da ${statementIssuer(symbol)!.code}, stesso ISIN.`}
             </p>
           )}
           {reportNote && (
@@ -845,7 +934,7 @@ function Explorer({
           )}
           {report && (
             <>
-              {enabled && (
+              {(enabled || eulerpool) && (
                 <button
                   className="secondary"
                   onClick={() => {
@@ -853,7 +942,7 @@ function Explorer({
                     setTab('Radar')
                   }}
                 >
-                  Storico e notizie · {report.code} <ArrowUpRight size={16} />
+                  Storico · {report.code} <ArrowUpRight size={16} />
                 </button>
               )}
               <Statements
@@ -882,7 +971,7 @@ export function Markets(props: MarketProps) {
         }}
       >
         <Explorer
-          key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
+          key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}:${props.radarCodes ? props.visit : ''}`}
           {...props}
         />
       </IntradayContext.Provider>

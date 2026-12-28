@@ -18,7 +18,7 @@ function delta(change: number | null, unit = '%') {
 }
 
 export function statementNote(data: Report, annual: boolean, date?: string): Note {
-  const frequency = annual ? 'Esercizio' : 'Trimestre'
+  const frequency = annual ? 'Esercizio' : data.statementCode ? 'Periodo infrannuale' : 'Trimestre'
   const periods = (annual ? data.yearly : data.quarterly)
     .filter((p) => calendarDate(p.date) && (date === undefined || p.date <= date))
     .sort((a, b) => b.date.localeCompare(a.date))

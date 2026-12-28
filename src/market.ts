@@ -131,6 +131,9 @@ export type Period = {
 }
 export type Report = {
   source?: 'Eulerpool'
+  // Financial statements can be published under another listing of the same
+  // share. This identifier is never a quote, EPS or price-history target.
+  statementCode?: string
   warnings?: string[]
   isin?: string
   exchange?: string
@@ -143,6 +146,21 @@ export type Report = {
   margin: number | null
   yearly: Period[]
   quarterly: Period[]
+}
+
+// Audited cross-listings only. The source codes are not accepted as inputs to
+// quote/history actions. Reporting currency is independent of both price units.
+const issuers = new Map([
+  ['ABJ.XETRA', { isin: 'CH0012221716', code: 'ABBN.SW', currency: 'USD', unit: 'CHF' }],
+  ['1NESN.MI', { isin: 'CH0038863350', code: 'NESN.SW', currency: 'CHF', unit: 'CHF' }],
+  ['RRU.F', { isin: 'GB00B63H8491', code: 'RR.LSE', currency: 'GBP', unit: 'GBX' }],
+])
+export const statementIssuer = (code: string) => issuers.get(code)
+
+export function reportingCurrency(report: Report) {
+  const issuer = statementIssuer(report.code)
+  if (issuer && issuer.isin === report.isin && issuer.code === report.statementCode) return issuer.currency
+  return report.code.endsWith('.US') ? 'USD' : 'EUR'
 }
 export type EconomicEvent = {
   date: string

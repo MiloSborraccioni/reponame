@@ -229,7 +229,7 @@ export function FinancialLens({
       </div>
       <small className="fl-help">
         Seleziona una colonna per aggiornare anche l’analisi sotto la tabella. A/a: confronto con{' '}
-        {annual ? 'l’esercizio' : 'il trimestre'} di un anno prima (chiusura ±7 giorni). Il trattino indica un
+        {annual ? 'l’esercizio' : 'il periodo'} di un anno prima (chiusura ±7 giorni). Il trattino indica un
         dato assente o non confrontabile.
       </small>
     </section>

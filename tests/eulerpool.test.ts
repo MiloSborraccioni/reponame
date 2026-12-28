@@ -42,6 +42,19 @@ const cash = kpi.map(({ period }, i) => ({
 }))
 const quarters = [2025, 2026].map((y) => ({ period: `${y}-03-31`, revenue: 30, ebit: 5, earnings: 4 }))
 
+test('flussi storici: riconcilia direttamente i due importi quando l’utile di partenza è diverso', () => {
+  const accounts = { ...kpi[1], netOperatingCashFlow: 13e6, fcf: 8e6 }
+  const flow = { ...cash[1], netIncomeStartingLine: 18 }
+  const read = (patch = {}) =>
+    eulerReport(item, metrics, { ...bundle, kpi: [accounts] }, [{ ...flow, ...patch }], [], day).yearly[0]
+  assert.equal(read().fcf, 8e6)
+  assert.equal(read().operatingCash, 13e6)
+  assert.equal(read({ fcf: 5 }).fcf, null)
+  assert.equal(read({ netOperatingCashFlow: 13e6 }).operatingCash, null)
+  assert.equal(read({ final: false }).fcf, null)
+  assert.equal(read({ estimated: true }).fcf, null)
+})
+
 test('Milano: prezzi definitivi, dividendo già percentuale, capitale e flussi riconciliati in euro', () => {
   const candidate = eulerCandidate(
     item,

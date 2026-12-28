@@ -5,6 +5,13 @@ import { localDestination, matchHoldings, parseDestination } from '../src/naviga
 
 test('destinazioni italiane senza rete, niente modifica e nessuna scelta arbitraria fra omonimi', () => {
   assert.equal(localDestination('Mostrami i grafici di Engie'), 'grafico')
+  assert.equal(localDestination('Mostrami lo storico dei prezzi di ABB'), 'fondamentali')
+  assert.equal(localDestination('Bilanci e flussi di cassa di Nestlé'), 'bilanci')
+  assert.equal(localDestination('Storico e bilanci di ABB'), 'fondamentali')
+  assert.equal(localDestination('Bilanci di ABB'), 'bilanci')
+  const abb = { symbol: 'ABJ', name: 'ABB Ltd' }
+  assert.deepEqual(matchHoldings([abb], 'Bilanci di ABB'), [abb])
+  assert.equal(localDestination('Analisi fondamentale di Prysmian'), 'fondamentali')
   assert.equal(localDestination('Come è andata oggi?'), 'seduta')
   assert.equal(localDestination('Apri la contabilità'), 'contabilita')
   assert.equal(localDestination('Vendi AMD'), 'nessuna')

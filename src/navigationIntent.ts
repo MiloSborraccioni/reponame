@@ -3,6 +3,8 @@ export const destinations = [
   'seduta',
   'orbite',
   'grafico',
+  'fondamentali',
+  'bilanci',
   'dossier',
   'valutazione',
   'tesi',
@@ -21,6 +23,9 @@ export const destinations = [
 ] as const
 export type Destination = (typeof destinations)[number]
 const rules: Partial<Record<Destination, RegExp>> = {
+  fondamentali:
+    /\b(storico (?:e |dei )?(?:bilanci|prezzi)|prezzi storici|dati storici|storico di|analisi fondamentale)\b/,
+  bilanci: /\b(bilanc(?:i|io)|fondamentali|ricavi|utile netto|margini|flussi di cassa|free cash flow)\b/,
   grafico: /\b(grafic[oi]|tradingview|cand(ele|ela)|rsi|analisi tecnica|support[oi]|resistenz[ae])\b/,
   orbite: /\b(orbit[ae]|mosaico)\b/,
   seduta: /\b(seduta|oggi|giornat[ae]|rialzi|ribassi|guadagna|perde|variazioni)\b/,
@@ -54,7 +59,11 @@ export function localDestination(question: string): Destination {
 export function matchHoldings<T extends { symbol: string; name: string }>(rows: T[], question: string) {
   const text = ` ${normalize(question)} `
   return rows.filter((s) =>
-    [s.symbol, s.name].some((label) => {
+    [
+      s.symbol,
+      s.name,
+      normalize(s.name).replace(/(?: (?:ltd|plc|holdings?|ag|sa|spa|inc|corp|nv|se|s a|s p a|n v))+$/, ''),
+    ].some((label) => {
       const name = normalize(label)
       // Short tickers can be Italian words ("grafico su ASML", "apri il dossier di …").
       if (

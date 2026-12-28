@@ -9,7 +9,7 @@ export type Coverage = {
   // Independent of the six EODHD checks, even when EODHD returns no matches.
   milan?: ListingMatch & { quote?: Quote; unavailable: boolean }
   history: { count: number; last: string | null } | null
-  report: { name: string; quarterly: number; yearly: number } | null
+  report: { name: string; quarterly: number; yearly: number; statementCode?: string } | null
   news: number | null
   earnings: number | null
   issues: Partial<Record<'listing' | 'quote' | 'history' | 'report' | 'news' | 'earnings', string>>

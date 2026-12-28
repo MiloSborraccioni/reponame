@@ -239,11 +239,13 @@ export function SessionPanel({
   hidden,
   configure,
   chart,
+  research,
 }: {
   session: Session
   hidden: boolean
   configure: () => void
   chart: (id: string) => void
+  research: (code: string) => void
 }) {
   const sorted = [...s.positions].sort(
     (a, b) => (s.moves.get(b.id)?.change ?? -Infinity) - (s.moves.get(a.id)?.change ?? -Infinity),
@@ -326,37 +328,48 @@ export function SessionPanel({
         const provisional = s.provisional.get(row.id)
         const observation = s.observations.get(row.id)
         return (
-          <button className="day-line" key={row.id} onClick={() => chart(row.id)}>
-            <span>
-              {row.symbol} · {row.exchange}
-              <small>
-                {m
-                  ? `${m.source} · ${dateLabel(m.date)}${m.at ? ' · ' + new Date(m.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma' : ''}`
-                  : s.gaps.get(row.id)}
-              </small>
-              {observation && <ExchangeDetails observation={observation} />}
-              {!m && provisional && (
+          <div key={row.id}>
+            <button className="day-line" onClick={() => chart(row.id)}>
+              <span>
+                {row.symbol} · {row.exchange}
                 <small>
-                  Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
-                  {provisional.change != null && ` · ${pct(provisional.change)}`} · escluso dal totale
+                  {m
+                    ? `${m.source} · ${dateLabel(m.date)}${m.at ? ' · ' + new Date(m.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma' : ''}`
+                    : s.gaps.get(row.id)}
                 </small>
-              )}
-              {!m && s.issues.get(row.id) && (
-                <small>
-                  {s.codes[row.id]} · {s.issues.get(row.id)}
-                </small>
-              )}
-              {m && (
-                <small>
-                  {fmt(m.previous, 3)} → {fmt(m.price, 3)} {row.currency}
-                </small>
-              )}
-            </span>
-            <b className={tone(m?.change ?? 0)}>
-              {m ? pct(m.change) : 'Grafico ↗'}
-              {m?.amount != null && !hidden && <small>{signed(m.amount)} €</small>}
-            </b>
-          </button>
+                {observation && <ExchangeDetails observation={observation} />}
+                {!m && provisional && (
+                  <small>
+                    Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
+                    {provisional.change != null && ` · ${pct(provisional.change)}`} · escluso dal totale
+                  </small>
+                )}
+                {!m && s.issues.get(row.id) && (
+                  <small>
+                    {s.codes[row.id]} · {s.issues.get(row.id)}
+                  </small>
+                )}
+                {m && (
+                  <small>
+                    {fmt(m.previous, 3)} → {fmt(m.price, 3)} {row.currency}
+                  </small>
+                )}
+              </span>
+              <b className={tone(m?.change ?? 0)}>
+                {m ? pct(m.change) : 'Grafico ↗'}
+                {m?.amount != null && !hidden && <small>{signed(m.amount)} €</small>}
+              </b>
+            </button>
+            {!s.demo && s.codes[row.id] && (
+              <button
+                className="text-button"
+                aria-label={`Storico e bilanci di ${row.symbol}`}
+                onClick={() => research(s.codes[row.id])}
+              >
+                Storico e bilanci ↗
+              </button>
+            )}
+          </div>
         )
       })}
       <small>

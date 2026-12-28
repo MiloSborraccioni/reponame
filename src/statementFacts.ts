@@ -2,7 +2,7 @@ import { calendarDate } from './book.ts'
 import { financialMetrics } from './financialMetrics.ts'
 import { reportIdentity, validPeriodDates } from './opportunityReview.ts'
 import { preferEuler } from './sourcePriority.ts'
-import type { Report } from './market.ts'
+import { reportingCurrency, type Report } from './market.ts'
 
 // Only like-for-like statement facts. No mixing EBIT with operating income,
 // reported net debt with a proxy, or numerator and denominator across vendors.
@@ -31,7 +31,7 @@ export function statementFacts(
   )
     return { error: 'Identità o periodo incerti: nessuna scelta automatica tra le fonti.' } as const
   const eu = preferEuler(base.code)
-  const currency = eu ? 'EUR' : 'USD'
+  const currency = reportingCurrency(reports.find((r) => r.statementCode) ?? base)
   const stale = (Date.parse(day) - Date.parse(date)) / 86400000 > (frequency === 'yearly' ? 550 : 210)
   const ordered = [...reports].sort(
     (a, b) => Number((b.source === 'Eulerpool') === eu) - Number((a.source === 'Eulerpool') === eu),

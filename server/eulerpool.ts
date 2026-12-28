@@ -15,6 +15,7 @@ import { estimated, historicalRow, recoverObservation, ProviderError } from './e
 import { opportunities, rules } from '../src/opportunities.ts'
 import { eodToken, eulerToken } from './credentials.ts'
 import { regularTime } from '../src/marketHours.ts'
+import { monthsBefore, type Bar } from '../src/priceHistory.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -111,8 +112,13 @@ async function request(resource: Endpoint, path: string) {
 
 // Only catalog identifiers; never accept an upstream URL from the browser.
 const cache = new Map<string, { expires: number; data: Promise<unknown> }>()
-async function load(resource: Resource, item: Equity, mode: 'cached' | 'fresh' = 'cached') {
-  const path = `${resource}/${resource === 'candles' ? item.symbol + '?range=1m' : item.isin}`
+async function load(
+  resource: Resource,
+  item: Equity,
+  mode: 'cached' | 'fresh' = 'cached',
+  range: '1m' | '5y' = '1m',
+) {
+  const path = `${resource}/${resource === 'candles' ? `${item.symbol}?range=${range}` : item.isin}`
   if (mode === 'fresh') return request(resource, path)
   const hit = cache.get(path)
   if (hit && hit.expires > Date.now()) return hit.data
@@ -228,7 +234,7 @@ export async function eulerTrade(code: string): Promise<Quote> {
   if (!usFeed && r.source !== 'eulerpool-realtime')
     throw new EulerError('Fonte intraday non verificabile per questo listino.')
 
-  verifyPrint(r, item, code, usFeed)
+  verifyListing(r, item, code, { optionalCurrency: usFeed })
   const price = number(r.price)
   if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo dello scambio non valido.')
   const timestamp = tradeTime(r)
@@ -236,21 +242,26 @@ export async function eulerTrade(code: string): Promise<Quote> {
   return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
 }
 
-function verifyPrint(r: Row, item: Equity, code: string, allowMissingCurrency = false) {
+function verifyListing(
+  r: Row,
+  item: Equity,
+  code: string,
+  { optionalCurrency, optionalTicker }: { optionalCurrency?: boolean; optionalTicker?: boolean },
+) {
   const venue = code.split('.')[1]
   // A bare ticker or even the same ISIN cannot identify a European cross-list.
   const matches = (value: unknown, ...allowed: string[]) =>
     value === undefined || allowed.some((id) => value === id)
   const markets = [item.mic, item.market, venue, item.symbol.split('.')[1] ?? 'US']
   if (
-    r.ticker !== item.symbol ||
+    (r.ticker !== item.symbol && !(optionalTicker && r.ticker === undefined)) ||
     !matches(r.symbol, item.symbol) ||
     !matches(r.code, code, item.symbol) ||
     !matches(r.isin, item.isin) ||
     !matches(r.mic, item.mic) ||
     ![r.exchange, r.venue, r.market].every((id) => matches(id, ...markets)) ||
     !matches(r.feed, ...(venue === 'US' ? ['US.SAMPLE'] : markets)) ||
-    (r.currency !== item.currency && !(allowMissingCurrency && r.currency === undefined))
+    (r.currency !== item.currency && !(optionalCurrency && r.currency === undefined))
   )
     throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
 }
@@ -266,7 +277,7 @@ export async function eulerLatest(code: string) {
   const r = row(data[item.symbol])
   // Latest may omit currency. Preserve its provenance instead of treating
   // the catalog currency as a confirmation from the market feed.
-  verifyPrint(r, item, code, true)
+  verifyListing(r, item, code, { optionalCurrency: true })
   const price = number(r.price)
   if (price === null || price <= 0 || price > 1e12 || estimated(r))
     throw new EulerError('Prezzo assente, stimato o non valido.')
@@ -327,6 +338,51 @@ function bars(item: Equity, candles: unknown, today: string) {
       return { ...r, date: candleDate(r, today) }
     })
     .sort((a, b) => b.date.localeCompare(a.date))
+}
+
+function historyPrice(value: unknown) {
+  const price = number(value)
+  return price !== null && price > 0 && price <= 1e12 ? price : null
+}
+
+function historyBars(item: Equity, code: string, candles: unknown, today: string) {
+  if (!Array.isArray(candles) || !candles.length)
+    throw new EulerError('Serie giornaliera vuota o non disponibile.')
+  const from = monthsBefore(today, 60)
+  type Session = Omit<Bar, 'adjusted'> & { adjusted: number | null }
+  const sessions = new Map<string, Session | null>()
+  for (const value of candles) {
+    const r = row(value)
+    // Candles need not echo the native symbol, but must never identify another listing.
+    verifyListing(r, item, code, { optionalTicker: true })
+    const date = candleDate(r, today)
+    if (date < from) continue
+    const adjusted = historyPrice(r.adjusted_close)
+    const close = historyPrice(r.close)
+    // A duplicate stays ambiguous even when one of its rows is provisional.
+    if (sessions.has(date) || r.final !== true || estimated(r) || (adjusted === null && close === null)) {
+      sessions.set(date, null)
+      continue
+    }
+    const volume = number(r.volume)
+    sessions.set(date, {
+      date,
+      adjusted,
+      close,
+      volume: volume !== null && volume >= 0 && volume <= Number.MAX_SAFE_INTEGER ? volume : null,
+    })
+  }
+  const history = [...sessions.values()]
+    .filter((bar) => bar !== null)
+    .sort((a, b) => a.date.localeCompare(b.date))
+  if (!history.length) throw new EulerError('Nessuna chiusura definitiva e univoca disponibile.')
+  // Use one basis for the entire series, never bridge a missing adjustment with a raw close.
+  if (history.every((bar): bar is Bar => bar.adjusted !== null))
+    return { basis: 'adjusted' as const, history }
+  return {
+    basis: 'close' as const,
+    history: history.flatMap(({ date, close, volume }) => (close === null ? [] : [{ date, close, volume }])),
+  }
 }
 
 // Keep the original listing (including secondary listings) and native currency.
@@ -444,7 +500,7 @@ function periods(raw: unknown, item: Equity, today: string): Statement[] {
   const history: Statement[] = []
   for (const value of Array.isArray(raw) ? raw : [raw]) {
     const r = row(value)
-    if (estimated(r)) continue
+    if (estimated(r) || r.final === false) continue
     verifyIdentity(r, item)
     if (calendarDate(r.period) && r.period <= today) history.push({ ...r, period: r.period })
   }
@@ -462,12 +518,23 @@ function annualPeriods(bundle: unknown, item: Equity, today: string) {
   return annual.slice(0, 8)
 }
 
-// KPI uses currency units, while the statement series uses millions. Reconcile
-// the starting net income before combining cash and profit from separate feeds.
-function cashScale(income: number | null, flow?: Row) {
+// Reconcile the cash fields directly when available. The opening profit
+// in a cash-flow statement can differ from profit attributable to owners.
+function cashScale(kpi: Row, flow?: Row) {
+  const scales = [1e6, 1]
+  const fields = ['netOperatingCashFlow', 'fcf']
+  const shared = fields.filter((key) => number(kpi[key]) !== null && number(flow?.[key]) !== null)
+  const consistent = (scale: number) =>
+    shared.every((key) => {
+      const a = Number(kpi[key]),
+        b = Number(flow?.[key]) * scale
+      return Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 0.000001
+    })
+  if (shared.length === 2 && shared.every((key) => kpi[key] !== 0)) return scales.find(consistent) ?? null
+  const income = number(kpi.netIncome)
   const start = number(flow?.netIncomeStartingLine)
   if (!start || !income) return null
-  return [1e6, 1].find((scale) => Math.abs((start * scale) / income - 1) <= 0.02) ?? null
+  return scales.find((scale) => consistent(scale) && Math.abs((start * scale) / income - 1) <= 0.02) ?? null
 }
 
 export function eulerReport(
@@ -500,7 +567,7 @@ function buildReport(
     const income = number(r.netIncome)
     const matches = flows.filter((f) => f.period === r.period)
     const flow = matches.length === 1 ? matches[0] : undefined
-    const scale = cashScale(income, flow)
+    const scale = cashScale(r, flow)
     const amount = (v: unknown) => (scale && number(v) !== null ? number(Number(v) * scale) : null)
     const debt = number(r.debt),
       liquid = number(r.cashShortTermInvestments)
@@ -554,7 +621,10 @@ function buildReport(
   }
 }
 
-export async function eulerQuery(input: unknown) {
+type EulerHistory = { code: string; isin: string; currency: string } & ReturnType<typeof historyBars>
+type EulerResult = { items: Equity[] } | Candidate | Report | EulerHistory
+
+export async function eulerQuery(input: unknown): Promise<EulerResult> {
   if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
   const body = row(input)
   const { code, action } = body
@@ -570,11 +640,15 @@ export async function eulerQuery(input: unknown) {
     Object.keys(body).length !== 2 ||
     !validCode(code) ||
     (code.endsWith('.US') && action !== 'eulerReport') ||
-    (action !== 'eulerScreen' && action !== 'eulerReport')
+    (action !== 'eulerScreen' && action !== 'eulerReport' && action !== 'eulerHistory')
   )
     throw new EulerError('Richiesta non valida.', 400)
   const item = listing(code)
   const today = marketDate(code, Date.now())
+  if (action === 'eulerHistory') {
+    const candles = await load('candles', item, 'cached', '5y')
+    return { code, isin: item.isin, currency: item.currency, ...historyBars(item, code, candles, today) }
+  }
   if (action === 'eulerScreen') {
     let candidate: Candidate | undefined
     let failure: EulerError | undefined

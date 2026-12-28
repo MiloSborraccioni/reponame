@@ -133,6 +133,7 @@ export async function POST(req: Request) {
     input?.action === 'probeEuler' ||
     input?.action === 'eulerTrade' ||
     input?.action === 'eulerScreen' ||
+    input?.action === 'eulerHistory' ||
     input?.action === 'eulerReport' ||
     input?.action === 'eulerCatalog'
   ) {
