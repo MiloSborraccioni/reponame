@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
@@ -564,7 +565,7 @@ function Assistant({
     focusOn('')
     setSymbols(false)
     try {
-      const response = await fetch('/api/analyst', {
+      const response = await measuredFetch('OpenAI', '/api/analyst', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),

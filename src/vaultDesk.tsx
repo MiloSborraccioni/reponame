@@ -8,6 +8,7 @@ import {
   remember,
   direction,
   download,
+  versionDiff,
   upload,
   backupKey,
   digest,
@@ -196,6 +197,48 @@ export function useVault(book: Book, available: boolean, safeToPull: boolean, re
     linked,
   }
 }
+function VersionPreview({ book, version }: { book: Book; version: Version }) {
+  const [copy, set] = useState<Book>()
+  const [state, report] = useState('')
+  const diff = copy && versionDiff(book, copy)
+  return (
+    <div>
+      <button
+        className="secondary"
+        disabled={state === 'Lettura…'}
+        onClick={async () => {
+          set(undefined)
+          report('Lettura…')
+          try {
+            set(await download(version))
+            report('')
+          } catch {
+            report('Copia non disponibile o non valida. Aggiorna l’elenco.')
+          }
+        }}
+      >
+        Confronta v{version.revision} senza ripristinare
+      </button>
+      <small role="status">{state}</small>
+      {diff &&
+        (diff.identical ? (
+          <p>Le copie coincidono.</p>
+        ) : (
+          <>
+            <small>
+              Dispositivo → v{version.revision} · operazioni {book.trades.length} → {copy!.trades.length}
+            </small>
+            <small>
+              Entrano: {diff.added.join(', ') || '—'} · Escono: {diff.removed.join(', ') || '—'}
+            </small>
+            <small>Posizioni modificate: {diff.changed.join(', ') || '—'}</small>
+            <small>Altre sezioni diverse: {diff.sections.join(', ') || '—'}</small>
+          </>
+        ))}
+    </div>
+  )
+}
+
 export function VaultDesk({ vault, book }: { vault: ReturnType<typeof useVault>; book: Book }) {
   const { available, active, busy, attention, message, versions, run, pause, linked } = vault
   const head = versions?.[0]
@@ -252,6 +295,9 @@ export function VaultDesk({ vault, book }: { vault: ReturnType<typeof useVault>;
                 {selected?.positions} posizioni · {selected?.transactions} operazioni
               </p>
             </div>
+          )}
+          {selected && (
+            <VersionPreview key={`${selected.vault}:${selected.revision}`} book={book} version={selected} />
           )}
           <div className="vault-controls">
             {selected && (

@@ -1,3 +1,4 @@
+import { tokenUsage } from '../src/committeeProtocol.ts'
 import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/credentials.ts'
 import { specialist } from '../server/openai.ts'
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
       .join('\n')
     if (data.status !== 'completed' || !answer?.trim() || typeof data.model !== 'string' || !data.model)
       throw Error()
-    return json({ answer, model: data.model })
+    return json({ answer, model: data.model, usage: tokenUsage(data.usage) })
   } catch {
     return error('Risposta AI non disponibile. Controlla accesso al modello e credito API.', 502)
   }

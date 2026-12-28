@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Radio, RefreshCw } from 'lucide-react'
 import {
@@ -54,7 +55,7 @@ export function SubscriptionMonitor({
     wait(true)
     fail('')
     try {
-      const res = await fetch('/api/subscriptions', {
+      const res = await measuredFetch('Abbonamenti', '/api/subscriptions', {
         method: 'POST',
         mode: 'same-origin',
         cache: 'no-store',

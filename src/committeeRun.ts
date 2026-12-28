@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { analystModel } from './analystModel.ts'
 import {
   dependencies,
@@ -76,7 +77,7 @@ export async function runPanel(
     let usage: Usage
     let response, data
     try {
-      response = await fetch(`/api/${packet.scope}`, {
+      response = await measuredFetch('OpenAI', `/api/${packet.scope}`, {
         method: 'POST',
         mode: 'same-origin',
         redirect: 'error',

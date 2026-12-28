@@ -1,4 +1,50 @@
 import { readArchive } from './opening.ts'
+import { stockKey, type Book } from './book.ts'
+
+// Object order is immaterial (JSONB can reorder keys); sequence order is not.
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return false
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && same(a[k as keyof typeof a], b[k as keyof typeof b]))
+  )
+}
+export function versionDiff(local: Book, remote: Book) {
+  const stocks = (b: Book) => Object.fromEntries(b.stocks.map((s) => [stockKey(s), s]))
+  const left = stocks(local),
+    right = stocks(remote)
+  const added = Object.keys(right).filter((k) => !Object.hasOwn(left, k))
+  const removed = Object.keys(left).filter((k) => !Object.hasOwn(right, k))
+  const changed = Object.keys(left).filter((k) => Object.hasOwn(right, k) && !same(left[k], right[k]))
+  const fields: Partial<Record<keyof Book, string>> = {
+    theses: 'Tesi',
+    revisions: 'Revisioni',
+    statementHistory: 'Bilanci',
+    dcf: 'DCF',
+    models: 'Valutazioni EPS',
+    accounting: 'Contabilità',
+    activity: 'Storico',
+    archivedResearch: 'Ricerca archiviata',
+    snapshots: 'Fotografie',
+    riskHypotheses: 'Rischi',
+    evidence: 'Documenti',
+    trades: 'Operazioni',
+    fx: 'Cambio',
+    fxDate: 'Data cambio',
+    asOf: 'Data archivio',
+    quantityChangeDate: 'Data quantità',
+    quoteDate: 'Data prezzi',
+    demo: 'Modalità',
+    fromPhoto: 'Origine',
+  }
+  const sections = (Object.keys(fields) as (keyof Book)[])
+    .filter((k) => !same(local[k], remote[k]))
+    .map((k) => fields[k])
+  return { added, removed, changed, sections, identical: same(local, remote) }
+}
 
 export type Version = {
   revision: number

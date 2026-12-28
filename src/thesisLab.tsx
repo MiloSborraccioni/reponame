@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { analystModel } from './analystModel'
@@ -406,7 +407,7 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
     if (running.current || !services.ai || consent !== input || !context) return
     const controller = start('ai')
     try {
-      const res = await fetch('/api/thesis', {
+      const res = await measuredFetch('OpenAI', '/api/thesis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         mode: 'same-origin',

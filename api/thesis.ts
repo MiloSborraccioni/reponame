@@ -1,3 +1,4 @@
+import { tokenUsage } from '../src/committeeProtocol.ts'
 import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/credentials.ts'
 import { specialist } from '../server/openai.ts'
@@ -64,7 +65,7 @@ export async function POST(req: Request) {
       throw Error()
     const review: unknown = JSON.parse(content[0].text)
     if (!validReview(review, ctx)) throw Error()
-    return json({ model: data.model, review })
+    return json({ model: data.model, review, usage: tokenUsage(data.usage) })
   } catch {
     return error('Revisione non disponibile o risposta non verificabile. Nessun invio ripetuto.', 502)
   }
