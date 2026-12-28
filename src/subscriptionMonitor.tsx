@@ -13,6 +13,7 @@ import {
   type Report,
 } from './subscriptions'
 import type { Quotes } from './quotes'
+import { SubscriptionTimeline, useSubscriptionHistory } from './subscriptionTimeline'
 import './diagnostics.css'
 
 const validity = 15 * 60_000
@@ -37,8 +38,8 @@ export function SubscriptionMonitor({
 }) {
   const [auto, setAuto] = useState(automatic)
   const [storageIssue, warn] = useState(false)
-  const [history, record] = useState<Report[]>([])
-  const report = history[0]
+  const [report, setReport] = useState<Report>()
+  const timeline = useSubscriptionHistory()
   const [busy, wait] = useState(false)
   const [problem, fail] = useState('')
   const [expired, expire] = useState(false)
@@ -75,7 +76,8 @@ export function SubscriptionMonitor({
         throw Error()
       if (controller.signal.aborted) return
       deadline.current = expiresAt(data)
-      record((previous) => [data, ...previous].slice(0, 8))
+      setReport(data)
+      timeline.record(data)
       expire(deadline.current <= Date.now())
     } catch {
       if (!controller.signal.aborted) fail('Controllo non riuscito. Verifica la connessione e riprova.')
@@ -233,36 +235,9 @@ export function SubscriptionMonitor({
               )
             })}
           </div>
-          <details className="check-history">
-            <summary>Cronologia e consumi · {history.length} controlli</summary>
-            <p>
-              Ultimi 8 controlli in questa scheda. I contatori sono istantanee del conto, non addebiti da
-              sommare. Importi e tariffe non comunicati: consulta la fattura del fornitore.
-            </p>
-            {history.map(({ EODHD, Eulerpool, OpenAI }, index) => (
-              <div key={index}>
-                <b>{new Date(OpenAI.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })} Roma</b>
-                <span>
-                  EODHD ·{' '}
-                  {EODHD.used === undefined ? outcomes[EODHD.state] : `${EODHD.used}/${EODHD.limit} usate`}
-                </span>
-                <span>
-                  Eulerpool ·{' '}
-                  {Eulerpool.remaining === undefined
-                    ? outcomes[Eulerpool.state]
-                    : `${Eulerpool.remaining} residue`}
-                  {Eulerpool.operation && ` · Scambio: ${results[Eulerpool.operation]}`}
-                </span>
-                <span>
-                  OpenAI · {OpenAI.operation ? results[OpenAI.operation] : outcomes[OpenAI.state]}
-                  {OpenAI.inputTokens !== undefined &&
-                    ` · ${OpenAI.inputTokens + OpenAI.outputTokens!} token`}
-                </span>
-              </div>
-            ))}
-          </details>
         </>
       )}
+      <SubscriptionTimeline {...timeline} />
       <p>
         Le prove riguardano Prysmian a Milano e una risposta breve del modello. Per gli altri titoli e la
         diretta verifica la copertura del portafoglio.
