@@ -1,13 +1,22 @@
 import { calendarDate } from '../src/book.ts'
 import { validIsin } from '../src/isin.ts'
 import { directoryCode } from '../src/listingSearch.ts'
-import { marketDate, validCode, venues, type Candidate, type Period, type Report } from '../src/market.ts'
+import {
+  marketDate,
+  validCode,
+  venues,
+  type Candidate,
+  type Period,
+  type Quote,
+  type Report,
+} from '../src/market.ts'
 import { eulerDirectory, type Equity } from './directory.ts'
 import { recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
+type Endpoint = Resource | 'last-trade'
 const row = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : {})
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
@@ -42,7 +51,7 @@ function blockingStatus(detail: string) {
   if (/payment required|\b402\b/i.test(detail)) return 402
 }
 
-function providerError(resource: Resource, status: number) {
+function providerError(resource: Endpoint, status: number) {
   const Failure = [401, 402, 429].includes(status) ? EulerError : Unavailable
   return new Failure(
     `${resource}: ${errors[status] ?? 'Servizio non disponibile.'}`,
@@ -50,9 +59,10 @@ function providerError(resource: Resource, status: number) {
   )
 }
 
-async function request(resource: Resource, path: string) {
+async function request(resource: Endpoint, path: string) {
   try {
-    const res = await fetch(`https://api.eulerpool.com/api/1/equity/${path}`, {
+    const area = resource === 'last-trade' ? 'market' : 'equity'
+    const res = await fetch(`https://api.eulerpool.com/api/1/${area}/${path}`, {
       headers: { Authorization: `Bearer ${eulerToken()}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(12000),
       redirect: 'error',
@@ -124,6 +134,97 @@ function listing(code: string) {
   if (!item || directoryCode(item) !== code || !validIsin(item.isin))
     throw new EulerError('Quotazione non identificata in modo univoco nel catalogo.', 400)
   return item
+}
+
+function tradeTime(r: Row) {
+  // Both clocks may be present; the seconds field may omit subsecond precision.
+  const seconds = number(r.timestamp)
+  const timestamp = r.ts === undefined && seconds !== null ? seconds * 1000 : number(r.ts)
+  if (
+    timestamp === null ||
+    !Number.isSafeInteger(timestamp) ||
+    (r.timestamp !== undefined && seconds !== Math.floor(timestamp / 1000) && seconds !== timestamp / 1000)
+  )
+    throw new EulerError('Timestamp dello scambio non valido o discordante.')
+  const age = Date.now() - timestamp
+  if (age < -3000) throw new EulerError('Orario dello scambio nel futuro.')
+  if (age > 900000) throw new EulerError('Ultimo scambio più vecchio di 15 minuti.')
+  return timestamp
+}
+
+function tradeSession(r: Row, timestamp: number, us: boolean): NonNullable<Quote['session']> {
+  // Classify the print, not the request. European venues share the same core
+  // window in Rome time (08:00–16:30 in Lisbon); don't infer extended EU sessions.
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: us ? 'America/New_York' : 'Europe/Rome',
+    weekday: 'short',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+  const local = Object.fromEntries(clock.formatToParts(timestamp).map(({ type, value }) => [type, value]))
+  const minute = Number(local.hour) * 60 + Number(local.minute)
+  const month = Number(local.month)
+  const day = Number(local.day)
+  const unknown = new EulerError('Seduta dello scambio non verificabile per questo listino.')
+  if (local.weekday === 'Sat' || local.weekday === 'Sun') throw unknown
+  let extended = r.extendedHours === true || r.extended_hours === true
+  for (const session of [r.session, r.ms, r.marketState, r.market_state]) {
+    if (session === undefined || session === 'open' || session === 'regular' || session === 'REGULAR')
+      continue
+    if (
+      typeof session !== 'string' ||
+      !['extended-hours', 'pre-market', 'post-market', 'PRE', 'POST'].includes(session)
+    )
+      throw unknown
+    extended = true
+  }
+  if (!us) {
+    if (extended || minute < 9 * 60 || minute >= 17 * 60 + 30) throw unknown
+    return 'open'
+  }
+  if (minute < 4 * 60 || minute >= 20 * 60) throw unknown
+  const earlyClose =
+    (month === 11 && local.weekday === 'Fri' && day >= 23 && day <= 29) ||
+    (month === 7 && day === 3) ||
+    (month === 12 && day === 24)
+  return extended || minute < 9 * 60 + 30 || minute >= (earlyClose ? 13 : 16) * 60 ? 'extended-hours' : 'open'
+}
+
+export async function eulerTrade(code: string): Promise<Quote> {
+  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
+  const item = listing(code)
+  const r = row(await request('last-trade', `last-trade/${item.symbol}`))
+  if (r.source === 'eulerpool-daily-close')
+    throw new EulerError('Disponibile solo la chiusura giornaliera, non uno scambio intraday.')
+  const venue = code.split('.')[1]
+  const us = venue === 'US'
+  const usFeed = us && (r.source === 'live' || r.source === 'eulerpool')
+  if (!usFeed && r.source !== 'eulerpool-realtime')
+    throw new EulerError('Fonte intraday non verificabile per questo listino.')
+
+  // A bare ticker or even the same ISIN cannot identify a European cross-list.
+  const matches = (value: unknown, ...allowed: string[]) =>
+    value === undefined || allowed.some((id) => value === id)
+  const markets = [item.mic, item.market, venue, item.symbol.split('.')[1] ?? 'US']
+  if (
+    r.ticker !== item.symbol ||
+    !matches(r.symbol, item.symbol) ||
+    !matches(r.code, code, item.symbol) ||
+    !matches(r.isin, item.isin) ||
+    !matches(r.mic, item.mic) ||
+    ![r.exchange, r.venue, r.market].every((id) => matches(id, ...markets)) ||
+    !matches(r.feed, ...(us ? ['US.SAMPLE'] : markets)) ||
+    (r.currency !== item.currency && !(usFeed && r.currency === undefined))
+  )
+    throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
+  const price = number(r.price)
+  if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo dello scambio non valido.')
+  const timestamp = tradeTime(r)
+  const session = tradeSession(r, timestamp, us)
+  return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
 }
 
 const dayMs = 86400000
