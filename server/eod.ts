@@ -15,6 +15,7 @@ import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
 import { validIsin } from '../src/isin.ts'
 import type { Coverage } from '../src/coverage.ts'
+import { milanBoard, milanListing } from './milan.ts'
 
 type Row = Record<string, unknown>
 const row = (v: unknown): Row => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Row) : {})
@@ -268,7 +269,7 @@ function fresh(quote: Quote | null | undefined) {
   return quote && quoteDate(quote, Date.now()) ? quote : null
 }
 
-async function prices(codes: string[]) {
+async function eodPrices(codes: string[]) {
   const quotes = new Map<string, Quote>()
   const received = new Set<string>()
   try {
@@ -313,6 +314,28 @@ async function prices(codes: string[]) {
   return codes.flatMap((code) => quotes.get(code) ?? [])
 }
 
+async function prices(codes: string[]) {
+  const milan = codes.filter((code) => code.endsWith('.MI'))
+  if (!milan.length) return eodPrices(codes)
+  // A rejected .MI symbol must not invalidate the batch for other exchanges.
+  const others = codes.filter((code) => !code.endsWith('.MI'))
+  const [listings, regular] = await Promise.all([
+    Promise.all(milan.map(milanListing)),
+    others.length ? eodPrices(others) : [],
+  ])
+  const result = new Map(regular.map((q) => [q.code, q]))
+  for (const item of listings) if (item?.quote) result.set(item.code, item.quote)
+  const missing = milan.filter((code) => !result.has(code))
+  if (missing.length) {
+    try {
+      for (const quote of await eodPrices(missing)) result.set(quote.code, quote)
+    } catch (error) {
+      if (fatal(error) || !result.size) throw error
+    }
+  }
+  return codes.flatMap((code) => result.get(code) ?? [])
+}
+
 async function inspect(code: string): Promise<Coverage> {
   const issues: Coverage['issues'] = {}
   function failed(key: keyof Coverage['issues'], e: unknown) {
@@ -340,13 +363,14 @@ async function inspect(code: string): Promise<Coverage> {
       ),
     ),
   ])
-  const [history, report, events] = await Promise.all([
+  const [history, report, events, milan] = await Promise.all([
     check('history', daily(code, true)),
     check('report', statements(code)),
     catalysts(code, load, failed).catch((e) => {
       if (fatal(e)) throw e
       return null
     }),
+    milanListing(code),
   ])
   const quote = fresh(real?.[0]) ?? fresh(history?.close)
   if (!quote && (real?.length || history?.close)) issues.quote = 'Prezzo scaduto o data non valida'
@@ -356,6 +380,7 @@ async function inspect(code: string): Promise<Coverage> {
     code,
     checkedAt: Date.now(),
     listing,
+    milan,
     quote,
     issues,
     history: history ? { count: history.bars.length, last: history.bars.at(-1)?.date ?? null } : null,
@@ -372,7 +397,8 @@ function statements(code: string) {
 }
 
 export function marketQuery(input: unknown) {
-  const { action, codes, code, venue, country, query } = row(input)
+  const { action, codes, code, venue, country, query, prices: withPrices } = row(input)
+  if (action === 'milan' && typeof withPrices === 'boolean') return milanBoard(withPrices)
   if (action === 'usage') return load('user', {}, 10000, parseUsage)
   if (action === 'coverage' && validCode(code)) return inspect(code)
   if (action === 'lookup' && validLookup(query))

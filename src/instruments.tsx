@@ -321,7 +321,10 @@ export function Instruments({
                 </span>
               </div>
             )}
-            <small>FinanceDatabase · verifica classe e sede. Non è un prezzo in tempo reale.</small>
+            <small>
+              {item.market === 'Euronext GEM' ? 'Borsa Italiana' : 'FinanceDatabase'} · verifica classe e sede.
+              Non è un prezzo in tempo reale.
+            </small>
             {position && (
               <small>
                 Confronta con {position.name} · {position.id} · {position.currency}

@@ -1,0 +1,88 @@
+.markets .milan-panel {
+  gap: 14px;
+}
+.milan-panel .tabs {
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+.markets .milan-panel .tabs button {
+  flex: 1;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.milan-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.milan-board button,
+.milan-board input,
+.milan-board select {
+  min-height: 44px;
+}
+.milan-board a {
+  color: var(--mint);
+  gap: 2px;
+}
+.milan-board small {
+  line-height: 1.5;
+}
+.milan-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(190px, 1fr);
+  gap: 12px;
+}
+.milan-results {
+  color: var(--sub);
+  font-size: 13px;
+  scroll-margin-top: 16px;
+}
+.milan-board ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.milan-board li button {
+  width: 100%;
+  padding: 12px 0;
+  border-top: 1px solid var(--weak);
+  justify-content: space-between;
+  text-align: left;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.milan-board li button:hover {
+  background: var(--weak);
+}
+.milan-board li span:first-child b,
+.milan-board li svg {
+  color: var(--mint);
+}
+.milan-board li svg {
+  vertical-align: middle;
+}
+.milan-board li strong {
+  margin-left: 10px;
+}
+.milan-price {
+  flex: none;
+  max-width: 42%;
+  text-align: right;
+}
+@media (max-width: 540px) {
+  .milan-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .milan-filters label:last-child {
+    flex-direction: row;
+    align-items: center;
+  }
+  .milan-filters select {
+    flex: 1;
+  }
+  .milan-board li strong {
+    display: block;
+    margin: 0;
+  }
+}

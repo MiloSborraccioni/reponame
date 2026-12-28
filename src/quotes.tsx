@@ -5,6 +5,7 @@ import {
   feedMapping,
   listing,
   markedBook,
+  matchesPosition,
   quoteDate,
   validMapping,
   type Quote,
@@ -119,9 +120,11 @@ export function useQuotes(book: Book, enabled: boolean) {
   const used = quotes.filter((q) => !marked?.local.includes(q.code))
   const closing = used.filter((q) => q.closeDate)
   const oldest = Math.min(...used.filter((q) => !q.closeDate).map((q) => q.timestamp))
+  const sources = [...new Set(used.map((q) => q.source ?? 'EODHD'))].join(' + ')
   const label = marked
     ? [
-        marked.local.length ? `Totale misto · locali: ${marked.local.join(', ')}` : 'EODHD',
+        marked.local.length && `Totale misto · locali: ${marked.local.join(', ')}`,
+        sources,
         Number.isFinite(oldest) && `differiti da ${clock(oldest)} (Roma)`,
         closing.length > 0 &&
           `${closing.length} chiusure da ${dateLabel(closing.map((q) => q.closeDate!).sort()[0])}`,
@@ -174,6 +177,13 @@ export function FeedPanel({ book, feed, enabled }: { book: Book; feed: Quotes; e
         solo i ticker indicati, fino a 15. Se il prezzo differito manca o è scaduto, cerchiamo la chiusura non
         rettificata sullo stesso listino. Cambio invariato.
       </p>
+      {items.some(({ code }) => code?.endsWith('.MI')) && (
+        <p>
+          Milano · prima cerchiamo l’ultimo scambio in euro nel file pubblico differito di Euronext (ritardo
+          di almeno 15 minuti), poi su EODHD. Non è una chiusura ufficiale. Nessun dato del portafoglio viene
+          inviato a Euronext.
+        </p>
+      )}
       {feed.changed && (
         <p className="amber">
           Automazione sospesa: sono cambiati alcuni codici. Controlla la proposta prima di riattivare.
@@ -198,7 +208,7 @@ export function FeedPanel({ book, feed, enabled }: { book: Book; feed: Quotes; e
           <thead>
             <tr>
               <th>Posizione</th>
-              <th>Codice EODHD</th>
+              <th>Codice listino</th>
               <th>Locale</th>
               <th>Feed</th>
               <th>Data · Roma</th>
@@ -210,7 +220,8 @@ export function FeedPanel({ book, feed, enabled }: { book: Book; feed: Quotes; e
                 code = draft[id]
               const quote = feed.quotes.find((q) => q.code === code)
               const date = quote && quoteDate(quote, Date.now())
-              const usable = date && date >= (book.quoteDate ?? book.asOf)
+              const mismatch = quote && !matchesPosition(quote, s)
+              const usable = !mismatch && date && date >= (book.quoteDate ?? book.asOf)
               return (
                 <tr key={id}>
                   <td>
@@ -236,7 +247,17 @@ export function FeedPanel({ book, feed, enabled }: { book: Book; feed: Quotes; e
                   <td>
                     {quote && usable ? fmt(quote.price) : '—'}
                     <small>
-                      {!feed.active ? '' : !usable ? 'Locale' : quote?.closeDate ? 'Chiusura' : 'Differito'}
+                      {!feed.active
+                        ? ''
+                        : mismatch
+                          ? 'ISIN diverso'
+                          : !usable
+                            ? 'Locale'
+                            : quote?.source === 'Euronext'
+                              ? `Euronext · ${quote.segment}`
+                              : quote?.closeDate
+                                ? 'Chiusura'
+                                : 'Differito'}
                     </small>
                   </td>
                   <td>

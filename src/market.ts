@@ -71,6 +71,9 @@ export type Quote = {
   previous: number | null
   timestamp: number
   closeDate?: string
+  source?: 'Euronext'
+  segment?: 'MTAA' | 'BGEM' | 'EXGM'
+  isin?: string
 }
 export type ListingMatch = { code: string; name: string; currency: string; isin: string | null }
 export const validLookup = (query: unknown): query is string =>
@@ -169,6 +172,13 @@ export function quoteDate(q: Quote, now: number) {
   return marketDate(q.code, q.timestamp)
 }
 
+export function matchesPosition(q: Quote, stock: Stock) {
+  if (q.source !== 'Euronext') return true
+  return (
+    q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)
+  )
+}
+
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
 export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
   if (!validMapping(book, mapping)) return null
@@ -179,12 +189,12 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
     const code = mapping[stockKey(s)]
     const q = byCode.get(code)
     const date = q && quoteDate(q, now)
-    if (!q || !date || date < (book.quoteDate ?? book.asOf)) {
+    if (!q || !date || !matchesPosition(q, s) || date < (book.quoteDate ?? book.asOf)) {
       local.push(code)
       return { ...s, change: undefined, dayEUR: undefined }
     }
     dates.add(date)
-    const prev = q.closeDate ? null : q.previous
+    const prev = q.closeDate || q.source === 'Euronext' ? null : q.previous
     return {
       ...s,
       price: q.price,

@@ -121,6 +121,13 @@
 .coverage-metrics div:nth-child(5) {
   grid-column: 1 / -1;
 }
+.coverage-panel .coverage-metrics .coverage-trade {
+  grid-column: 1 / -1;
+  line-height: 1.5;
+}
+.coverage-trade b {
+  color: var(--mint);
+}
 .coverage-retry {
   flex-wrap: wrap;
 }
