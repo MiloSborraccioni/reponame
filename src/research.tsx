@@ -12,6 +12,8 @@ import {
   dateLabel,
 } from './book'
 import { Instrument } from './panels'
+import { AnalystNote } from './analystNote'
+import { valuationAmount as amount, valuationNote } from './portfolioNotes'
 import { valuationPaths } from './valuationPaths'
 import './trajectory.css'
 import './valuationPaths.css'
@@ -31,18 +33,18 @@ const levers = [
 ] as const
 
 const colors = ['#ffba82', '#63eaff', '#ac99ff']
-const amount = (n: number) =>
-  n >= 1e6 || (n > 0 && n < 0.01) ? n.toExponential(2).replace('.', ',') : fmt(n)
 const yearX = (i: number) => 12 + (296 * i) / 19
 
 function ScenarioPaths({
   s,
   model,
+  estimates,
   emptyEPS,
   update,
 }: {
   s: Position
   model: Assumptions
+  estimates: ReturnType<typeof scenarios>
   emptyEPS: boolean
   update: (key: keyof Assumptions, value: number) => void
 }) {
@@ -241,12 +243,7 @@ function ScenarioPaths({
           {active.unit}
         </b>
       </label>
-      {emptyEPS && (
-        <small>
-          EPS iniziale necessario per giustificare il prezzo di oggi con le ipotesi illustrative. Inserisci il
-          tuo EPS per vedere i valori stimati.
-        </small>
-      )}
+      <AnalystNote {...valuationNote(s, model, estimates, selected)} />
     </section>
   )
 }
@@ -386,6 +383,7 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
       <ScenarioPaths
         s={s}
         model={a}
+        estimates={estimates}
         emptyEPS={!form.eps.trim()}
         update={(key, value) => setForm({ ...form, [key]: String(value) })}
       />

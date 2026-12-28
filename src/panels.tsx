@@ -43,6 +43,8 @@ import { Calendar } from './calendar'
 import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
 import { cashMonths, contributions, type Driver } from './flows'
+import { AnalystNote } from './analystNote'
+import { contributionNote, riskNote, thesisNote } from './portfolioNotes'
 import { HistoryJournal } from './lotHistory'
 import { ThesisDeck } from './thesisDeck'
 import { ShockFlow } from './shockFlow'
@@ -148,7 +150,8 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
   const matching = stats.rows.filter(
     (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
   )
-  const { groups, gains, losses, share, missing } = contributions(matching, day)
+  const flow = contributions(matching, day)
+  const { groups, gains, losses, share, missing } = flow
   const results = groups[driver].sort((a, b) => {
     if (sort === 'name') return dir * a.name.localeCompare(b.name)
     const left = a[sort],
@@ -285,6 +288,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
           </small>
         </div>
       )}
+      {!more && <AnalystNote {...contributionNote(flow, day, driver)} />}
       <div className="holding-metrics" role="group" aria-label="Dati per posizione">
         {positionMetrics.map((key) => (
           <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
@@ -381,33 +385,41 @@ export function Drivers({ book, stats, open }: View) {
     .slice(0, 6)
   const peak = Math.max(...ranked.map((s) => Math.abs(measure(s))), 1)
   return (
-    <section className="panel movers">
-      <div className="panel-title">
-        <h2>{alerts ? 'Avvisi tesi' : day ? 'Impatto di seduta' : 'Impatto dal carico'}</h2>
-        <button className="text-button" onClick={() => setAlerts(!alerts)}>
-          {alerts ? 'Contributi' : 'Avvisi'} <ArrowRight />
-        </button>
-      </div>
-      {alerts ? (
-        <Alerts book={book} stats={stats} open={open} />
-      ) : (
-        <>
-          {ranked.map((s) => (
-            <button key={s.id} onClick={() => open(s)} className="driver">
-              <span>{s.symbol}</span>
-              <div>
-                <i
-                  className={measure(s) < 0 ? 'negative' : ''}
-                  style={{ width: (100 * Math.abs(measure(s))) / peak + '%' }}
-                />
-              </div>
-              <b className={tone(measure(s))}>{signed(measure(s))} €</b>
-            </button>
-          ))}
-          <p className="caption">Prime {ranked.length} posizioni per contributo assoluto in euro.</p>
-        </>
+    <>
+      <section className="panel movers">
+        <div className="panel-title">
+          <h2>{alerts ? 'Avvisi tesi' : day ? 'Impatto di seduta' : 'Impatto dal carico'}</h2>
+          <button className="text-button" onClick={() => setAlerts(!alerts)}>
+            {alerts ? 'Contributi' : 'Avvisi'} <ArrowRight />
+          </button>
+        </div>
+        {alerts ? (
+          <Alerts book={book} stats={stats} open={open} />
+        ) : (
+          <>
+            {ranked.map((s) => (
+              <button key={s.id} onClick={() => open(s)} className="driver">
+                <span>{s.symbol}</span>
+                <div>
+                  <i
+                    className={measure(s) < 0 ? 'negative' : ''}
+                    style={{ width: (100 * Math.abs(measure(s))) / peak + '%' }}
+                  />
+                </div>
+                <b className={tone(measure(s))}>{signed(measure(s))} €</b>
+              </button>
+            ))}
+            <p className="caption">Prime {ranked.length} posizioni per contributo assoluto in euro.</p>
+          </>
+        )}
+      </section>
+      {!alerts && (
+        <AnalystNote
+          {...contributionNote(contributions(stats.rows, day), day, 'Tutti')}
+          context={`Intero portafoglio · ${day ? 'Seduta' : 'Dal carico · seduta incompleta'}`}
+        />
       )}
-    </section>
+    </>
   )
 }
 export function Metric({ name, value, note }: { name: string; value: ReactNode; note?: string }) {
@@ -453,6 +465,7 @@ export function ThesisList({ book, stats, open }: View) {
         <small className="flow-hint">
           Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
         </small>
+        <AnalystNote {...thesisNote(matches, book.theses, filter, flag)} />
         {matches.map((s) => {
           const th = book.theses[s.id] ?? blank
           return (
@@ -566,6 +579,7 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
           >
             Azzera scenario
           </button>
+          <AnalystNote {...riskNote(rows, sector, shock, usd, impact)} />
         </section>
         <section className="panel">
           <div className="panel-title">

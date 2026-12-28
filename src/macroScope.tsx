@@ -15,6 +15,8 @@ import {
   SkipForward,
 } from 'lucide-react'
 import { type Analysis, dateLabel, eur, fmt, signed, tone } from './book'
+import { AnalystNote } from './analystNote'
+import { macroNote } from './portfolioNotes'
 import type ecb from './ecb.json'
 import { historyTrace, nearestObservation, usdTranslation, type MacroSeries } from './macroHistory'
 import './macroScope.css'
@@ -370,6 +372,15 @@ function Explorer({ item, stats, view }: { item: MacroSeries; stats: Analysis; v
           Fonte BCE <ExternalLink size={14} />
         </a>
       </div>
+      <AnalystNote
+        {...macroNote(
+          item,
+          `BCE · ${period(current.date)} rispetto a ${period(base.date)}`,
+          current.value,
+          base.value,
+          impact,
+        )}
+      />
     </div>
   )
 }
@@ -397,7 +408,16 @@ export function MacroScope({ series, stats, selected, setSelected }: Props) {
       keyFocus.current = false
     }
   }, [item?.key])
-  if (!item) return null
+  if (!item)
+    return (
+      <AnalystNote
+        context="Serie storiche BCE"
+        title="Nessuna rilevazione disponibile"
+        positives={[]}
+        risks={[]}
+        watch="Verifica la disponibilità di due rilevazioni della stessa serie prima di confrontarle."
+      />
+    )
   function choose(key: string) {
     if (key === item.key) return
     keyFocus.current = true
