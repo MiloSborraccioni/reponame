@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build && node tools/migrate.mjs",
     "test": "tsx --test tests/*.test.ts",
+    "test:console": "vite build && node tools/verify-console.mjs",
     "verify:premium": "node --env-file-if-exists=.env.local --import tsx tools/verify-premium.ts",
     "start": "tsx server.mjs",
     "snapshot": "node tools/ecb-snapshot.mjs"
@@ -42,6 +43,7 @@
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",

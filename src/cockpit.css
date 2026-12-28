@@ -63,17 +63,6 @@ nav button.active {
   min-height: 40px;
   min-width: 38px;
 }
-.tape {
-  background: #06101a;
-}
-.tape button {
-  min-height: 34px;
-  color: var(--sub);
-}
-.tape .source,
-.tape b {
-  color: #d6eaff;
-}
 .tools .search,
 .explore-search,
 .query-line {

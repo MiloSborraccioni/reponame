@@ -99,7 +99,6 @@ header {
 .top,
 nav,
 .tools,
-.tape .wrap,
 .title,
 .actions,
 .page-heading,
@@ -213,58 +212,6 @@ textarea {
   border-radius: 4px;
   padding: 1px 4px;
   color: #acb5c2;
-}
-.tape {
-  background: #0e1117;
-  border-bottom: 1px solid var(--weak);
-}
-.tape .wrap {
-  height: 40px;
-  gap: 0;
-  justify-content: space-between;
-  overflow: auto;
-  scrollbar-width: none;
-}
-.tape button {
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 500;
-  gap: 9px;
-  padding-right: 17px;
-  color: #a9b3c2;
-}
-.tape b,
-.tape small {
-  font: 500 11.5px var(--mono);
-}
-.tape b {
-  color: var(--text);
-}
-.tape small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.tape small i {
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-bottom: 5px solid currentColor;
-}
-.tape small i.down {
-  transform: rotate(180deg);
-}
-.tape button + button {
-  padding-left: 17px;
-  border-left: 1px solid var(--line);
-}
-.tape button:last-child {
-  padding-right: 0;
-}
-.tape .source {
-  font-weight: 650;
-  color: #ccd4de;
-  letter-spacing: 1px;
-  font-size: 10px;
 }
 .source i {
   box-shadow: 0 0 0 3px #18312f;
@@ -1115,11 +1062,6 @@ option {
   nav button {
     font-size: 14px;
   }
-  .tape button,
-  .tape b,
-  .tape small {
-    font-size: 13px;
-  }
 }
 @media (max-width: 1250px) {
   .wrap {
@@ -1153,9 +1095,6 @@ option {
   }
   .legend > div {
     font-size: 12px;
-  }
-  .tape .wrap {
-    justify-content: start;
   }
   .compact td,
   .compact th {
