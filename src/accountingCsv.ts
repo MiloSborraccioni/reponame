@@ -1,6 +1,7 @@
 import Papa from 'papaparse'
 import { calendarDate, stockKey, today, type Book } from './book.ts'
 import { validIsin } from './isin.ts'
+import { validAccounting, type Closing } from './accounting.ts'
 
 export const formats = {
   posizioni: 'data;titolo;valuta;quantita',
@@ -68,6 +69,83 @@ export function parseStatement(text: string) {
 }
 
 export type Statement = ReturnType<typeof parseStatement>
+
+export function bankSheet(text: string) {
+  const { data, errors } = Papa.parse<string[]>(text.replace(/^\uFEFF/, '').trim(), {
+    delimitersToGuess: [';', ',', '\t'],
+    skipEmptyLines: 'greedy',
+  })
+  const columns = data.shift()?.map((s) => s.trim())
+  if (
+    errors.length ||
+    !columns ||
+    columns.length > 100 ||
+    columns.some((s) => !s) ||
+    !data.length ||
+    data.length > 2000 ||
+    data.some((row) => row.length !== columns.length)
+  )
+    throw Error('Controlla intestazioni, colonne, separatore e limite di 2.000 righe.')
+  return { columns, data }
+}
+export function mappedStatement(
+  sheet: ReturnType<typeof bankSheet>,
+  kind: keyof typeof formats,
+  mapping: number[],
+  italian: boolean,
+) {
+  const keys = formats[kind].split(';')
+  if (
+    mapping.length !== keys.length ||
+    new Set(mapping).size !== keys.length ||
+    mapping.some((i) => !Number.isInteger(i) || !sheet.columns[i])
+  )
+    throw Error('Assegna una colonna diversa a ogni voce.')
+  const rows = sheet.data.map((row) =>
+    mapping.map((i, j) => {
+      const raw = row[i].trim()
+      if (j === 4) return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase()
+      if (j === 1 || j === 2) return raw.toUpperCase()
+      if (italian && (j === 3 || j === 5)) {
+        if (!/^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/.test(raw))
+          throw Error('Controlla migliaia e decimali italiani.')
+        return raw.replaceAll('.', '')
+      }
+      return raw
+    }),
+  )
+  return parseStatement(Papa.unparse([keys, ...rows], { delimiter: ';' }))
+}
+
+export const closingHeader =
+  'data;titoli_eur;cassa_eur;cassa_usd;eurusd;flusso_eur;europa_tr;usa_tr;imposte_eur;effetto_cambio_eur'
+export function importClosings(text: string, existing: Closing[]) {
+  const { data, errors } = Papa.parse<string[]>(text.trim(), { delimiter: ';', skipEmptyLines: 'greedy' })
+  if (errors.length || data.shift()?.join(';') !== closingHeader || !data.length)
+    throw Error('Controlla intestazioni e dati delle chiusure.')
+  const more = data.map((cells, i) => {
+    if (cells.length !== 10) throw Error(`Colonne errate alla riga ${i + 2}.`)
+    const [date, securities, cash, usd, fx, flow, europe, us, tax, currency] = cells.map((s) => s.trim())
+    const opt = (s: string) => (s ? decimal(s) : undefined)
+    return {
+      date,
+      securities: decimal(securities),
+      cash: decimal(cash),
+      cashUsd: decimal(usd),
+      cashFx: opt(fx),
+      flow: decimal(flow),
+      europeTR: opt(europe),
+      usTR: opt(us),
+      taxes: opt(tax),
+      fxImpact: opt(currency),
+    }
+  })
+  if (!validAccounting({ closings: [...existing, ...more] }))
+    throw Error(
+      'Importazione annullata: verifica ordine e unicità delle date, saldi, flussi, indici e cambio USD.',
+    )
+  return more
+}
 
 // Keep reconciliation read-only and symmetric. No matching against
 // historical lots by today's ISIN. Ambiguous executions stay unconfirmed.

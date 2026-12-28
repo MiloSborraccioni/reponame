@@ -31,6 +31,7 @@ import {
   type DividendForecast,
 } from './accounting.ts'
 import { decimal, formats, parseStatement, reconcileStatement, type Statement } from './accountingCsv.ts'
+import { bankSheet, mappedStatement, closingHeader, importClosings } from './accountingCsv.ts'
 import { AccountingRing } from './accountingRing.tsx'
 import './accounting.css'
 
@@ -59,17 +60,30 @@ function Amount({
 
 function Reconciliation({ book }: { book: Book }) {
   const [file, setFile] = useState<Statement>()
+  const [sheet, load] = useState<ReturnType<typeof bankSheet>>()
+  const [kind, pick] = useState<keyof typeof formats>('posizioni')
+  const [italian, locale] = useState(false)
+  const [map, assign] = useState<Record<string, string>>({})
   const [error, fail] = useState('')
   const request = useRef(0)
   async function read(f?: File) {
     const current = ++request.current
     setFile(undefined)
+    load(undefined)
+    assign({})
     fail('')
     if (!f) return
     try {
       if (f.size > 2_000_000) throw Error('File oltre 2 MB.')
       const text = await f.text()
-      if (current === request.current) setFile(parseStatement(text))
+      if (current !== request.current) return
+      try {
+        setFile(parseStatement(text))
+      } catch (error) {
+        const parsed = bankSheet(text)
+        if (Object.values(formats).includes(parsed.columns.join(';').toLowerCase())) throw error
+        load(parsed)
+      }
     } catch (e) {
       if (current === request.current) fail(e instanceof Error ? e.message : 'Lettura non riuscita.')
     }
@@ -96,7 +110,8 @@ function Reconciliation({ book }: { book: Book }) {
       </summary>
       <p>
         Solo confronto locale, senza modifiche o salvataggio del file. Nessun collegamento bancario. Adatta
-        l’estratto a uno dei due modelli UTF-8, rimuovendo i dati personali.
+        l’estratto a uno dei due modelli UTF-8 oppure associa manualmente le colonne. Rimuovi i dati
+        personali.
       </p>
       {Object.entries(formats).map(([label, line]) => (
         <p key={line}>
@@ -117,6 +132,73 @@ function Reconciliation({ book }: { book: Book }) {
           e.target.value = ''
         }}
       />
+      {sheet && (
+        <div className="idea-inputs">
+          <label>
+            Prospetto
+            <select
+              value={kind}
+              onChange={(e) => {
+                pick(e.target.value as typeof kind)
+                setFile(undefined)
+              }}
+            >
+              <option value="posizioni">Posizioni</option>
+              <option value="movimenti">Movimenti</option>
+            </select>
+          </label>
+          {formats[kind].split(';').map((key) => (
+            <label key={key}>
+              {key}
+              <select
+                value={map[key] ?? ''}
+                onChange={(e) => {
+                  assign({ ...map, [key]: e.target.value })
+                  setFile(undefined)
+                }}
+              >
+                <option value="">Assegna colonna</option>
+                {sheet.columns.map((name, i) => (
+                  <option key={i} value={i}>
+                    {i + 1} · {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={italian}
+              onChange={(e) => {
+                locale(e.target.checked)
+                setFile(undefined)
+              }}
+            />
+            Formato italiano 1.234,56
+          </label>
+          <button
+            className="secondary"
+            onClick={() => {
+              try {
+                setFile(
+                  mappedStatement(
+                    sheet,
+                    kind,
+                    formats[kind].split(';').map((k) => (map[k] ? Number(map[k]) : -1)),
+                    italian,
+                  ),
+                )
+                fail('')
+              } catch (e) {
+                fail((e as Error).message)
+              }
+            }}
+          >
+            Confronta colonne
+          </button>
+        </div>
+      )}
       {warning && (
         <p role="alert" className="red">
           {warning}
@@ -259,6 +341,8 @@ function CurrencyFields({ date }: { date: string }) {
 }
 
 function RecordClose({ data, book, onChange }: { data: AccountingData } & Props) {
+  const [batch, preview] = useState<Closing[]>()
+  const readId = useRef(0)
   const [error, fail] = useState('')
   const [date, setDate] = useState('')
   const rows = data.closings
@@ -310,6 +394,51 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
       <summary>
         <BookOpenCheck size={18} /> Registra chiusura · {rows.length} in archivio
       </summary>
+      <details className="fact-map">
+        <summary>Importa serie di chiusure CSV</summary>
+        <p>
+          Solo in coda · date AAAA-MM-GG · fino a 5.000 saldi complessivi. Verifica cambi, imposte, flussi e
+          livelli total return. Primo saldo senza flusso, imposte o effetto cambio.
+        </p>
+        <code style={{ overflowWrap: 'anywhere' }}>{closingHeader}</code>
+        <input
+          type="file"
+          accept=".csv"
+          aria-label="Chiusure CSV"
+          onChange={async (e) => {
+            const f = e.target.files?.[0],
+              id = ++readId.current
+            e.target.value = ''
+            preview(undefined)
+            fail('')
+            if (!f) return
+            try {
+              if (f.size > 2_000_000) throw Error('File oltre 2 MB.')
+              const text = await f.text()
+              if (id === readId.current) preview(importClosings(text, rows))
+            } catch (e) {
+              if (id === readId.current) fail((e as Error).message)
+            }
+          }}
+        />
+        {batch && (
+          <>
+            <p>
+              {batch.length} chiusure · {batch[0].date} → {batch.at(-1)!.date} · ultimo NAV{' '}
+              {eur(nav(batch.at(-1)!))}
+            </p>
+            <button
+              className="secondary"
+              onClick={() => {
+                save([...rows, ...batch])
+                preview(undefined)
+              }}
+            >
+              Conferma e aggiungi chiusure
+            </button>
+          </>
+        )}
+      </details>
       <p>
         Parti dal saldo iniziale, poi registra in ordine ogni fine mese e ogni giorno di versamento (+) o
         prelievo (−). Importi in euro a fine giornata, dopo i flussi, salvo la cassa e l’indice USA in USD.
