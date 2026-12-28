@@ -104,9 +104,11 @@ export function checkStatements(
   const annual = periodEvidence(report, true, currency, day, gaps)
   // The quarterly feed also contains six-month releases. Never run a
   // quarterly invalidation rule on an issuer's half-year figures.
-  const quarter =
-    report.statementCode === 'RR.LSE' ? undefined : periodEvidence(report, false, currency, day, gaps)
-  if (report.statementCode === 'RR.LSE')
+  const [latest, previous] = report.quarterly
+  const interval = latest && previous ? age(previous.date, latest.date) : NaN
+  const nonQuarterly = report.statementCode && !(interval >= 75 && interval <= 105)
+  const quarter = nonQuarterly ? undefined : periodEvidence(report, false, currency, day, gaps)
+  if (nonQuarterly && latest)
     gaps.push('Periodi infrannuali consultabili in Bilanci, esclusi dai test trimestrali.')
   if (annual && !quarter && age(annual.date, day) > 210)
     gaps.push('Nessuna chiusura utilizzabile negli ultimi 210 giorni.')

@@ -35,7 +35,11 @@ const raw = ([, code, isin, unit, currency]: string[]) => {
     )
   const values = {
     yearly: periods(Array.from({ length: 8 }, (_, i) => `${2025 - i}-12-31`)),
-    quarterly: periods(['2026-06-30', '2025-12-31', '2025-06-30']),
+    quarterly: periods(
+      code === 'ABBN.SW'
+        ? ['2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30', '2025-06-30']
+        : ['2026-06-30', '2025-12-31', '2025-06-30'],
+    ),
   }
   return {
     General: {
@@ -97,7 +101,7 @@ test('conti esteri con stesso ISIN, nessun prezzo o multiplo estero e rapporti i
     )
     const checked = checkStatements(analyze(book).rows[0], { report }, day)
     assert.equal(checked.annual?.salesYoY, 100)
-    assert.equal(!!checked.quarter, primary !== 'RR.LSE')
+    assert.equal(!!checked.quarter, primary === 'ABBN.SW')
   }
 })
 

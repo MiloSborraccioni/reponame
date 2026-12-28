@@ -181,7 +181,7 @@ export function CoverageMetrics({ item, data }: { item: Item; data: Coverage }) 
             <dt>Bilanci</dt>
             <dd>
               {report
-                ? `Infrannuali: ${report.quarterly} · Annuali: ${report.yearly}`
+                ? `${report.statementCode ? 'Infrannuali' : 'Trimestrali'}: ${report.quarterly} · Annuali: ${report.yearly}`
                 : issues.report || 'Non disponibili'}
               {report?.statementCode && <small>Bilanci da {report.statementCode} · stesso ISIN</small>}
               {report && listing && report.name !== listing.name && (

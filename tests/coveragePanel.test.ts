@@ -112,6 +112,9 @@ test('chiusura senza orario, periodi, zero notizie e dati mancanti distinti', ()
   assert.match(html, /12,50 EUR · 17 mar 2026/)
   assert.doesNotMatch(html, /1970|Roma|class="red"/)
   assert.match(html, /Trimestrali: 5 · Annuali: 3/)
+  data.report!.statementCode = 'RR.LSE'
+  assert.match(render(), /Infrannuali: 5 · Annuali: 3/)
+  assert.match(render(), /Bilanci da RR.LSE/)
   assert.match(html, /Notizie<\/dt><dd>0/)
   assert.match(html, /Calendario non disponibile/)
   data.quote = null
