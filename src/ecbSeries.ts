@@ -22,7 +22,7 @@ export function validPoint(point: { date: string; value: number }, unit: string)
 
 export async function downloadSeries([name, key, unit]: (typeof series)[number], timeout = 20000) {
   const response = await fetch(
-    `https://data-api.ecb.europa.eu/service/data/${key}?lastNObservations=60&format=csvdata`,
+    `https://data-api.ecb.europa.eu/service/data/${key}?lastNObservations=60&format=csvdata&detail=dataonly`,
     {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',

@@ -1,6 +1,6 @@
 import { macroData } from '../server/macro.mjs'
 
-export const maxDuration = 15
+export const maxDuration = 35
 export async function GET(request) {
   const data = await macroData(request?.headers.get('X-Meridian-Macro'))
   return Response.json(data, {

@@ -48,10 +48,10 @@ function reason(error: unknown) {
   return error instanceof TypeError ? 'rete non disponibile' : 'risposta non valida'
 }
 
-async function publicData<T>(path: string, scope?: 'series' | 'news') {
+async function publicData<T>(path: string, scope?: 'rates' | 'indicators' | 'news') {
   const response = await fetch(path, {
     cache: 'no-store',
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(scope === 'indicators' ? 29000 : 10000),
     headers: scope ? { 'X-Meridian-Macro': scope } : undefined,
   })
   if (response.redirected) throw Error('HTTP 401')
@@ -125,20 +125,25 @@ export async function loadSeries(
   previous: typeof ecb,
   progress?: (batch: Result<typeof ecb>) => void,
 ): Promise<Result<typeof ecb>> {
-  let issue = ''
-  const received = await publicData<MacroResponse>('/api/macro', 'series').catch((error) => {
-    issue = reason(error)
-    return null
-  })
+  const request = async (scope: 'rates' | 'indicators') => {
+    try {
+      return { received: await publicData<MacroResponse>('/api/macro', scope), issue: '' }
+    } catch (error) {
+      return { received: null, issue: reason(error) }
+    }
+  }
+  const rates = request('rates')
+  const indicators = request('indicators')
   const data = [...previous]
   const checks: Check[] = previous.map((item) => ({
     label: item.name,
     date: item.points.at(-1)!.date,
     via: 'Archivio',
-    reason: 'riprovo dalla BCE…',
+    reason: 'verifica in corso…',
   }))
   await Promise.all(
     previous.map(async (item, i) => {
+      const { received, issue } = await (item.key.startsWith('EXR/') ? rates : indicators)
       const incoming = Array.isArray(received?.series)
         ? received.series.find((s) => s?.key === item.key)
         : undefined

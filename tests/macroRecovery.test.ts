@@ -71,6 +71,29 @@ test('riapertura: conserva i dati confermati per fonte, esclude copie corrotte e
   assert.deepEqual(offline.data[1], ecb[1])
 })
 
+test('BCE: mostra i tre cambi anche prima della risposta del portale statistico', async (t) => {
+  let reply!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    reply = resolve
+  })
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const scope = new Headers(options.headers).get('X-Meridian-Macro')
+    if (scope === 'indicators') return pending
+    assert.equal(scope, 'rates')
+    return Response.json({
+      series: ecb.filter((s) => s.key.startsWith('EXR/')).map((s) => ({ ...s, channel: 'eurofxref' })),
+    })
+  })
+  const request = loadSeries(ecb, ({ checks }) => {
+    if (checks.filter((c) => c.via === 'BCE XML').length === 3)
+      reply(Response.json({ series: ecb.filter((s) => !s.key.startsWith('EXR/')) }))
+  })
+  assert.deepEqual(
+    (await request).checks.map((c) => c.via),
+    ['BCE XML', 'Meridian', 'Meridian', 'Meridian', 'BCE XML', 'BCE XML'],
+  )
+})
+
 test('BCE: recupera soltanto la serie mancante, senza credenziali o referrer', async (t) => {
   const [fx, ...rest] = ecb
   const calls = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
@@ -88,7 +111,7 @@ test('BCE: recupera soltanto la serie mancante, senza credenziali o referrer', a
     )
   })
   const result = await loadSeries(ecb)
-  assert.equal(calls.mock.callCount(), 2)
+  assert.equal(calls.mock.callCount(), 3)
   assert.equal(result.checks[0].via, 'Diretta')
   assert.deepEqual(result.data[0].points, fx.points.slice(-2))
   assert.ok(result.checks.slice(1).every((c) => c.via === 'Meridian'))

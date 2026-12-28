@@ -39,16 +39,18 @@ async function exchangeRates() {
   })
   return res.ok ? referenceRates(await res.text()) : []
 }
-export function readSeries(partial = false) {
-  const rates = partial ? exchangeRates().catch(() => []) : Promise.resolve([])
+const fxSeries = series.filter(([, key]) => key.startsWith('EXR/'))
+const indicators = series.filter(([, key]) => !key.startsWith('EXR/'))
+export function readSeries(partial = false, requested = series) {
+  const rates = partial && requested !== indicators ? exchangeRates().catch(() => []) : Promise.resolve([])
   return collect(
-    series.map(async (meta) => {
+    requested.map(async (meta) => {
       const fx = partial && meta[1].startsWith('EXR/')
       if (fx) {
         const result = (await rates).find((s) => s.key === meta[1])
         if (result) return result
       }
-      return downloadSeries(meta, partial ? (fx ? 5000 : 8000) : 30000)
+      return downloadSeries(meta, partial ? (fx ? 5000 : 26000) : 30000)
     }),
     partial,
   )
@@ -104,14 +106,27 @@ function cached(load, complete) {
     return pending
   }
 }
-const values = cached(readSeries, (rows) => rows.length === series.length)
+const rates = cached(
+  () => readSeries(true, fxSeries),
+  (rows) => rows.length === fxSeries.length,
+)
+const statistics = cached(
+  () => readSeries(true, indicators),
+  (rows) => rows.length === indicators.length,
+)
 const releases = cached(readNews, (rows) =>
   feeds.every(([name]) => rows.some((item) => item.source === name)),
 )
 export async function macroData(scope) {
-  const [series, news] = await Promise.all([
-    scope === 'news' ? null : values(),
-    scope === 'series' ? null : releases(),
+  const [fx, stats, news] = await Promise.all([
+    scope === 'news' || scope === 'indicators' ? null : rates(),
+    scope === 'news' || scope === 'rates' ? null : statistics(),
+    ['series', 'rates', 'indicators'].includes(scope) ? null : releases(),
   ])
-  return { series, news }
+  // Preserve the original response shape and series order for older clients.
+  const values = [...(fx ?? []), ...(stats ?? [])]
+  return {
+    series: values.length ? series.flatMap(([, key]) => values.filter((v) => v.key === key)) : null,
+    news,
+  }
 }
