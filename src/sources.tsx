@@ -1,60 +1,107 @@
 import { useState } from 'react'
-import { Download, ExternalLink, Library } from 'lucide-react'
-import { calendarRequest, coverage, trialRequest, type Services } from './procurement'
+import { Copy, Download, ExternalLink, Library } from 'lucide-react'
+import { calendarRequest, coverage, trialRequest, quotesRequest, type Services } from './procurement'
 import type { Book } from './book'
 import { saveFile } from './forms'
 import './sources.css'
 
 const products = [
   [
+    'market',
+    'EODHD',
+    'https://eodhd.com/commercial-pricing',
+    'Prezzi e bilanci',
+    'Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Prima di pagare verifica ciascun listino e l’eventuale supplemento server.',
+    'Mercati → Quotazioni · conferma codici, sedi e valute',
+    'EODHD_API_TOKEN',
+    'Piani aziendali e prova',
+  ],
+  [
     'lseg',
     'LSEG Data Platform',
-    'https://www.lseg.com/en/data-analytics',
-    'Prima scelta · chiedi una prova',
-    'DataGrid via server: Fundamentals con segmenti geografici, I/B/E/S Estimates, Ownership, Insiders e chiusure con RIC. Verifica prima la copertura per ISIN. Workspace da solo non garantisce l’accesso.',
+    'https://www.lseg.com/en/data-analytics/contact-sales',
+    'Ricerca azionaria',
+    'Chiedi una prova DataGrid via server, non il solo Workspace. Fundamentals, segmenti, I/B/E/S FY1 e FY2, Ownership, Insiders e chiusure con RIC. Verifica copertura europea e accesso all’endpoint beta per ISIN. Interrogazione manuale, non aggiorna il portafoglio.',
     'Mercati → Titoli',
     'LSEG_CLIENT_ID · LSEG_CLIENT_SECRET',
+    'Richiedi prova e preventivo',
   ],
   [
     'calendar',
     'Trading Economics',
-    'https://tradingeconomics.com/api/pricing.aspx',
-    'Per le sorprese macro',
+    'https://billing.tradingeconomics.com/contact/',
+    'Sorprese macro',
     'Economic Calendar via REST per uso aziendale interno, con consenso, effettivo, precedente e revisioni. Non serve lo streaming. Chiedi conferma scritta dei diritti per applicazione privata.',
     'Macro',
     'TRADING_ECONOMICS_API_KEY',
+    'Contatta vendite · API Access',
   ],
   [
     'ai',
     'OpenAI API',
-    'https://platform.openai.com/api-keys',
-    'Solo per le domande AI',
+    'https://platform.openai.com/settings/organization/billing/overview',
+    'Analista AI',
     'Progetto API con fatturazione e accesso a GPT-6.3 Astra. Il briefing locale resta gratuito. I risultati commerciali non vengono aggiunti automaticamente al contesto.',
     'Analista',
     'OPENAI_API_KEY',
+    'Fatturazione API',
   ],
   [
     'institutional',
     'FactSet',
-    'https://www.factset.com/contact-us',
-    'Alternativa · non duplicare',
+    'https://developer.factset.com/contact',
+    'Alternativa · Level 1',
     'Real-Time Quotes v4 per la ricerca dei listini e il primo livello. Estimates per revisioni a 30/90 giorni e Prices per liquidità e stress. Anche questi due moduli usano la ricerca listini.',
     'Mercati → Titoli',
     'FACTSET_USERNAME_SERIAL · FACTSET_API_KEY',
-  ],
-  [
-    'market',
-    'EODHD',
-    'https://eodhd.com/commercial-pricing',
-    'Facoltativo',
-    'Solo se servono lo screener, i bilanci EODHD, il calendario o l’aggiornamento differito del portafoglio. Verifica la licenza commerciale.',
-    'Mercati → Opportunità, Bilanci e Quotazioni',
-    'EODHD_API_TOKEN',
+    'Richiedi una prova API',
   ],
 ] as const
 
+const letters: Partial<Record<keyof Services, string>> = {
+  market: quotesRequest,
+  lseg: trialRequest,
+  calendar: calendarRequest,
+}
+
+function Letter({ text, provider }: { text: string; provider: string }) {
+  const [status, note] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      note('Richiesta copiata. Incollala nel modulo del fornitore.')
+    } catch {
+      note('Apri il testo e copialo manualmente oppure scaricalo.')
+    }
+  }
+  return (
+    <>
+      <div className="letter-actions">
+        <button className="secondary" onClick={copy}>
+          <Copy size={15} />
+          Copia richiesta
+        </button>
+        <button className="secondary" onClick={() => saveFile(`meridian-${provider}-trial.txt`, text)}>
+          <Download size={15} />
+          Scarica
+        </button>
+      </div>
+      {status && <small role="status">{status}</small>}
+      <details>
+        <summary>Leggi il testo · nessun titolo incluso</summary>
+        <p style={{ whiteSpace: 'pre-line' }} lang="en">
+          {text}
+        </p>
+      </details>
+    </>
+  )
+}
+
 export function Sources({ book, services }: { book: Book; services: Services }) {
   const [preview, setPreview] = useState(false)
+  const [index, select] = useState(0)
+  const [key, name, url, , text, where, keys, cta] = products[index]
+  const request = letters[key]
   const { count, csv } = coverage(book)
   return (
     <>
@@ -62,103 +109,94 @@ export function Sources({ book, services }: { book: Book; services: Services }) 
         <div className="panel-title">
           <h2>
             <Library size={18} />
-            Dati e licenze
+            Dati Premium
           </h2>
           <small>Uso interno · web privata</small>
         </div>
-        <p>
-          Puoi iniziare senza abbonamenti. Le credenziali configurate non garantiscono che il contratto
-          includa i dati di un titolo.
-        </p>
-        <div className="source-public">
-          <strong>Senza abbonamento</strong>
-          <p>
-            Macro · BCE, Fed, Tesoro USA ed Eurostat. Titoli · emittenti GLEIF e posizioni nette corte
-            pubblicate dalla Consob (apri il file Excel originale). Il portafoglio, gli scenari e il diario
-            restano locali.
-          </p>
-        </div>
-        <h2>Prova la copertura prima di firmare</h2>
-        <p>
-          Scarica le richieste di prova. La matrice facoltativa per LSEG elenca tutti i titoli con ISIN e
-          listino validi, senza quantità, pesi o prezzi. Controllala prima di inviarla. Meridian non spedisce
-          nulla.
-        </p>
-        <div className="instrument-actions">
-          <button className="primary" onClick={() => saveFile('meridian-lseg-trial.txt', trialRequest)}>
-            <Download size={16} />
-            Richiesta LSEG
-          </button>
-          <button
-            className="secondary"
-            onClick={() => saveFile('meridian-calendar-trial.txt', calendarRequest)}
-          >
-            <Download size={16} />
-            Richiesta Trading Economics
-          </button>
-          <button className="secondary" disabled={!count} onClick={() => setPreview(!preview)}>
-            {preview ? 'Nascondi' : 'Verifica'} elenco ISIN
-          </button>
-        </div>
-        <small>
-          {book.demo
-            ? 'Importa le posizioni per creare la matrice. I titoli demo sono esclusi.'
-            : `${count} di ${book.stocks.length} posizioni incluse. Completa gli ISIN mancanti in Titoli.`}
-        </small>
-        {preview && count > 0 && (
-          <div className="source-public">
-            <pre>{csv}</pre>
-            <button className="secondary" onClick={() => saveFile('meridian-copertura.csv', csv)}>
-              <Download size={16} />
-              Scarica matrice CSV
+        <div className="providers" role="group" aria-label="Servizio">
+          {products.map(([id, title, , need], i) => (
+            <button key={id} aria-pressed={i === index} onClick={() => select(i)}>
+              <small>{need}</small>
+              <b>{title}</b>
             </button>
-          </div>
+          ))}
+        </div>
+        <div className="panel-title">
+          <h2>{name}</h2>
+          <small className={services[key] ? 'green' : ''}>
+            {services[key] ? 'Credenziali presenti' : 'Non configurato'}
+          </small>
+        </div>
+        <p>{text}</p>
+        <a className="vendor-link" href={url} rel="noreferrer" target="_blank">
+          {cta}
+          <ExternalLink size={15} />
+        </a>
+        {key === 'calendar' && (
+          <a href="https://tradingeconomics.com/api/pricing.aspx" target="_blank" rel="noreferrer">
+            Piani e condizioni della prova
+          </a>
         )}
+        {key === 'ai' && (
+          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">
+            Chiavi del progetto API
+          </a>
+        )}
+        {request && <Letter key={key} text={request} provider={key === 'market' ? 'eodhd' : key} />}
+        <small>{where}</small>
         <details>
-          <summary>Leggi le richieste commerciali</summary>
-          <p style={{ whiteSpace: 'pre-line' }} lang="en">
-            {trialRequest}
+          <summary>Configurazione dopo l’acquisto</summary>
+          <p>
+            Inserisci le credenziali solo in{' '}
+            <a href="https://cursor.com/dashboard/apps/security/secrets" target="_blank" rel="noreferrer">
+              App Secrets
+            </a>{' '}
+            e ripubblica Meridian privata. Non inviarle in chat. Verifica i dati con il fornitore.
           </p>
-          <p style={{ whiteSpace: 'pre-line' }} lang="en">
-            {calendarRequest}
-          </p>
+          <code>{keys}</code>
         </details>
       </section>
-      <div className="source-cards">
-        {products.map(([key, name, url, priority, text, where, keys]) => (
-          <section className="panel pad source-plan" key={key}>
-            <div className="panel-title">
-              <h2>
-                <a href={url} rel="noreferrer" target="_blank">
-                  {name}
-                  <ExternalLink size={15} />
-                </a>
-              </h2>
-              <small className={services[key] ? 'green' : ''}>
-                {services[key] ? 'Credenziali configurate' : 'Non configurato'}
-              </small>
+      {key === 'lseg' && (
+        <section className="panel pad source-plan">
+          <h2>Verifica copertura LSEG</h2>
+          <p>
+            La matrice facoltativa per LSEG elenca tutti i titoli con ISIN e listino validi, senza quantità,
+            pesi o prezzi. Controllala prima di inviarla. Meridian non spedisce nulla.
+          </p>
+          <div className="instrument-actions">
+            <button className="secondary" disabled={!count} onClick={() => setPreview(!preview)}>
+              {preview ? 'Nascondi' : 'Verifica'} elenco ISIN
+            </button>
+          </div>
+          <small>
+            {book.demo
+              ? 'Importa le posizioni per creare la matrice. I titoli demo sono esclusi.'
+              : `${count} di ${book.stocks.length} posizioni incluse. Completa gli ISIN mancanti in Titoli.`}
+          </small>
+          {preview && count > 0 && (
+            <div className="source-public">
+              <pre>{csv}</pre>
+              <button className="secondary" onClick={() => saveFile('meridian-copertura.csv', csv)}>
+                <Download size={16} />
+                Scarica matrice CSV
+              </button>
             </div>
-            <strong>{priority}</strong>
-            <p>{text}</p>
-            <small>{where}</small>
-            <code>{keys}</code>
-          </section>
-        ))}
-      </div>
+          )}
+        </section>
+      )}
       <section className="panel pad source-plan">
+        <h2>Senza abbonamento</h2>
+        <p>
+          Macro · BCE, Fed, Tesoro USA ed Eurostat. Titoli · emittenti GLEIF e posizioni nette corte
+          pubblicate dalla Consob (file Excel originale). Il portafoglio, gli scenari e il diario restano
+          locali.
+        </p>
         <h2>Da rinviare</h2>
         <p>
           S&amp;P Global Securities Finance per prestito titoli e trascrizioni S&amp;P Global per le
           conference call, Reuters per le notizie: non collegati. Valutali solo dopo la prova, con licenze
           dedicate.
         </p>
-        <small>
-          Inserisci solo i valori dei servizi scelti in{' '}
-          <a href="https://cursor.com/dashboard/apps/security/secrets" target="_blank" rel="noreferrer">
-            App Secrets
-          </a>
-          . Non inserirli nel CSV o in chat.
-        </small>
       </section>
     </>
   )

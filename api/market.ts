@@ -9,6 +9,7 @@ export async function GET(req: Request) {
   const viewer = await getIdentity(req)
   const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
   return json({
+    ...(viewer.verified && (viewer.simulated || viewer.stage === 'preview') ? { preview: true } : {}),
     ...(viewer.verified &&
     !viewer.simulated &&
     viewer.kind === 'person' &&

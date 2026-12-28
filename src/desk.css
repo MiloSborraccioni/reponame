@@ -1,0 +1,482 @@
+.desk {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.8fr) minmax(345px, 1fr);
+}
+.desk > .panel {
+  border-color: #28506a;
+  padding: 20px;
+  min-width: 0;
+  background: radial-gradient(ellipse at 85% 0, #0d385488, transparent 55%), #091a29;
+}
+.desk .heat {
+  background:
+    linear-gradient(90deg, #42769612 1px, transparent 1px) 50% 0/32px 32px,
+    linear-gradient(#42769612 1px, transparent 1px) 50% 0/32px 32px,
+    radial-gradient(ellipse at 85% 0, #0c4059, transparent 62%),
+    #091a29;
+}
+.desk-head,
+.desk-gain,
+.focus-actions,
+.sim-scope,
+.shock,
+.desk-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.desk-eye,
+.weight-dial span {
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+  color: var(--cyan);
+}
+.desk-eye {
+  min-height: 32px;
+}
+.desk-head .amount {
+  font-size: clamp(26px, 3vw, 43px);
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.desk-gain {
+  justify-content: start;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--sub);
+  gap: 4px;
+}
+.weight-dial {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 108px;
+  aspect-ratio: 1;
+  gap: 2px;
+  background: radial-gradient(#13b6d41a, transparent 70%);
+}
+.weight-dial svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: #4ceaff99;
+}
+.weight-dial circle:nth-child(2) {
+  stroke: #225169;
+}
+.weight-dial circle:last-child {
+  stroke: var(--cyan);
+  filter: drop-shadow(0 0 3px #4ceaff99);
+}
+.weight-dial span {
+  max-width: 68%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.weight-dial b {
+  font-size: 17px;
+}
+.measure,
+.desk-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.measure {
+  margin: 12px 0;
+  border-radius: 9px;
+  background: #03101c99;
+  border: 1px solid #25465d;
+  padding: 3px;
+}
+.desk button {
+  min-width: 0;
+}
+.measure button,
+.desk-modes button,
+.sim-scope button,
+.focus-actions button {
+  min-height: 40px;
+  border-radius: 7px;
+  font-weight: 550;
+  font-size: 13px;
+  color: #adc3d5;
+}
+.measure button[aria-pressed='true'],
+.sim-scope button[aria-pressed='true'],
+.focus-actions button:first-child {
+  color: #b9f9ff;
+  background: linear-gradient(110deg, #165370, #0d394f);
+  box-shadow: inset 0 0 0 1px #32809c;
+}
+.heat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 385px;
+  overflow: auto;
+  padding: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tile {
+  --ink: 124, 157, 183;
+  --signal: #d1e0ea;
+  position: relative;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 8px;
+  padding: 10px 6px 13px;
+  color: #f7ffff;
+  background: linear-gradient(145deg, rgba(var(--ink), var(--heat)), rgba(var(--ink), 0.065)), #071723;
+  box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.48);
+  touch-action: pan-y;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+}
+.tile.plus {
+  --ink: 16, 176, 135;
+  --signal: #8affe0;
+}
+.tile.minus {
+  --ink: 211, 57, 93;
+  --signal: #ffb8c6;
+}
+.tile.blue {
+  --ink: 40, 147, 232;
+  --signal: #91e9ff;
+}
+.tile strong,
+.tile span,
+.tile b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile strong {
+  letter-spacing: 0.3px;
+  font-size: 16px;
+}
+.tile span {
+  color: #d7e6f0;
+  font-size: 11px;
+}
+.tile b {
+  font: 500 14px var(--mono);
+  color: var(--signal);
+}
+.tile:before,
+.tile:after {
+  content: '';
+  position: absolute;
+}
+.tile:before {
+  bottom: 5px;
+  left: 9%;
+  width: 82%;
+  height: 2px;
+  background: linear-gradient(90deg, var(--signal) var(--exposure), #fff2 var(--exposure));
+}
+.tile[aria-pressed='true'],
+.tile:focus-visible {
+  --frame: var(--cyan);
+  box-shadow:
+    inset 0 0 0 2px var(--frame),
+    inset 0 0 25px #00eeff1c;
+  outline: 0;
+}
+.tile.peer[aria-pressed='true'] {
+  --frame: #ffce80;
+}
+.tile[aria-pressed='true']:after {
+  top: 0;
+  right: 0;
+  border: 7px solid transparent;
+  border-top-color: var(--frame);
+  border-right-color: var(--frame);
+}
+.map-tip {
+  text-align: center;
+  margin-top: 9px;
+}
+.desk-modes {
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+.desk-modes button {
+  border-radius: 7px 7px 0 0;
+  min-height: 45px;
+}
+.desk-modes button[aria-pressed='true'] {
+  color: var(--cyan);
+  background: linear-gradient(transparent, #00eaff18);
+  box-shadow: inset 0 -2px var(--cyan);
+}
+.focus-name {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 24px 0;
+  font-size: 20px;
+  font-weight: 600;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.focus-name svg {
+  margin-left: auto;
+  color: var(--cyan);
+}
+.focus-name small {
+  font-weight: 400;
+  margin-top: 4px;
+}
+.focus-grid,
+.sim-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.focus-grid div,
+.sim-results div {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.focus-grid strong,
+.sim-results strong {
+  display: block;
+  font-size: clamp(16px, 1.4vw, 22px);
+  margin-top: 5px;
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
+}
+.focus-grid strong span {
+  font-size: 12px;
+}
+.focus-actions {
+  margin-top: 20px;
+}
+.focus-actions button {
+  flex: 1;
+  min-height: 44px;
+  background: #152e42;
+  color: #ddf2ff;
+}
+.pair > small,
+.sim-scope {
+  margin: 18px 0 12px;
+}
+.pair > div {
+  display: grid;
+  grid-template-columns: 0.74fr 1fr 1fr;
+  gap: 6px;
+  align-items: center;
+  min-height: 46px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.pair b {
+  text-align: right;
+  font-size: 13px;
+}
+.pair button {
+  color: var(--cyan);
+  min-height: 40px;
+}
+.pair b:last-child button {
+  color: #ffce80;
+}
+.sim-scope button {
+  padding: 0 10px;
+  background: #102b40;
+  overflow-wrap: anywhere;
+}
+.sim-scope button:last-child {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.shock {
+  margin: 10px 0 24px;
+}
+.shock b {
+  font: 500 18px var(--mono);
+  min-width: 84px;
+}
+.shock input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  accent-color: var(--cyan);
+  cursor: ew-resize;
+  min-height: 44px;
+}
+.simulation > small {
+  margin-top: 12px;
+}
+.desk-nav {
+  margin: 16px 0;
+}
+.desk-nav button {
+  min-height: 42px;
+}
+@media (hover: hover) {
+  .tile:hover,
+  .desk button:not(:disabled):hover {
+    filter: brightness(1.25);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tile,
+  .weight-dial circle {
+    transition:
+      filter 0.15s,
+      box-shadow 0.15s,
+      stroke-dasharray 0.35s;
+  }
+  .instrument-focus,
+  .pair,
+  .simulation {
+    animation: enter 0.2s ease-out;
+  }
+}
+@media (max-width: 850px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@media (max-width: 650px) {
+  main:has(.desk) .page-heading h1,
+  body:has(.desk) .tape,
+  main:has(.desk) .actions .secondary {
+    display: none;
+  }
+  main:has(.desk) .page-heading {
+    padding-block: 5px;
+  }
+  main:has(.desk) .book {
+    font-size: 14px;
+    min-height: 40px;
+    color: var(--text);
+  }
+  main:has(.desk) .origin-note {
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .desk > .panel {
+    padding: 10px 12px;
+  }
+  .desk-head {
+    gap: 4px;
+  }
+  .desk-gain {
+    font-size: 11px;
+  }
+  .weight-dial {
+    width: 82px;
+  }
+  .weight-dial b {
+    font-size: 14px;
+  }
+  .weight-dial span {
+    font-size: 10px;
+  }
+  .desk-eye {
+    min-height: 26px;
+    font-size: 11px;
+  }
+  .measure {
+    margin: 10px 0 7px;
+  }
+  .measure button {
+    min-height: 34px;
+    font-size: 12px;
+  }
+  .heat-grid {
+    gap: 5px;
+    max-height: 240px;
+  }
+  .tile {
+    min-height: 60px;
+    padding: 5px 2px 10px;
+    gap: 1px;
+  }
+  .tile strong {
+    font-size: 14px;
+  }
+  .tile span {
+    display: none;
+  }
+  .tile b {
+    font-size: 12px;
+  }
+  .map-tip {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+  .desk .inspector {
+    padding-top: 0;
+  }
+  .desk-modes button,
+  .focus-actions button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .focus-grid,
+  .sim-results {
+    gap: 0 12px;
+  }
+  .focus-name {
+    padding: 12px 0;
+    font-size: 16px;
+  }
+  .focus-name small {
+    margin-top: 1px;
+  }
+  .focus-grid div,
+  .sim-results div {
+    padding: 8px 0;
+  }
+  .focus-grid strong,
+  .sim-results strong {
+    margin-top: 2px;
+  }
+  .focus-actions {
+    margin-top: 6px;
+  }
+  .sim-scope,
+  .shock,
+  .simulation > small,
+  .pair > small {
+    margin: 6px 0;
+  }
+  .pair > div {
+    min-height: 34px;
+  }
+  .pair b {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .desk-modes svg {
+    display: none;
+  }
+  .desk > .panel {
+    padding-inline: 8px;
+  }
+  .tile b {
+    font-size: 11px;
+  }
+  .weight-dial {
+    width: 70px;
+  }
+  .desk-head .amount {
+    font-size: 23px;
+  }
+}

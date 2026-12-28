@@ -95,6 +95,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   delete process.env.LSEG_CLIENT_SECRET
   delete process.env.TRADING_ECONOMICS_API_KEY
   assert.deepEqual(await (await GET(req({}))).json(), {
+    preview: true,
     market: false,
     ai: false,
     institutional: false,

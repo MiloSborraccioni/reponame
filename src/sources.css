@@ -36,10 +36,57 @@
   margin: 0 0 14px;
   font: 12px/1.7 var(--mono);
 }
-.source-cards {
+.providers {
   display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(45%, 175px), 1fr));
+}
+.providers button {
+  flex-direction: column;
+  align-items: start;
+  text-align: left;
+  gap: 1px;
+  background: #0a1520;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.providers button[aria-pressed='true'] {
+  background: #0e3447;
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+.letter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.source-plan .vendor-link,
+.letter-actions button {
+  min-height: 44px;
+}
+.source-plan .vendor-link {
+  color: #062335;
+  background: var(--cyan);
+  border-radius: 8px;
+  padding: 8px;
+  font-weight: 600;
+}
+.letter-actions button {
+  flex: auto;
+}
+@media (max-width: 650px) {
+  .providers button:last-child {
+    grid-column: 1/-1;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 44px;
+  }
+  .providers button small {
+    font-size: 11px;
+  }
 }
 .markets .market-nav .tabs {
   flex-wrap: wrap;
