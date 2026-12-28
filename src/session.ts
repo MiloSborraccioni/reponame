@@ -44,6 +44,20 @@ export type SessionData = {
   conflicts?: string[]
 }
 
+// A ticker without an ISIN in the archive is not permission to combine
+// different share classes. Check the union, including sparse refreshes.
+export function conflictingIsins(code: string, data: SessionData, local?: string) {
+  const identities = new Set(
+    [
+      local,
+      data.official?.[code]?.isin,
+      ...(data.bars[code] ?? []).map((r) => r.isin),
+      ...data.ticks.filter((q) => q.code === code).map((q) => q.isin),
+    ].filter(Boolean),
+  )
+  return identities.size > 1
+}
+
 export function sessionDates(code: string, now: number) {
   const live = regularTime(code, now)
   const date = live ? marketDate(code, now) : lastSession(code, now)
@@ -103,7 +117,7 @@ export function sessionReport(
       skip('Verifica il codice del listino')
       continue
     }
-    if (data.conflicts?.includes(code)) {
+    if (data.conflicts?.includes(code) || conflictingIsins(code, data, s.isin)) {
       skip('ISIN diverso dal catalogo: verifica il listino')
       continue
     }

@@ -4,7 +4,7 @@ import { feedIdentity, freshFx, intradayLimit, validCode } from './market'
 import { regularTime } from './marketHours'
 import { recoverSession } from './sessionRecovery'
 import type { Quotes } from './quotes'
-import { sessionReport, withSession, type SessionData } from './session'
+import { conflictingIsins, sessionReport, withSession, type SessionData } from './session'
 import { officialSource, type OfficialPrice } from './official'
 
 export function useSession(
@@ -32,7 +32,6 @@ export function useSession(
     euler,
     privateAccess,
     mapping,
-    feed.blocked,
     feed.changed,
   ])
   useEffect(() => {
@@ -97,6 +96,18 @@ export function useSession(
         signal,
       })
       if (signal.aborted) return
+      // Compare before replacing anything: a sparse update could otherwise
+      // overwrite the only observation carrying the previous ISIN.
+      const conflicts = new Set(latest.conflicts)
+      for (const [code, row] of positions) {
+        const prior =
+          snapshot.official?.[code]?.isin ??
+          snapshot.bars[code]?.find((r) => r.isin)?.isin ??
+          snapshot.ticks.find((q) => q.code === code && q.isin)?.isin
+        if (conflictingIsins(code, latest, prior ?? row.isin)) conflicts.add(code)
+      }
+      // Invalidate the feed that powers NAV and alerts in the same render.
+      if (conflicts.size) feed.onConflict([...conflicts])
       const official = { ...snapshot.official }
       for (const code of wanted) {
         // Keep a dated trade through a sparse update, but never revive a
@@ -112,7 +123,7 @@ export function useSession(
         } else delete official[code]
       }
       const merged: SessionData = {
-        conflicts: [...new Set([...(snapshot.conflicts ?? []), ...latest.conflicts])],
+        conflicts: [...new Set([...(snapshot.conflicts ?? []), ...conflicts])],
         bars: { ...snapshot.bars, ...latest.bars },
         official,
         ticks: [
@@ -182,7 +193,13 @@ export function useSession(
     batch,
     next: eligible.length > 15 ? () => rotate(start + 15 >= eligible.length ? 0 : start + 15) : undefined,
     busy,
-    issue,
+    issue: [
+      issue,
+      feed.blocked.length &&
+        `Flusso sospeso · verifica ISIN e valuta in Quotazioni: ${feed.blocked.join(', ')}.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
     load,
     positions: stats.rows,
     active: !!feed.active,

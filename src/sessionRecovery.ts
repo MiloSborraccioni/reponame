@@ -34,6 +34,14 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   const notes = new Set<string>()
   const paused = new Set<Provider>()
   const conflicts = new Set<string>()
+  const identities = new Map(codes.map((code) => [code, positions.get(code)?.isin]))
+  function identify(code: string, isin?: string) {
+    const known = identities.get(code)
+    if (known && isin && isin !== known) conflicts.add(code)
+    if (!known && isin) identities.set(code, isin)
+    return !conflicts.has(code)
+  }
+  for (const tick of ticks) if (positions.has(tick.code)) identify(tick.code, tick.isin)
   let stop = false
   const received: Quote[] = []
   let fx: FxTick | undefined
@@ -110,9 +118,11 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
             else paused.add(source)
             notes.add(result.issue || `${source} · richieste sospese`)
           }
-          const isin = positions.get(code)?.isin
-          if (isin && result?.isin && isin !== result.isin) {
-            conflicts.add(code)
+          if (
+            !identify(code, result?.isin) ||
+            !identify(code, result?.tick?.isin) ||
+            result?.bars?.some((bar) => !identify(code, bar.isin))
+          ) {
             continue
           }
           if (result?.issue) warn(code, result.issue)
@@ -146,7 +156,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   if (eod && open.length) {
     try {
       const result = await minutes(open, signal)
-      received.push(...result.quotes.filter((q) => open.includes(q.code)))
+      received.push(...result.quotes.filter((q) => open.includes(q.code) && identify(q.code, q.isin)))
       if (result.paused) {
         paused.add('EODHD')
         notes.add(result.issue)
@@ -192,7 +202,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
           continue
         }
         const position = positions.get(code)!
-        if (position.currency !== 'EUR' || (position.isin && position.isin !== row.isin)) {
+        if (position.currency !== 'EUR' || !identify(code, row.isin)) {
           conflicts.add(code)
           continue
         }
