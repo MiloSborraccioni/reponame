@@ -150,6 +150,7 @@ export function importClosings(text: string, existing: Closing[]) {
 // Keep reconciliation read-only and symmetric. No matching against
 // historical lots by today's ISIN. Ambiguous executions stay unconfirmed.
 export function reconcileStatement(book: Book, { positions, rows }: Statement) {
+  if (book.demo) throw Error('Le posizioni e le operazioni demo non sono riconciliabili.')
   const dates = rows.map((r) => r.date).sort()
   const from = dates[0],
     to = dates.at(-1)!
@@ -191,6 +192,16 @@ export function reconcileStatement(book: Book, { positions, rows }: Statement) {
   }
   const bank = group(normalized),
     local = group(ledger)
+  // A closed lot may help locate a sale, but has no verified EUR proceeds.
+  // Keep hints outside identity/status, even with a single possible lot.
+  const saleKey = (date: string, symbol: string, currency: string, qty: number) =>
+    [date, symbol, currency, qty].join('|')
+  const photoSales = new Map<string, number>()
+  if (!positions)
+    for (const lot of book.activity?.closed ?? []) {
+      const key = saleKey(lot.closed, lot.symbol, lot.currency, lot.qty)
+      photoSales.set(key, (photoSales.get(key) ?? 0) + 1)
+    }
   return [...new Set([...bank.keys(), ...local.keys()])].map((key) => {
     const a = bank.get(key) ?? [],
       b = local.get(key) ?? []
@@ -209,6 +220,11 @@ export function reconcileStatement(book: Book, { positions, rows }: Statement) {
                 : a[0].quantity !== b[0].quantity
                   ? 'Quantità diversa'
                   : 'Coincide'
-    return { key, bank: a, local: b, status }
+    const row = a[0] ?? b[0]
+    const possibleLots =
+      row.kind === 'Vendita'
+        ? (photoSales.get(saleKey(row.date, row.symbol, row.currency, row.quantity)) ?? 0)
+        : 0
+    return { key, bank: a, local: b, status, possibleLots }
   })
 }

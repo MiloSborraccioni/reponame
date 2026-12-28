@@ -12,10 +12,11 @@ import {
   tone,
   validFx,
   type Book,
-  type Execution,
 } from './book.ts'
-import { closedSummary, type ClosedLot } from './activity.ts'
 import {
+  accountingJournal,
+  compareHoldings,
+  compareSecurities,
   dividendPlan,
   ledgerTotals,
   liquidity,
@@ -58,7 +59,7 @@ function Amount({
   )
 }
 
-function Reconciliation({ book }: { book: Book }) {
+function StatementComparison({ book }: { book: Book }) {
   const [file, setFile] = useState<Statement>()
   const [sheet, load] = useState<ReturnType<typeof bankSheet>>()
   const [kind, pick] = useState<keyof typeof formats>('posizioni')
@@ -104,10 +105,15 @@ function Reconciliation({ book }: { book: Book }) {
         ))
       : '—'
   return (
-    <details className="ac-box" id="sella-import">
+    <details id="sella-import">
       <summary>
         <Landmark size={18} /> Banca Sella · Riconcilia CSV
       </summary>
+      <p>
+        {book.stocks.length} posizioni in archivio · {dateLabel(book.asOf)} · {book.trades.length} eseguiti
+        manuali. Il confronto segue le date del CSV, non il filtro contabile.
+        {!book.asOf && ' Per confrontare le posizioni registra prima la data in Dati → Quotazioni.'}
+      </p>
       <p>
         Solo confronto locale, senza modifiche o salvataggio del file. Nessun collegamento bancario. Adatta
         l’estratto a uno dei due modelli UTF-8 oppure associa manualmente le colonne. Rimuovi i dati
@@ -207,7 +213,10 @@ function Reconciliation({ book }: { book: Book }) {
       {file && (
         <div className="ac-between">
           <b role="status">
-            {file.rows.length} righe · {report.filter((r) => r.status === 'Coincide').length} corrispondenze
+            {file.rows.length} righe ·{' '}
+            {warning
+              ? 'Confronto sospeso'
+              : `${report.filter((r) => r.status === 'Coincide').length} corrispondenze`}
           </b>
           <button className="secondary" onClick={() => read()}>
             Scarta file
@@ -219,8 +228,14 @@ function Reconciliation({ book }: { book: Book }) {
           <p>
             {file.positions
               ? 'Quantità e valuta rispetto alle posizioni attuali.'
-              : 'Solo diario tra la prima e l’ultima data del file. Confronto di quantità, valuta, tipo, data e netto EUR al centesimo. Scarti su righe separate.'}
+              : 'Solo Diario → Manuale tra la prima e l’ultima data del file. Confronto di titolo, quantità, valuta, tipo, data e netto EUR al centesimo. Scarti su righe separate.'}
           </p>
+          {report.some((row) => row.possibleLots) && (
+            <p>
+              Lotti in foto: stessa data di vendita, titolo, valuta e quantità. Il P/L non è il netto
+              incassato: questi indizi non confermano movimenti e non aumentano le corrispondenze.
+            </p>
+          )}
           <div className="ac-scroll" tabIndex={0}>
             <table>
               <thead>
@@ -247,7 +262,10 @@ function Reconciliation({ book }: { book: Book }) {
                         {amounts(r.local)}
                         {file.positions && r.local.length > 0 && <small>{dateLabel(book.asOf)}</small>}
                       </td>
-                      <td className={r.status === 'Coincide' ? 'green' : 'amber'}>{r.status}</td>
+                      <td className={r.status === 'Coincide' ? 'green' : 'amber'}>
+                        {r.status}
+                        {r.possibleLots > 0 && <small>Lotti in foto da verificare: {r.possibleLots}</small>}
+                      </td>
                     </tr>
                   )
                 })}
@@ -261,6 +279,130 @@ function Reconciliation({ book }: { book: Book }) {
 }
 
 const indexLevel = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 6 })
+
+function Reconciliation({ book, period }: { book: Book; period: string }) {
+  const holdings = compareHoldings(book)
+  const different = holdings.filter((row) => row.differences.length)
+  const checks = compareSecurities(book, period)
+  const latest = checks.find((row) => row.value != null)
+  const gaps = checks.filter((row) => row.status === 'Solo rilevazione')
+  const mismatches = checks.filter((row) => row.status === 'Valori diversi')
+  const matched = checks.filter((row) => row.status === 'Titoli allineati')
+  const last = book.accounting?.closings.at(-1)
+  return (
+    <section className="ac-box ac-checks">
+      <h2>Riconciliazione</h2>
+      <p>Controlli interni all’archivio. Per un riscontro bancario confronta l’estratto CSV qui sotto.</p>
+      {holdings.length > 0 ? (
+        <details>
+          <summary>
+            Diario → Aperte · {book.activity!.open.length} in foto · {book.stocks.length} in portafoglio ·{' '}
+            {different.length} da verificare
+          </summary>
+          <p>
+            Foto originali e posizioni attuali, indipendenti dal periodo. Verifica le differenze con le
+            operazioni successive e gli aggiornamenti CSV: da sole non provano acquisti o vendite.
+          </p>
+          <div className="ac-scroll" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Titolo</th>
+                  <th>Foto · pezzi × carico</th>
+                  <th>Portafoglio · pezzi × carico</th>
+                  <th>Differenze</th>
+                </tr>
+              </thead>
+              <tbody>
+                {holdings.map(({ symbol, stock, photo, differences }) => (
+                  <tr key={symbol}>
+                    <td>{symbol}</td>
+                    <td>
+                      {photo ? (
+                        <>
+                          {photo.qty} × {photo.cost} {photo.currency}
+                          <small>
+                            {photo.name} · {dateLabel(photo.opened)}
+                          </small>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      {stock ? (
+                        <>
+                          {stock.quantity} × {stock.cost} {stock.currency}
+                          <small>
+                            {stock.name} · {dateLabel(stock.opened ?? '')}
+                          </small>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className={differences.length ? 'amber' : ''}>
+                      {differences.join(' · ') || 'Nessuna'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : (
+        <p>Posizioni in archivio: {book.stocks.length}. Nessuna foto originale da confrontare.</p>
+      )}
+      {checks.length > 0 ? (
+        <details>
+          <summary>
+            Titoli nel periodo · {matched.length} date allineate · {mismatches.length} scarti ·{' '}
+            {checks.length - matched.length - mismatches.length} non confrontabili
+          </summary>
+          <p>
+            Solo titoli della stessa data, al centesimo. Verifica prezzi e cambio in caso di scarto.
+            {gaps.length > 0 && ` Rilevazioni senza chiusura: ${gaps.length}.`}
+            {gaps.some((p) => last && p.date < last.date) &&
+              ' Le chiusure si aggiungono solo in coda: controlla la serie prima di proseguire.'}
+          </p>
+          <div className="ac-scroll" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Rilevazione</th>
+                  <th>Titoli in chiusura</th>
+                  <th>Riscontro</th>
+                </tr>
+              </thead>
+              <tbody>
+                {checks.map(({ date, value, securities, status }) => (
+                  <tr key={date}>
+                    <td>{dateLabel(date)}</td>
+                    <td>{value == null ? '—' : eur(value)}</td>
+                    <td>{securities == null ? '—' : eur(securities)}</td>
+                    <td>{status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : (
+        <p>Nessuna rilevazione né chiusura nel periodo. Registra i prezzi in Dati → Quotazioni.</p>
+      )}
+      {latest && (
+        <p>
+          Ultima rilevazione nel periodo · {dateLabel(latest.date)} · {eur(latest.value!)} di soli titoli.
+          {(!last || latest.date > last.date) &&
+            latest.date <= today() &&
+            ' In «Registra chiusura» puoi riprendere data e valore, poi verificare cassa e flussi sull’estratto.'}
+        </p>
+      )}
+      <StatementComparison book={book} />
+    </section>
+  )
+}
 
 function CurrencyFields({ date }: { date: string }) {
   const [cash, setCash] = useState('')
@@ -347,6 +489,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
   const [date, setDate] = useState('')
   const rows = data.closings
   const last = rows.at(-1)
+  const now = today()
+  const available = compareSecurities(book)
+    .filter((p) => p.value != null && (!last || p.date > last.date) && p.date <= now)
+    .reverse()
   function save(closings: Closing[]) {
     const next = { ...book, accounting: { ...data, closings } }
     if (!validAccounting(next.accounting))
@@ -442,8 +588,8 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
       <p>
         Parti dal saldo iniziale, poi registra in ordine ogni fine mese e ogni giorno di versamento (+) o
         prelievo (−). Importi in euro a fine giornata, dopo i flussi, salvo la cassa e l’indice USA in USD.
-        Inserisci 0 per i saldi assenti. Se hai dollari, indica il cambio di chiusura (USD per 1 EUR). Nessun
-        separatore delle migliaia.
+        Inserisci 0 solo per saldi verificati a zero. Se hai dollari, indica il cambio di chiusura (USD per 1
+        EUR). Nessun separatore delle migliaia.
       </p>
       <p>
         Solo capitale esterno nei flussi (0 se assente), mai operazioni o dividendi. Imposte pagate (+) e
@@ -459,7 +605,7 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
         <div className="ac-grid">
           <label>
             Data
-            <input name="date" type="date" max={today()} required onChange={(e) => setDate(e.target.value)} />
+            <input name="date" type="date" max={now} required onChange={(e) => setDate(e.target.value)} />
           </label>
           {num('Valore titoli', 'securities', true)}
           {num('Cassa EUR', 'cash', true)}
@@ -474,17 +620,17 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
             </>
           )}
         </div>
-        {!!book.snapshots.length && (
+        {!!available.length && (
           <label>
             Riprendi solo il valore titoli da una rilevazione
             <select
               defaultValue=""
               onChange={(e) => {
-                const p = book.snapshots[Number(e.target.value)]
+                const p = available[Number(e.target.value)]
                 const form = e.target.form!
                 setDate(p.date)
                 ;(form.elements.namedItem('date') as HTMLInputElement).value = p.date
-                ;(form.elements.namedItem('securities') as HTMLInputElement).value = fmt(p.value).replaceAll(
+                ;(form.elements.namedItem('securities') as HTMLInputElement).value = fmt(p.value!).replaceAll(
                   '.',
                   '',
                 )
@@ -494,16 +640,16 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
               <option value="" disabled>
                 Seleziona data e verifica
               </option>
-              {book.snapshots.map((p, i) => (
-                <option key={i} value={i} disabled={!!last && p.date <= last.date}>
-                  {dateLabel(p.date)} · {eur(p.value)}
+              {available.map((p, i) => (
+                <option key={i} value={i}>
+                  {dateLabel(p.date)} · {eur(p.value!)}
                 </option>
               ))}
             </select>
           </label>
         )}
         <label className="ac-verify">
-          <input type="checkbox" required />
+          <input key={date} type="checkbox" required />
           Confermo i saldi e la copertura di tutti i flussi esterni a fine giornata.
         </label>
         <button className="primary">Salva chiusura</button>
@@ -571,15 +717,17 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
 }
 
 function Dividends({ book, data, onChange }: Props & { data: AccountingData }) {
-  const [year, selectYear] = useState(today().slice(0, 4))
+  const [selected, selectYear] = useState('')
   const [error, fail] = useState('')
   const forecasts = data.forecasts ?? []
+  const current = today().slice(0, 4)
   const years = new Set([
-    today().slice(0, 4),
-    year,
     ...forecasts.map((f) => f.date.slice(0, 4)),
     ...book.trades.filter((t) => t.type === 'Dividendo').map((t) => t.date.slice(0, 4)),
   ])
+  const year = selected || (years.has(current) ? current : ([...years].sort().at(-1) ?? current))
+  years.add(current)
+  years.add(year)
   const plan = dividendPlan(data, book.trades, year)
   function save(forecasts: DividendForecast[]) {
     const accounting = { ...data, forecasts }
@@ -623,12 +771,16 @@ function Dividends({ book, data, onChange }: Props & { data: AccountingData }) {
             ))}
         </select>
       </div>
-      <div className="ac-grid" aria-live="polite">
-        <Amount label="Attesi · stime manuali" n={plan.expected} />
-        <Amount label="Incassati · diario" n={plan.paid} />
-      </div>
+      {plan.entries.length ? (
+        <div className="ac-grid" aria-live="polite">
+          <Amount label="Attesi · stime manuali" n={plan.expected} />
+          <Amount label="Incassati · diario" n={plan.paid} />
+        </div>
+      ) : (
+        <p>Nessuna previsione o incasso registrato per il {year}.</p>
+      )}
       <p>
-        Anno solare. Le stime restano separate dagli incassi anche dopo la data prevista: non generano
+        Anno solare indipendente dal periodo contabile. Le stime restano separate dagli incassi: non generano
         operazioni e non modificano saldo o rendimento. Registra gli incassi effettivi nel diario.
       </p>
       {!!plan.entries.length && (
@@ -721,98 +873,205 @@ function Dividends({ book, data, onChange }: Props & { data: AccountingData }) {
   )
 }
 
-function Realized({ book, trades, lots }: { book: Book; trades: Execution[]; lots: ClosedLot[] }) {
+function JournalResults({
+  book,
+  journal,
+}: {
+  book: Book
+  journal: NonNullable<ReturnType<typeof accountingJournal>>
+}) {
   const [sector, groupBySector] = useState(false)
+  const [grouped, groupPhotos] = useState(false)
+  const { lots, photos, photoGroups, trades, totals } = journal
   const sales = trades.filter((t) => t.type === 'Vendita')
-  if (!sales.length && !lots.length) return null
   const groups = realizedGroups(book.stocks, sales, sector)
-  const photos = realizedGroups(
-    [],
-    lots.map((l) => ({ ...l, date: l.closed })),
-    false,
-  )
   return (
     <>
-      {groups.length > 0 && (
+      {photos ? (
         <>
-          <div className="ac-between">
-            <h3>Vendite · P/L netto di costi</h3>
-            <select
-              aria-label="Raggruppa vendite"
-              value={sector ? 'sector' : 'stock'}
-              onChange={(e) => groupBySector(e.target.value === 'sector')}
-            >
-              <option value="stock">Per titolo</option>
-              <option value="sector">Per settore</option>
-            </select>
+          <div className="ac-grid">
+            <Amount label="P/L realizzato · foto" n={photos.net} colored />
+            <Amount label="Lotti chiusi" n={lots.length} format={String} />
+            <Amount label="In utile" n={photos.gains} format={String} />
+            <Amount label="In perdita" n={photos.losses} format={String} />
           </div>
+          <p>
+            Diario → Chiuse · Investing.com. Risultati riportati nelle foto, non ricalcolati dai prezzi. Non
+            documentano incassi, commissioni o imposte e non si sommano alle vendite manuali.
+          </p>
+          <details>
+            <summary>
+              Dettaglio dei lotti chiusi · {dateLabel(lots.at(-1)!.closed)} → {dateLabel(lots[0].closed)}
+            </summary>
+            <select
+              aria-label="Raggruppa lotti in foto"
+              value={grouped ? 'stock' : 'lot'}
+              onChange={(e) => groupPhotos(e.target.value === 'stock')}
+            >
+              <option value="lot">Per lotto</option>
+              <option value="stock">Per titolo</option>
+            </select>
+            <div className="ac-scroll" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Titolo</th>
+                    {grouped ? (
+                      <th>Lotti</th>
+                    ) : (
+                      <>
+                        <th>Apertura</th>
+                        <th>Chiusura</th>
+                        <th>Pezzi</th>
+                      </>
+                    )}
+                    <th>Realizzato in foto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {grouped
+                    ? photoGroups.map(({ key, listing, count, net }) => (
+                        <tr key={key}>
+                          <td>
+                            {listing.symbol} · {listing.currency}
+                            <small>{listing.name}</small>
+                          </td>
+                          <td>{count}</td>
+                          <td className={tone(net)}>{eur(net)}</td>
+                        </tr>
+                      ))
+                    : lots.map((lot, i) => (
+                        <tr key={i}>
+                          <td>
+                            {lot.symbol} · {lot.currency}
+                            <small>{lot.name}</small>
+                          </td>
+                          <td>{dateLabel(lot.opened)}</td>
+                          <td>{dateLabel(lot.closed)}</td>
+                          <td>{lot.qty}</td>
+                          <td className={tone(lot.realized)}>{eur(lot.realized)}</td>
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </>
+      ) : (
+        book.activity && <p>Nessun lotto chiuso in foto nel periodo.</p>
+      )}
+      {totals ? (
+        <>
+          <h3>Diario → Manuale · {trades.length} eseguiti</h3>
+          <div className="ac-grid">
+            <Amount label="P/L vendite" n={totals.sales} colored />
+            <Amount label="Dividendi netti di costi" n={totals.dividends} />
+            <Amount label="Commissioni" n={totals.fees} />
+            <Amount label="Δ cassa · eseguiti" n={totals.cash} colored />
+          </div>
+          <p>
+            Il flusso degli eseguiti comprende anche il capitale restituito dalle vendite. Non è il saldo di
+            cassa né un versamento esterno.
+          </p>
+        </>
+      ) : (
+        <p>
+          Nessun eseguito manuale nel periodo. Usa «Registra operazione» nel Diario solo per operazioni
+          successive non già incluse nelle posizioni.
+        </p>
+      )}
+      {totals && (
+        <details>
+          <summary>Dettaglio eseguiti e attribuzione</summary>
           <div className="ac-scroll" tabIndex={0}>
             <table>
               <thead>
                 <tr>
-                  <th>{sector ? 'Settore' : 'Titolo'}</th>
-                  <th>Strategico</th>
-                  <th>Tattico</th>
-                  <th>Non classificato</th>
-                  <th>Netto</th>
+                  <th>Diario · eseguiti</th>
+                  <th>N.</th>
+                  <th>Realizzato</th>
+                  <th>Dividendi</th>
+                  <th>Commissioni</th>
+                  <th>Δ cassa</th>
                 </tr>
               </thead>
               <tbody>
-                {groups.map((g) => (
-                  <tr key={g.key}>
-                    <td>
-                      {!sector && (
-                        <>
-                          {g.symbol} · {g.currency}
-                          <small>{g.name}</small>
-                        </>
-                      )}
-                      {g.sector ?? 'Settore non verificato'}
-                    </td>
-                    {[g.strategic, g.tactical, g.other, g.net].map((n, i) => (
-                      <td key={i} className={tone(n)}>
-                        {eur(n)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {['Strategici', 'Tattici', 'Non classificati', 'Totale'].map((name, i) => {
+                  const subset = trades.filter(
+                    (t) => i === 3 || (i === 2 ? typeof t.tactical !== 'boolean' : t.tactical === (i === 1)),
+                  )
+                  const row = ledgerTotals(subset)
+                  if (!row) return null
+                  return (
+                    <tr key={name}>
+                      <td>{name}</td>
+                      <td>{subset.length}</td>
+                      {[row.sales, row.dividends, row.fees, row.cash].map((n, j) => (
+                        <td key={j}>{eur(n)}</td>
+                      ))}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
           <p>
-            Solo vendite del diario, prima delle imposte. Settore attuale per corrispondenza di listino,
-            simbolo, nome e valuta. Settore non verificato se il titolo è chiuso o l’apertura nota non precede
-            la vendita.
+            Classificazione dell’operazione, non del lotto. Cambio all’esecuzione; costi già nel carico o
+            nell’incasso. Dati gestionali, non fiscali.
           </p>
-        </>
-      )}
-      {!!photos.length && (
-        <details>
-          <summary>
-            Storico foto separato · {lots.length} lotti chiusi · {eur(closedSummary(lots).net)} realizzati
-          </summary>
-          <p>Esclusi dal diario per evitare duplicazioni. Settore e strategia storici non verificati.</p>
-          <div className="ac-scroll" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Titolo</th>
-                  <th>Realizzato in foto</th>
-                </tr>
-              </thead>
-              <tbody>
-                {photos.map((g) => (
-                  <tr key={g.key}>
-                    <td>
-                      {g.symbol}
-                      <small>{g.name}</small>
-                    </td>
-                    <td className={tone(g.net)}>{eur(g.net)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {groups.length > 0 && (
+            <>
+              <div className="ac-between">
+                <h3>Vendite · P/L netto di costi</h3>
+                <select
+                  aria-label="Raggruppa vendite"
+                  value={sector ? 'sector' : 'stock'}
+                  onChange={(e) => groupBySector(e.target.value === 'sector')}
+                >
+                  <option value="stock">Per titolo</option>
+                  <option value="sector">Per settore</option>
+                </select>
+              </div>
+              <div className="ac-scroll" tabIndex={0}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{sector ? 'Settore' : 'Titolo'}</th>
+                      <th>Strategico</th>
+                      <th>Tattico</th>
+                      <th>Non classificato</th>
+                      <th>Netto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.map((g) => (
+                      <tr key={g.key}>
+                        <td>
+                          {!sector && (
+                            <>
+                              {g.symbol} · {g.currency}
+                              <small>{g.name}</small>
+                            </>
+                          )}
+                          {g.sector ?? 'Settore non verificato'}
+                        </td>
+                        {[g.strategic, g.tactical, g.other, g.net].map((n, i) => (
+                          <td key={i} className={tone(n)}>
+                            {eur(n)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p>
+                Solo vendite del diario, prima delle imposte. Settore attuale per corrispondenza di listino,
+                simbolo, nome e valuta. Settore non verificato se il titolo è chiuso o l’apertura nota non
+                precede la vendita.
+              </p>
+            </>
+          )}
         </details>
       )}
     </>
@@ -871,13 +1130,29 @@ function RegionalBenchmarks({ result }: { result: ReturnType<typeof performanceO
 }
 
 export function AccountingDesk({ book, onChange }: Props) {
-  const [period, select] = useState('')
+  const [selected, select] = useState('')
+  if (book.demo)
+    return (
+      <section className="ac-box">
+        <h2>Contabilità · demo esclusa</h2>
+        <p>
+          Apri Dati → Importa e carica il tuo portafoglio. I dati simulati non sono utilizzati per i controlli
+          contabili.
+        </p>
+        <p id="sella-import">
+          Riconciliazione · confronta le posizioni o gli eseguiti reali con un estratto CSV.
+        </p>
+        <p id="account-closing">Chiusure · servono titoli, liquidità e flussi esterni confermati.</p>
+        <p id="account-dividends">Dividendi · registra gli incassi nel Diario, separati dalle previsioni.</p>
+      </section>
+    )
   const analysis = analyze(book)
   const data = book.accounting ?? { closings: [] }
   if (!validAccounting(data)) return <p role="alert">Chiusure non valide. Verifica l’archivio.</p>
-  const dates = [...data.closings, ...book.trades]
+  const dates = [...data.closings, ...book.trades, ...book.snapshots]
     .map((p) => p.date)
     .concat(book.activity?.closed.map((r) => r.closed) ?? [])
+  const period = dates.some((date) => date.startsWith(selected)) ? selected : ''
   const options = (length: number) =>
     [...new Set(dates.map((d) => d.slice(0, length)))]
       .sort()
@@ -889,130 +1164,104 @@ export function AccountingDesk({ book, onChange }: Props) {
       ))
   const result = performanceOf(data, period)
   const bounds = periodBounds(period)
-  const end =
-    result?.last ?? (period ? data.closings.find((p) => p.date === bounds.to) : data.closings.at(-1))
-  const inPeriod = (date: string) =>
-    date > (result?.first.date ?? bounds.from) && date <= (result?.last.date ?? bounds.to)
-  const trades = book.trades.filter((t) => inPeriod(t.date))
-  const lots = book.activity?.closed.filter((r) => inPeriod(r.closed))
-  const totals = ledgerTotals(trades)
+  const end = data.closings.findLast((p) => p.date.startsWith(period))
+  const journal = accountingJournal(book, period)!
   const delta = result?.benchmark != null && result.twr != null ? result.twr - result.benchmark : null
   return (
     <div className="ac-desk">
       <section className="ac-box ac-hero">
         <div className="ac-between">
-          <h2>Contributi aperti</h2>
-          <small>
-            Titoli · {eur(analysis.nav)} · {dateLabel(book.asOf)}
-          </small>
-        </div>
-        <AccountingRing analysis={analysis} />
-        <p>
-          <span className="green">● Utile</span> · <span className="red">● Perdita</span> · Ampiezza
-          proporzionale al valore assoluto del P/L latente. Carico e prezzo al cambio del libro, senza effetto
-          storico del dollaro.
-        </p>
-      </section>
-      <section className="ac-box">
-        <div className="ac-between">
-          <h2>Risultato e attribuzione</h2>
+          <h2>Risultati del Diario</h2>
           <select aria-label="Periodo contabile" value={period} onChange={(e) => select(e.target.value)}>
             <option value="">Dall’inizio</option>
             <optgroup label="Anni">{options(4)}</optgroup>
             <optgroup label="Mesi">{options(7)}</optgroup>
           </select>
         </div>
+        <JournalResults book={book} journal={journal} />
+      </section>
+      <Reconciliation book={book} period={period} />
+      <section className="ac-box">
+        <h2>Rendimento · chiusure confermate</h2>
         {result ? (
           <p>
-            {dateLabel(result.first.date)} → {dateLabel(result.last.date)} · Chiusure confermate
-            {period && result.last.date < bounds.to ? ' · Periodo parziale' : ''}
+            {dateLabel(result.first.date)} → {dateLabel(result.last.date)}
+            {period && result.last.date < bounds.to ? ' · Periodo parziale' : ''}. Il Diario resta visibile
+            per tutto il periodo selezionato, anche fuori da queste date.
           </p>
         ) : (
           <p className="amber">
             {period
               ? `Servono la chiusura del ${dateLabel(bounds.from)} e quella di fine periodo.`
-              : 'Registra almeno due chiusure con liquidità e flussi. Le rilevazioni dei soli titoli non bastano.'}{' '}
-            Diario mostrato per il periodo selezionato.
+              : 'Registra almeno due chiusure con liquidità e flussi.'}{' '}
+            Per TWR e XIRR conferma anche ogni versamento e prelievo. Foto ed eseguiti non bastano per
+            ricostruire la cassa.
           </p>
         )}
-        <div className="ac-grid">
-          <Amount label="TWR" n={result?.twr} format={pct} colored />
-          <Amount label="XIRR annuo" n={result?.xirr} format={pct} />
-          <Amount label="Benchmark personale" n={result?.benchmark} format={pct} />
-          <Amount label="TWR − personale" n={delta} format={(n) => signed(n) + ' pp'} colored />
-          <Amount label={end ? 'NAV · ' + dateLabel(end.date) : 'NAV finale'} n={end ? nav(end) : null} />
-          <Amount label="Cassa totale" n={end ? liquidity(end) : null} />
-          <Amount label="Flussi esterni" n={result?.netFlows} />
-          <Amount label="P/L del periodo" n={result?.profit} colored />
-          <Amount label="Effetto cambio" n={result?.fxImpact} colored />
-          <Amount label="Imposte pagate" n={result?.taxes} />
-          <Amount label="Realizzato · vendite" n={totals?.sales} colored />
-          <Amount label="Dividendi netti di costi" n={totals?.dividends} />
-        </div>
         {end && (
-          <p>
-            {end.cashUsd == null ? (
-              'Saldo storico aggregato: ripartizione per valuta non disponibile.'
-            ) : (
-              <>
-                Cassa EUR · <b>{eur(end.cash)}</b> &nbsp; Cassa USD · <b>{fmt(end.cashUsd)} $</b>
-                {end.cashUsd !== 0 && (
-                  <>
-                    {' '}
-                    = {eur(usdEquivalent(end))} al cambio EUR/USD {end.cashFx}
-                  </>
-                )}
-              </>
-            )}
-          </p>
+          <>
+            <div className="ac-grid">
+              <Amount label={'NAV · ' + dateLabel(end.date)} n={nav(end)} />
+              <Amount label="Cassa totale" n={liquidity(end)} />
+              {result && (
+                <>
+                  <Amount label="TWR" n={result.twr} format={pct} colored />
+                  <Amount label="XIRR annuo" n={result.xirr} format={pct} />
+                  <Amount label="Flussi esterni" n={result.netFlows} />
+                  <Amount label="P/L del periodo" n={result.profit} colored />
+                  <Amount label="Effetto cambio" n={result.fxImpact} colored />
+                  <Amount label="Imposte pagate" n={result.taxes} />
+                  <Amount label="Benchmark personale" n={result.benchmark} format={pct} />
+                  <Amount label="TWR − personale" n={delta} format={(n) => signed(n) + ' pp'} colored />
+                </>
+              )}
+            </div>
+            <p>
+              {end.cashUsd == null ? (
+                'Saldo storico aggregato: ripartizione per valuta non disponibile.'
+              ) : (
+                <>
+                  Cassa EUR · <b>{eur(end.cash)}</b> &nbsp; Cassa USD · <b>{fmt(end.cashUsd)} $</b>
+                  {end.cashUsd !== 0 && (
+                    <>
+                      {' '}
+                      = {eur(usdEquivalent(end))} al cambio EUR/USD {end.cashFx}
+                    </>
+                  )}
+                </>
+              )}
+            </p>
+          </>
         )}
-        <p>
-          TWR: crescita concatenata prima dei flussi di fine giornata. XIRR: rendimento annualizzato su 365
-          giorni, omesso con più cambi di segno o fuori intervallo. Il P/L è la variazione del NAV al netto
-          dei flussi esterni. Le componenti informative non si sommano al risultato.
-        </p>
-        <RegionalBenchmarks result={result} />
-        <div className="ac-scroll" tabIndex={0}>
-          <table>
-            <thead>
-              <tr>
-                <th>Diario · eseguiti</th>
-                <th>N.</th>
-                <th>Realizzato</th>
-                <th>Dividendi</th>
-                <th>Commissioni</th>
-                <th>Δ cassa</th>
-              </tr>
-            </thead>
-            <tbody>
-              {['Strategici¹', 'Tattici', 'Non classificati', 'Totale'].map((name, i) => {
-                const subset = trades.filter(
-                  (t) => i === 3 || (i === 2 ? typeof t.tactical !== 'boolean' : t.tactical === (i === 1)),
-                )
-                if (i === 2 && !subset.length) return null
-                const row = ledgerTotals(subset)
-                return (
-                  <tr key={name}>
-                    <td>{name}</td>
-                    <td>{subset.length}</td>
-                    {[row?.sales, row?.dividends, row?.fees, row?.cash].map((n, j) => (
-                      <td key={j}>{n == null ? '—' : eur(n)}</td>
-                    ))}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p>
-          ¹ Eseguiti non marcati come tattici. Classificazione dell’operazione, non del lotto. Cambio
-          all’esecuzione; costi già nel carico o nell’incasso. Dati gestionali, non fiscali.
-        </p>
-        <Realized book={book} trades={trades} lots={lots ?? []} />
+        {result && (
+          <>
+            <p>
+              TWR: crescita concatenata prima dei flussi di fine giornata. XIRR: rendimento annualizzato su
+              365 giorni, omesso con più cambi di segno o fuori intervallo. Il P/L è la variazione del NAV al
+              netto dei flussi esterni. Le componenti informative non si sommano al risultato.
+            </p>
+            <RegionalBenchmarks result={result} />
+          </>
+        )}
       </section>
       <RecordClose data={data} book={book} onChange={onChange} />
+      {!!book.stocks.length && (
+        <section className="ac-box ac-hero">
+          <div className="ac-between">
+            <h2>Contributi aperti · archivio</h2>
+            <small>
+              Titoli · {eur(analysis.nav)} · Prezzi: {dateLabel(book.quoteDate ?? '')}
+            </small>
+          </div>
+          <AccountingRing analysis={analysis} />
+          <p>
+            <span className="green">● Utile</span> · <span className="red">● Perdita</span> · P/L latente
+            delle posizioni attuali, indipendente dal periodo. Prezzi salvati, non intraday. Carico e prezzo
+            al cambio del libro, senza effetto storico del dollaro.
+          </p>
+        </section>
+      )}
       <Dividends data={data} book={book} onChange={onChange} />
-      <Reconciliation book={book} />
     </div>
   )
 }
