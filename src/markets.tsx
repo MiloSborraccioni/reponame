@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, pct, today, tone, type Book } from './book'
 import {
@@ -177,6 +177,9 @@ type MarketProps = ExploreProps & {
 function Explorer({ services, book, feed, commit, focus, search: find, clear }: MarketProps) {
   const { market: enabled, institutional, lseg } = services
   const [tab, setTab] = useState('Titoli')
+  useEffect(() => {
+    if (focus) setTab('Titoli')
+  }, [focus])
   const [venue, setVenue] = useState('MI')
   const [rows, setRows] = useState<Candidate[]>(enabled ? [] : demo)
   const [filter, search] = useState(''),

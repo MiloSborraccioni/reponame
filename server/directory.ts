@@ -10,25 +10,6 @@ const fold = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 const capitals = ['Mega Cap', 'Large Cap', 'Mid Cap', 'Small Cap', 'Micro Cap', 'Nano Cap', '']
-const primary = new Set([
-  'XNAS',
-  'XNYS',
-  'XETR',
-  'XPAR',
-  'XAMS',
-  'XMIL',
-  'XMAD',
-  'XLON',
-  'XSWX',
-  'XJPX',
-  'XHKG',
-  'XKRX',
-  'XCSE',
-  'XSTO',
-  'XTSE',
-  'XTAI',
-  'XASX',
-])
 const home: Record<string, string> = {
   XMIL: 'Italy',
   XPAR: 'France',
@@ -53,6 +34,27 @@ const brands = new Map([
   ['FACEBOOK', 'META PLATFORMS'],
   ['TSMC', 'TAIWAN SEMICONDUCTOR'],
 ])
+const venues: Record<string, string> = {
+  XMIL: 'Milano',
+  XPAR: 'Parigi',
+  XNYS: 'NYSE',
+  XLON: 'Londra',
+  XSWX: 'Zurigo',
+  XFRA: 'Francoforte',
+}
+const sectors: Record<string, string> = {
+  Financials: 'Finanza',
+  'Real Estate': 'Immobiliare',
+  'Consumer Discretionary': 'Consumi discrezionali',
+  Industrials: 'Industria',
+  Materials: 'Materiali',
+  'Information Technology': 'Tecnologia',
+  'Consumer Staples': 'Beni essenziali',
+  'Health Care': 'Salute',
+  Utilities: 'Servizi pubblici',
+  Energy: 'Energia',
+  'Communication Services': 'Comunicazioni',
+}
 
 function build() {
   return gunzipSync(Buffer.from(snapshot.data, 'base64'))
@@ -63,7 +65,7 @@ function build() {
       const isin = validIsin(id) ? id : ''
       const ticker = symbol.split('.')[0]
       const priority =
-        (primary.has(mic) ? 12 : mic === 'OTCM' ? -10 : 0) +
+        (Object.hasOwn(home, mic) ? 12 : mic === 'OTCM' ? -10 : 0) +
         (isin ? 6 : 0) -
         capitals.indexOf(cap) * 3 +
         (country && home[mic] === country ? 12 : 0) +
@@ -73,9 +75,9 @@ function build() {
         title: fold(name),
         code: fold(symbol),
         ticker: fold(ticker),
-        venue: fold(`${market} ${mic} ${currency}`),
+        venue: fold(`${market} ${mic} ${currency} ${venues[mic] ?? ''}`),
         priority,
-        item: { symbol, name, mic, market, currency, isin, country, sector, cap },
+        item: { symbol, name, mic, market, currency, isin, country, sector: sectors[sector] ?? sector, cap },
       }
     })
     .sort((a, b) => b.priority - a.priority)

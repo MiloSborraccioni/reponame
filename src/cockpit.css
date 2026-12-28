@@ -196,6 +196,9 @@ dialog:has(.finder) .panel-title {
   gap: 8px;
   flex-wrap: wrap;
 }
+.hits > .suggestions:first-child {
+  margin-top: 10px;
+}
 .suggestions button {
   background: #10283a;
   min-height: 40px;
@@ -293,7 +296,7 @@ button {
   }
 }
 @media (max-width: 1150px) and (min-width: 951px) {
-  nav button:nth-child(n + 7) {
+  nav button:nth-child(n + 5) {
     display: none;
   }
   nav button.more {

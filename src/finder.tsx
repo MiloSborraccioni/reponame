@@ -172,9 +172,10 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
           onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-            if (result?.items.length) choose(result.items[0])
-            else if (positions.length && q && !linkTo) open(positions[0])
-            else if (q && links.length) go(pages.indexOf(links[0]))
+            if (q && links.some((name) => normalize(name) === normalize(q))) go(pages.indexOf(links[0]))
+            else if (result?.items.length) choose(result.items[0])
+            else if (positions.length && q && !linkTo && (!searchable || result || error)) open(positions[0])
+            else input.current?.blur()
           }}
         />
         {text && (
@@ -190,6 +191,15 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
         )}
       </div>
       <div className="hits" key={q}>
+        {linkTo && (
+          <div className="suggestions">
+            {[...new Set([linkTo.symbol, linkTo.name.split(' ')[0]])].map((name) => (
+              <button key={name} onClick={() => change(name)}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         {!q && web && (
           <>
             <h3>
@@ -225,7 +235,10 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
                 </button>
               </p>
             )}
-            {result && listings(result.items)}
+            {result &&
+              listings(
+                result.items.filter((s) => !saved.some((r) => r.symbol === s.symbol && r.mic === s.mic)),
+              )}
             {direct && (
               <button
                 className="secondary"

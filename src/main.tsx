@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import {
   Bell,
   BriefcaseBusiness,
@@ -146,12 +146,14 @@ function App() {
   const [openingFailed, setOpeningFailed] = useState(false)
   const [attempt, retry] = useState(0)
   const feed = useQuotes(book, access.market)
-  const stats = analyze(feed.marked ?? book)
+  const visibleBook = feed.marked ?? book
+  const stats = useMemo(() => analyze(visibleBook), [visibleBook])
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number) {
     setPage(i)
     show(null)
-    window.scrollTo(0, 0)
+    // Wait for the dialog to restore focus before positioning the new page on iOS.
+    requestAnimationFrame(() => window.scrollTo(0, 0))
   }
   function open(s: Position) {
     setSymbol(s.id)

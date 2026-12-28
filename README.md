@@ -6,10 +6,20 @@ Terminale in italiano per portafogli di azioni in EUR e USD. Panoramica, posizio
 
 1. Conferma la pubblicazione con visibilità **Privata**. Apri il sito HTTPS pubblicato in Safari e accedi con il tuo account. Non usare un link di anteprima o un indirizzo `localhost`.
 2. **Condividi → Aggiungi alla schermata Home → Apri come app web → Aggiungi**. In alcuni layout Condividi è nel menu della pagina. [Guida Apple](https://support.apple.com/it-it/guide/iphone/iphea86e5236/ios).
-3. Avvia dall’icona, accedi di nuovo se richiesto e attendi il primo caricamento online. Importa il CSV da **Dati → Importa** nell’app installata: browser e app possono avere archivi diversi. Non c’è sincronizzazione automatica tra dispositivi.
-4. **Altro → Mercati** per ricerca, bilanci e flusso prezzi; **Altro → Analista** per il briefing; **Altro → Macro** per le curve e gli eventi.
+3. Avvia dall’icona, accedi di nuovo se richiesto e attendi il primo caricamento online. L’app privata con una copia iniziale carica le posizioni al primo accesso se l’archivio è vuoto. Una demo già salvata richiede conferma; un portafoglio locale reale resta invariato. In alternativa usa **Dati → Importa**. Browser e app possono avere archivi diversi: non c’è sincronizzazione delle modifiche.
+4. **Cerca titoli** in alto apre la ricerca globale. In basso trovi **Mercati** e **Macro**; **Altro → Analista** apre il briefing. Tocca un settore dell’anello per aprire i dossier, oppure cambia la misura in Posizioni. Lo storico reale richiede due rilevazioni datate.
 
 La versione web usa localStorage e conserva solo la pagina dell’app nella cache offline, non le risposte delle API. Il contenuto locale può essere leggibile offline da chi ha accesso al dispositivo sbloccato: usa un dispositivo personale con codice. Esporta prima di rimuovere l’icona, cambiare indirizzo o cancellare dati. Le funzioni di rete richiedono accesso online.
+
+### Riservatezza della copia iniziale
+
+Il file iniziale è un **asset dell’app privata** separato da Git, dai pacchetti offline e dalla cache del service worker. La sua lettura automatica richiede un utente verificato in produzione privata. Non confondere l’eliminazione dei dati locali con la rimozione del file ospitato: chiunque ottenga accesso all’app può anche aprirne gli asset. **Prima di condividere l’app, cambiare visibilità o riutilizzarla per altri, rimuovere `opening.json` dagli asset dell’hosting** e verificare la rimozione. La sola cancellazione dal disco non basta. Per predisporlo esclusivamente su autorizzazione del proprietario, usare `node --import tsx tools/opening.ts /percorso/privato/posizioni.csv` e controllare cambio, sedi e valute. Nessuna data di mercato viene dedotta dal cambio.
+
+### Ricerca internazionale
+
+Nome, ticker, ISIN o nome con mercato, per esempio `Ferrari`, `AAPL`, `ASML Amsterdam` e `7203.T`. Le righe sono listini, non società uniche, e non includono prezzi. **Segui** salva un risultato sul dispositivo; per abbinare una posizione aprire il dossier → **Cerca società e listino**, verificare sede, valuta e classe e confermare l’ISIN. Non ogni listino ha un ISIN. La ricerca non invia dati ai fornitori: il server riceve il testo e l’offset, restituisce 24 voci per volta. Senza rete restano consultabili posizioni e seguiti locali.
+
+Fonte: [FinanceDatabase, snapshot fissato](https://github.com/JerBouma/FinanceDatabase/tree/f702f24bf603decca2afc407f47c79fed9d0594a) ([MIT](server/FinanceDatabase.LICENSE)), sole azioni non indicate come delistate con nome e mercato disponibili. Non è un’anagrafica in tempo reale: verificare cambi di ticker e operazioni societarie. Per aggiornare, verificare la licenza e la revisione in `tools/catalog.py`, eseguire `python3 tools/catalog.py` e `npm test`. Il catalogo compresso rimane sul server.
 
 ## Servizi facoltativi
 
