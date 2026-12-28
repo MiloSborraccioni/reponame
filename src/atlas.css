@@ -112,6 +112,10 @@
   border: 1px solid #29536c;
   border-radius: 10px;
 }
+.globe-buttons button {
+  min-width: 44px;
+  height: 44px;
+}
 .globe-buttons svg {
   width: 17px;
   height: 17px;
@@ -278,10 +282,6 @@ dialog .explore-search {
   }
   .globe-buttons {
     gap: 4px;
-  }
-  .globe-buttons button {
-    min-width: 36px;
-    height: 38px;
   }
   .atlas-areas button {
     font-size: 12px;

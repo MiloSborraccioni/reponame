@@ -404,6 +404,11 @@
 .desk-links button svg {
   color: var(--desk);
 }
+.desk-links button[aria-current='location'] {
+  border-color: var(--desk);
+  color: var(--desk);
+  box-shadow: inset 0 -2px var(--desk);
+}
 .desk-links button:hover {
   transform: rotateX(4deg) translateZ(4px);
   border-color: var(--desk);
@@ -426,7 +431,7 @@
     justify-content: space-between;
     text-align: left;
     font-size: 12px;
-    min-height: 42px;
+    min-height: 44px;
   }
 }
 @media (max-width: 1280px) {

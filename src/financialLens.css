@@ -144,6 +144,7 @@
 .fl-bar {
   width: min(56%, 58px);
   min-height: 2px;
+  box-shadow: inset 3px 0 #b2efff25, inset -3px 0 #0002, 3px 3px #030e1855;
   border-radius: 4px 4px 0 0;
   border-top: 2px solid #81e2ff;
   background: linear-gradient(#339cc7, #115074);
@@ -181,6 +182,7 @@
   top: calc(100% + 10px);
   display: flex;
   gap: 4px;
+  white-space: nowrap;
 }
 .fl-caption {
   min-height: 20px;
@@ -195,6 +197,21 @@
   min-width: 0;
   border-left: 1px solid var(--line);
   padding-left: 20px;
+}
+.fl-picker .fl-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fl-columns button:focus-visible,
+.fl-picker button:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fl-bar,
+  .fl-mark {
+    transition: top .2s ease, height .2s ease;
+  }
 }
 .fl-rows {
   display: grid;
@@ -265,11 +282,14 @@
   .fl-date {
     flex-direction: column;
     gap: 0;
-    font-size: 10px;
+    font-size: 11px;
   }
 }
-@container (max-width: 220px) {
+@container (max-width: 350px) {
   .fl-century {
     display: none;
+  }
+  .fl-date:has(.fl-century) > span::before {
+    content: '’';
   }
 }

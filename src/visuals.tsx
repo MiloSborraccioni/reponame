@@ -65,7 +65,12 @@ export function Logo({ s }: { s: string }) {
   return (
     <span
       className={'logo ' + s}
-      style={{ background: bg, color, fontSize: label.length > 3 ? 9 : label.length > 2 ? 11 : 14 }}
+      style={{
+        background: bg,
+        color,
+        fontSize: label.length > 2 ? 11 : 14,
+        minWidth: label.length > 3 ? 34 : undefined,
+      }}
     >
       {label}
     </span>

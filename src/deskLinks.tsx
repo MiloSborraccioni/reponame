@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 
 type Link = readonly [label: string, target: number | string, tab?: string]
@@ -64,11 +65,12 @@ const links: Record<number, readonly Link[]> = {
 
 function jump(id: string) {
   const element = document.getElementById(id)
-  if (!element) return
+  if (!element) return false
   if (element instanceof HTMLDetailsElement) element.open = true
   element.tabIndex = -1
   element.focus({ preventScroll: true })
   element.scrollIntoView({ block: 'start' })
+  return true
 }
 
 export function DeskLinks({
@@ -82,6 +84,7 @@ export function DeskLinks({
   web: boolean
   holdings: boolean
 }) {
+  const [location, setLocation] = useState<string>()
   const actions = links[page]?.filter(
     ([, target]) =>
       (target !== 'macro-economy' || web) &&
@@ -91,7 +94,15 @@ export function DeskLinks({
   return (
     <div className="desk-links" role="group" aria-label="Strumenti collegati">
       {actions.map(([name, target, tab]) => (
-        <button key={name} onClick={() => (typeof target === 'number' ? go(target, tab) : jump(target))}>
+        <button
+          key={name}
+          aria-controls={typeof target === 'string' ? target : undefined}
+          aria-current={target === location ? 'location' : undefined}
+          onClick={() => {
+            if (typeof target === 'number') go(target, tab)
+            else if (jump(target)) setLocation(target)
+          }}
+        >
           {name}
           {typeof target === 'number' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
         </button>

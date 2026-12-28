@@ -333,6 +333,18 @@ export function planet(
     if (tap) hit(tap)
     tap = undefined
   }
+  function zoom(factor: number) {
+    destination = { ...view, zoom: clamp((destination ?? view).zoom * factor, 1, 8) }
+    schedule()
+  }
+  function wheel(event: WheelEvent) {
+    // Keep normal scrolling and the browser's accessibility zoom available.
+    if (!event.altKey || event.ctrlKey || event.metaKey || !event.deltaY) return
+    event.preventDefault()
+    const pixels = event.deltaY * (event.deltaMode === 0 ? 1 : 16)
+    zoom(Math.exp(-clamp(pixels, -120, 120) / 300))
+  }
+  canvas.addEventListener('wheel', wheel, { passive: false })
   canvas.addEventListener('click', click)
   canvas.addEventListener('pointerdown', down)
   canvas.addEventListener('pointermove', move)
@@ -353,14 +365,12 @@ export function planet(
       spin = enabled
       schedule()
     },
-    zoom(factor: number) {
-      destination = { ...view, zoom: clamp((destination ?? view).zoom * factor, 1, 8) }
-      schedule()
-    },
+    zoom,
     dispose() {
       cancelAnimationFrame(frame)
       resize.disconnect()
       observer.disconnect()
+      canvas.removeEventListener('wheel', wheel)
       canvas.removeEventListener('click', click)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)

@@ -6,6 +6,7 @@ import {
   marketDate,
   quoteDate,
   statementIssuer,
+  statementLimits,
   type ListingMatch,
   venues,
   type Quote,
@@ -17,6 +18,7 @@ import {
 import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
 import { eodToken } from './credentials.ts'
+import { groupByClose } from './statementArchive.ts'
 import { validIsin } from '../src/isin.ts'
 import type { Coverage } from '../src/coverage.ts'
 import { milanBoard, milanListing } from './milan.ts'
@@ -107,66 +109,67 @@ export function parseReport(data: unknown, code: string): Report {
   function periods(kind: 'quarterly' | 'yearly'): Period[] {
     const items = (name: string) => {
       const statement = row(f[name])
-      if (estimated(f) || estimated(statement)) return []
       const series = row(statement[kind])
-      if (estimated(series)) return []
+      if ([f, statement, series].some((r) => estimated(r) || r.final === false)) return []
       return Object.values(series)
         .map(row)
-        .filter((r) => !estimated(r))
+        .filter((r) => !estimated(r) && r.final !== false)
     }
-    const balances = items('Balance_Sheet'),
-      flows = items('Cash_Flow')
-    return items('Income_Statement')
+    const byDate = (rows: Row[]) => groupByClose(rows, (r) => statementDate(r.date))
+    const balances = byDate(items('Balance_Sheet')),
+      flows = byDate(items('Cash_Flow'))
+    const periods = items('Income_Statement')
       .filter((i) => day(i.date))
       .sort((a, b) => day(b.date).localeCompare(day(a.date)))
-      .slice(0, 8)
-      .map((i) => {
-        const date = day(i.date)
-        const currency = text(i.currency_symbol) || text(row(f.Income_Statement).currency_symbol)
-        const filing = (v: Row) =>
-          v.filing_date == null || v.filing_date === '' ? null : statementDate(v.filing_date)
-        const validFiling = (d: string | null) => d === null || (d >= date && (!asOf || d <= asOf))
-        const filed = filing(i)
-        // Keep the period in place: skipping an invalid latest filing would promote an older one.
-        const usable = statementDate(i.date) === date && validFiling(filed) && (!asOf || date <= asOf)
-        if (!usable) warnings.add('Periodi con date di chiusura o deposito incoerenti esclusi.')
-        const income = usable ? i : {}
-        const matching = (entries: Row[], name: string): Row => {
-          if (!usable || !currency) return {}
-          const matches = entries.filter(
-            (v) =>
-              statementDate(v.date) === date &&
-              (v.currency_symbol || row(f[name]).currency_symbol) === currency,
-          )
-          if (!matches.length) return {}
-          const other = filing(matches[0])
-          if (matches.length !== 1 || !validFiling(other) || (filed && other && filed !== other)) {
-            warnings.add('Prospetti patrimoniali o flussi duplicati o con depositi incoerenti esclusi.')
-            return {}
-          }
-          return matches[0]
+    const dates = groupByClose(periods, (r) => day(r.date))
+    return [...dates.values()].slice(0, statementLimits[kind]).map(([i, other]) => {
+      const date = day(i.date)
+      const currency = text(i.currency_symbol) || text(row(f.Income_Statement).currency_symbol)
+      const filing = (v: Row) =>
+        v.filing_date == null || v.filing_date === '' ? null : statementDate(v.filing_date)
+      const validFiling = (d: string | null) => d === null || (d >= date && (!asOf || d <= asOf))
+      const filed = filing(i)
+      // Keep the period in place: skipping an invalid latest filing would promote an older one.
+      const coherent = statementDate(i.date) === date && validFiling(filed) && (!asOf || date <= asOf)
+      if (!coherent) warnings.add('Periodi con date di chiusura o deposito incoerenti esclusi.')
+      const duplicate = !!other
+      if (duplicate) warnings.add('Chiusure duplicate: importi non utilizzabili.')
+      const usable = coherent && !duplicate
+      const income = usable ? i : {}
+      const matching = (entries: Map<string, Row[]>, name: string): Row => {
+        if (!usable || !currency) return {}
+        const matches = (entries.get(date) ?? []).filter(
+          (v) => (v.currency_symbol || row(f[name]).currency_symbol) === currency,
+        )
+        if (!matches.length) return {}
+        const other = filing(matches[0])
+        if (matches.length !== 1 || !validFiling(other) || (filed && other && filed !== other)) {
+          warnings.add('Prospetti patrimoniali o flussi duplicati o con depositi incoerenti esclusi.')
+          return {}
         }
-        let b = matching(balances, 'Balance_Sheet'),
-          c = matching(flows, 'Cash_Flow')
-        if (!filed && filing(b) && filing(c) && filing(b) !== filing(c)) {
-          warnings.add('Date di deposito discordanti tra stato patrimoniale e flussi di cassa.')
-          b = {}
-          c = {}
-        }
-        return {
-          date,
-          currency: currency || 'n.d.',
-          filed: filed || null,
-          revenue: num(income.totalRevenue),
-          income: num(income.netIncome),
-          operating: num(income.operatingIncome),
-          assets: num(b.totalAssets),
-          equity: num(b.totalStockholderEquity),
-          netDebt: num(b.netDebt),
-          operatingCash: num(c.totalCashFromOperatingActivities),
-          fcf: num(c.freeCashFlow),
-        }
-      })
+        return matches[0]
+      }
+      let b = matching(balances, 'Balance_Sheet'),
+        c = matching(flows, 'Cash_Flow')
+      if (!filed && filing(b) && filing(c) && filing(b) !== filing(c)) {
+        warnings.add('Date di deposito discordanti tra stato patrimoniale e flussi di cassa.')
+        b = {}
+        c = {}
+      }
+      return {
+        date,
+        currency: currency || 'n.d.',
+        filed: filed || null,
+        revenue: num(income.totalRevenue),
+        income: num(income.netIncome),
+        operating: num(income.operatingIncome),
+        assets: num(b.totalAssets),
+        equity: num(b.totalStockholderEquity),
+        netDebt: num(b.netDebt),
+        operatingCash: num(c.totalCashFromOperatingActivities),
+        fcf: num(c.freeCashFlow),
+      }
+    })
   }
   const yearly = periods('yearly')
   const quarterly = periods('quarterly')

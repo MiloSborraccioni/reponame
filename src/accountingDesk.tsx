@@ -484,7 +484,10 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
                 const form = e.target.form!
                 setDate(p.date)
                 ;(form.elements.namedItem('date') as HTMLInputElement).value = p.date
-                ;(form.elements.namedItem('securities') as HTMLInputElement).value = p.value.toFixed(2)
+                ;(form.elements.namedItem('securities') as HTMLInputElement).value = fmt(p.value).replaceAll(
+                  '.',
+                  '',
+                )
                 e.target.value = ''
               }}
             >

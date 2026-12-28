@@ -1,7 +1,7 @@
 import { calendarDate, dateLabel, fmt, pct } from './book.ts'
-import { financialSeries, priorYear } from './financialMetrics.ts'
+import { financialSeries, hasQuarterlyCadence, priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
-import { validCode, type Period, type Report } from './market.ts'
+import { reportingCurrency, validCode, type Period, type Report } from './market.ts'
 import { missingSector, rules, type Idea } from './opportunities.ts'
 import { strategies, strategyTest } from './opportunityStrategies.ts'
 
@@ -74,7 +74,7 @@ export function sectorEvidence(idea: Idea, report: Report, day: string) {
     !sameListing(idea, report) ||
     !calendarDate(report.asOf) ||
     report.asOf > day ||
-    !validLatest(report.yearly, report.asOf, idea.code.endsWith('.US') ? 'USD' : 'EUR') ||
+    !validLatest(report.yearly, report.asOf, reportingCurrency(report)) ||
     age(day, current) > 550
   )
     return 'Identità, valuta o data da verificare prima di utilizzare i rapporti.'
@@ -118,9 +118,9 @@ function validLatest(periods: Period[], asOf: string, currency: string) {
 // Use the same unique fiscal-year match (including 52/53-week calendars) as Bilanci.
 function comparison(periods: Period[], asOf: string) {
   const current = periods[0]
-  const sales = financialSeries(periods, 'revenue').points.at(-1)!
-  const profit = financialSeries(periods, 'income').points.at(-1)!
-  const margin = financialSeries(periods, 'operatingMargin').points.at(-1)!
+  const sales = financialSeries([current], 'revenue', periods).points[0]
+  const profit = financialSeries([current], 'income', periods).points[0]
+  const margin = financialSeries([current], 'operatingMargin', periods).points[0]
   const prior = periods.find((p) => p.date === sales.previous?.date)
   if (!prior || !validPeriodDates(prior, asOf)) return
   if (sales.change === null || profit.change === null || margin.value === null || margin.change === null)
@@ -142,7 +142,7 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
     return incomplete('Data o codice dei fondamentali non verificabile.')
   if (!sameListing(idea, report))
     return incomplete('ISIN o sede mancanti, non validi o discordanti tra titolo e bilancio.')
-  const currency = idea.code.endsWith('.US') ? 'USD' : 'EUR'
+  const currency = reportingCurrency(report)
   if (!validLatest(report.yearly, report.asOf, currency) || age(asOf, report.yearly[0]) > 550)
     return incomplete(`Ultimo esercizio in ${currency} assente, ambiguo o datato.`)
   if (report.yearly[0].income != null && report.yearly[0].income <= 0)
@@ -188,6 +188,8 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   const latest = report.quarterly[0]
   if (latest && !calendarDate(latest.date)) return incomplete('Data del trimestre non valida.')
   if (latest && latest.date > current.date) {
+    if (report.statementCode && !hasQuarterlyCadence(report.quarterly))
+      return incomplete('Periodi infrannuali non trimestrali: verifica i risultati in Bilanci.')
     if (!validLatest(report.quarterly, report.asOf, currency) || age(asOf, latest) > 210)
       return incomplete(`Ultimo trimestre in ${currency} ambiguo o datato.`)
     if (latest.income !== null && latest.income <= 0)

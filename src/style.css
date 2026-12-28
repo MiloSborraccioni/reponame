@@ -1422,9 +1422,6 @@ option {
   .instrument b {
     font-size: 12px;
   }
-  .instrument small {
-    font-size: 10px;
-  }
   .logo {
     width: 28px;
     height: 28px;

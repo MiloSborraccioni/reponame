@@ -107,6 +107,39 @@ test('nessuna sostituzione per sede, ISIN o data errati, book invertito o asta d
   assert.deepEqual((await recoverSession({ ...request, positions: conflict })).conflicts, [abb.code])
 })
 
+test('senza ISIN locale, due fornitori discordanti non producono una variazione né un totale', async (t) => {
+  const { code } = rolls
+  const trade = { timestamp: now - 60000, price: 100 }
+  const row = positions.get(code)!
+  assert.ok(!row.isin)
+  const reference = { date: '2026-12-23', source: 'Eulerpool' as const, isin: abb.isin, close: 10 }
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (body.action === 'officialSession') return Response.json({ prices: [{ ...rolls, trade }], issues: [] })
+    return Response.json([
+      { code, isin: abb.isin, ...(body.trade ? { issue: 'assente' } : { bars: [reference] }) },
+    ])
+  })
+  const data = await recoverSession({ ...request, positions: new Map([[code, row]]), euler: true })
+  assert.deepEqual(data.conflicts, [code])
+  // An official-only update can also arrive separately from earlier references.
+  const merged = sessionReport(
+    book,
+    stats,
+    mapping,
+    {
+      bars: { [code]: [reference] },
+      ticks: [{ ...trade, code, previous: null, isin: rolls.isin, source: 'Deutsche Börse' }],
+    },
+    now,
+  )
+  assert.match(merged.gaps.get(row.id)!, /ISIN/)
+  assert.equal(merged.moves.size, 0)
+  assert.equal(merged.partial, null)
+  assert.equal(merged.amount, null)
+})
+
 test('lo scambio ufficiale rispetta il limite di 15 minuti; un book recente non lo prolunga', async (t) => {
   snapshot(t, [
     {

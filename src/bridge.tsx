@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowUpRight,
+  BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
@@ -13,25 +15,24 @@ import {
   Radar,
   RadioTower,
   ShieldCheck,
-  Layers3,
   Globe2,
   ChartCandlestick,
   Sparkles,
-  ArrowRight,
   LayoutGrid,
 } from 'lucide-react'
-import { eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
+import { dateLabel, eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
 import { SessionSummary, type Session } from './sessionDesk'
 import { capitalSlices, segment } from './capitalMap'
 import type { Quotes } from './quotes'
 import type { useVault } from './vaultDesk'
 import type { Services } from './procurement'
+import './bridgeFocus.css'
 
 type Props = {
   book: Book
   stats: Analysis
-  feed: Quotes
-  vault: ReturnType<typeof useVault>
+  feed: Pick<Quotes, 'coverage' | 'freshCount' | 'requested' | 'changed'>
+  vault: Pick<ReturnType<typeof useVault>, 'attention' | 'active' | 'available'>
   services: Services
   hidden: boolean
   toggle: () => void
@@ -60,11 +61,17 @@ const colors = [
   '#738ca2',
 ]
 
+function weightLabel(weight: number, whole = false) {
+  if (weight < 0.05) return '<0,1%'
+  return !whole && weight >= 99.95 ? '>99,9%' : `${fmt(weight, 1)}%`
+}
+
 function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
   const [sectors, group] = useState(false)
   const [index, pick] = useState(0)
   const [expanded, expand] = useState(false)
   const origin = useRef<number | null>(null)
+  const swiped = useRef(false)
   const slices = useMemo(() => capitalSlices(stats.rows, sectors), [stats.rows, sectors])
   const selected = slices[index] ? index : 0
   const active = slices[selected]
@@ -78,8 +85,10 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
     pick((i + slices.length) % slices.length)
     expand(false)
   }
+  const weight = weightLabel(active.weight, slices.length === 1)
+  const groupView = active.positions.length > 1
   return (
-    <div className="capital-map">
+    <div className="capital-map" role="group" aria-label="Mappa del capitale">
       <div className="map-modes" role="group" aria-label="Suddivisione del capitale">
         {['Titoli', 'Settori'].map((name, i) => (
           <button
@@ -98,6 +107,7 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
         viewBox="0 0 320 200"
         aria-hidden="true"
         onPointerDown={(e) => {
+          swiped.current = false
           origin.current = e.clientX
         }}
         onPointerCancel={() => {
@@ -106,7 +116,8 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
         onPointerUp={(e) => {
           const delta = e.clientX - (origin.current ?? e.clientX)
           origin.current = null
-          if (Math.abs(delta) > 24) select(selected + (delta < 0 ? 1 : -1))
+          swiped.current = Math.abs(delta) > 24
+          if (swiped.current) select(selected + (delta < 0 ? 1 : -1))
         }}
       >
         <defs>
@@ -133,18 +144,18 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
               opacity=".34"
             />
           ))}
-          <g className="capital-axis">
-            <circle r="143" stroke={colors[selected]} strokeWidth="2" strokeDasharray="62 837" fill="none" />
-            <circle cx="143" r="4" fill="white" />
-          </g>
           {slices.map((s, i) => {
             const d = segment(s.start, s.weight)
             return (
               <g
                 key={i}
                 className="capital-slice"
-                style={{ transform: `translateY(${i === selected ? -30 : -9}px)` }}
-                onClick={() => select(i)}
+                style={{
+                  transform: `translateY(${i === selected ? -30 : -9}px)`,
+                }}
+                onClick={() => {
+                  if (!swiped.current) select(i)
+                }}
                 fill={colors[i]}
               >
                 {[22, 18, 14, 10, 6, 2].map((depth) => (
@@ -165,32 +176,53 @@ function CapitalMap({ stats, open, go }: Pick<Props, 'stats' | 'open' | 'go'>) {
               </g>
             )
           })}
+          <circle
+            r="143"
+            pathLength="100"
+            transform={`rotate(${active.start * 3.6 - (1.95 * 180) / Math.PI})`}
+            stroke={colors[selected]}
+            strokeWidth="4"
+            strokeDasharray={`${active.weight} 100`}
+            fill="none"
+            pointerEvents="none"
+          />
         </g>
-        <text x="160" y="110" textAnchor="middle" fill="white" fontSize="17" fontWeight="600">
-          {fmt(active.weight, 1)}%
+        <text
+          x="160"
+          y="108"
+          textAnchor="middle"
+          fill="white"
+          fontSize="23"
+          fontWeight="600"
+          pointerEvents="none"
+        >
+          {weight}
         </text>
       </svg>
       <div className="capital-select">
-        <button aria-label="Precedente" onClick={() => select(selected - 1)}>
+        <button disabled={slices.length === 1} aria-label="Precedente" onClick={() => select(selected - 1)}>
           <ChevronLeft size={16} />
         </button>
         <button
           style={{ color: colors[selected] }}
-          aria-expanded={active.positions.length > 1 ? expanded : undefined}
-          onClick={() => (active.positions.length === 1 ? open(active.positions[0]) : expand(!expanded))}
+          aria-expanded={groupView ? expanded : undefined}
+          onClick={() => (groupView ? expand(!expanded) : open(active.positions[0]))}
         >
-          <span>{active.name}</span>
-          <ArrowUpRight size={15} />
+          <span aria-live="polite" aria-atomic="true">
+            {active.name}
+            <span className="map-weight"> · {weight}</span>
+          </span>
+          {groupView ? <ChevronDown size={15} /> : <ArrowUpRight size={15} />}
         </button>
-        <button aria-label="Successivo" onClick={() => select(selected + 1)}>
+        <button disabled={slices.length === 1} aria-label="Successivo" onClick={() => select(selected + 1)}>
           <ChevronRight size={16} />
         </button>
       </div>
-      {expanded && (
+      {expanded && groupView && (
         <div className="capital-members">
           {active.positions.map((s) => (
             <button key={s.id} onClick={() => open(s)}>
-              {s.id} · {fmt(s.weight, 1)}%
+              {s.id} · {weightLabel(s.weight)}
             </button>
           ))}
         </div>
@@ -219,9 +251,24 @@ export function Bridge({
   chart,
 }: Props) {
   const n = stats.rows.length
-  const prices = `${feed.freshCount}/${n} entro 15 min`
-  const covered = n > 0 && !!feed.marked && feed.freshCount === n
-  const label = book.demo ? 'Simulazione' : covered ? 'Intraday' : feed.marked ? 'Stima mista' : 'Archivio'
+  const prices = n ? `${feed.freshCount}/${n} entro 15 min` : 'Nessun titolo'
+  const mode = book.demo ? 'demo' : (feed.coverage?.mode ?? 'archive')
+  const label = {
+    demo: 'Simulazione',
+    current: 'Intraday',
+    mixed: 'Stima mista',
+    archive: 'Archivio',
+  }[mode]
+  const source = book.demo
+    ? 'Prezzi illustrativi'
+    : feed.changed
+      ? 'Riconferma i codici'
+      : feed.requested || !n
+        ? prices
+        : book.quoteDate
+          ? `Rilevazione · ${dateLabel(book.quoteDate)}`
+          : 'Prezzi senza data'
+  const amount = hidden ? '••••••' : eur(stats.nav)
   const closings = book.accounting?.closings.length ?? 0
   const actions = [
     [Database, 'Qualità dati', book.demo ? 'Esempio' : prices, quality],
@@ -250,42 +297,64 @@ export function Bridge({
     ],
   ] as const
   const ranked = stats.rows
-    .filter((s) => session.moves.has(s.id))
-    .sort((a, b) => session.moves.get(b.id)!.change - session.moves.get(a.id)!.change)
+    .flatMap((s) => {
+      const move = session.moves.get(s.id)
+      return move ? [{ s, move }] : []
+    })
+    .sort((a, b) => b.move.change - a.move.change)
   const movers = ranked.length > 4 ? [...ranked.slice(0, 2), ...ranked.slice(-2)] : ranked
-  const scale = Math.max(0.01, ...movers.map((s) => Math.abs(session.moves.get(s.id)!.change)))
+  const scale = Math.max(0.01, ...movers.map(({ move }) => Math.abs(move.change)))
+  const up = ranked.filter(({ move }) => move.change > 0).length
+  const down = ranked.filter(({ move }) => move.change < 0).length
+  const flat = ranked.length - up - down
   return (
-    <>
-      <button className="ask-meridian" onClick={ask}>
-        <Sparkles size={20} />
-        <span>
-          Chiedi a Meridian<small>Apri un grafico, la seduta o un dossier</small>
-        </span>
-        <ArrowRight size={18} />
-      </button>
+    <div className="bridge-focus">
+      <div className="bridge-links" role="group" aria-label="Accesso rapido">
+        <button className="ask-meridian" onClick={ask}>
+          <Sparkles size={17} />
+          Chiedi a Meridian
+        </button>
+        <button onClick={() => go(7, 'Radar')}>
+          <BookOpen size={17} />
+          Storico e bilanci
+          <ArrowUpRight size={15} />
+        </button>
+      </div>
       <section className="bridge" aria-label="Regia della holding">
         <div className="capital">
           <div className="capital-ledger">
-            <div className="capital-eyebrow">
-              <Layers3 size={15} /> MERIDIAN <b>03</b> / HOLDING
-            </div>
             <div className="capital-title">
-              Valore titoli · {label}
+              Valore titoli
               <button aria-label={hidden ? 'Mostra importi' : 'Nascondi importi'} onClick={toggle}>
-                {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                {hidden ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
-            <strong>{hidden ? '••••••' : eur(stats.nav)}</strong>
+            <strong data-long={amount.length > 12}>{amount}</strong>
             <div className="capital-change">
-              <b className={tone(stats.pl)}>{hidden ? '•••' : `${signed(stats.pl)} €`}</b> dal carico
+              <div className={hidden ? undefined : tone(stats.pl)}>
+                <b>{hidden ? '•••' : `${signed(stats.pl)} €`}</b>
+                {!hidden && stats.basis > 0 && <span>{pct((stats.pl / stats.basis) * 100)}</span>}
+              </div>
+              Dal carico · cambi costanti
             </div>
-            <button onClick={() => go(7, 'Quotazioni')} className="capital-live">
-              <i data-on={covered} />
-              {book.demo ? 'Prezzi illustrativi' : prices}
-              <ArrowUpRight size={14} />
+            <button
+              onClick={() => go(7, 'Quotazioni')}
+              className="capital-source"
+              title="Apri Quotazioni"
+              data-mode={mode}
+            >
+              <span>
+                {label} <ArrowUpRight size={14} />
+              </span>
+              <small>{source}</small>
+              {feed.coverage?.marked && !book.demo && <small>{feed.coverage.sources.join(' · ')}</small>}
             </button>
           </div>
-          {!hidden ? <CapitalMap {...{ stats, open, go }} /> : <EyeOff size={44} />}
+          {!hidden ? (
+            <CapitalMap {...{ stats, open, go }} />
+          ) : (
+            <EyeOff className="capital-private" size={44} />
+          )}
           <button className="capital-macro" onClick={() => go(4)}>
             <Globe2 size={16} /> Macro <span>{macro}</span>
             <ArrowUpRight size={15} />
@@ -296,21 +365,48 @@ export function Bridge({
             <span>
               Seduta <ArrowUpRight size={17} />
             </span>
-            <SessionSummary session={session} hidden={hidden} />
+            {movers.length ? (
+              <SessionSummary session={session} hidden={hidden} />
+            ) : (
+              <small>{session.busy ? 'Recupero…' : 'Nessuna variazione disponibile'}</small>
+            )}
           </button>
           {movers.length ? (
-            <div className="session-movers" aria-label="Variazioni più alte e più basse">
-              {movers.map((s) => {
-                const value = session.moves.get(s.id)!.change
+            <div className="session-movers" role="group" aria-label="Variazioni più alte e più basse">
+              {session.amount != null ? (
+                <div className="session-breadth">
+                  <span>
+                    <b className="green">{up}</b> in rialzo
+                  </span>
+                  <span>
+                    <b className="red">{down}</b> in calo
+                  </span>
+                  {flat > 0 && (
+                    <span>
+                      {flat} {flat === 1 ? 'invariato' : 'invariati'}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <small className="session-gap">
+                  {session.partial
+                    ? `Parziale · ${session.partial.count}/${n} titoli${hidden ? '' : ` · ${signed(session.partial.amount)} €`}`
+                    : `Totale sospeso · ${!session.date && !session.demo ? 'Sedute di date diverse' : session.reasons[0]}`}
+                </small>
+              )}
+              {movers.map(({ s, move }) => {
+                const value = move.change
+                const info = `${move.source}${!session.demo ? ` · ${dateLabel(move.date)}` : ''}`
                 return (
                   <button
                     key={s.id}
                     className={tone(value)}
                     onClick={() => chart(s.id)}
-                    aria-label={`Grafico ${s.symbol} · ${pct(value)}`}
+                    aria-label={`Grafico ${s.symbol} · ${pct(value)} · ${info}`}
+                    title={info}
                   >
                     <span>{s.symbol}</span>
-                    <i>
+                    <i aria-hidden="true">
                       <em
                         style={{
                           width: `${(Math.abs(value) * 49) / scale}%`,
@@ -327,14 +423,22 @@ export function Bridge({
             <p>
               {!n
                 ? 'Nessun titolo in portafoglio.'
-                : services.market
-                  ? 'Recupera le chiusure precedenti e gli scambi per vedere le variazioni.'
-                  : 'Verifica l’accesso privato e il flusso prezzi per vedere la seduta.'}
+                : session.canLoad
+                  ? 'Apri Seduta per verificare le fonti e recuperare le variazioni dalla chiusura precedente.'
+                  : session.enabled
+                    ? 'Verifica i codici e i listini disponibili in Quotazioni.'
+                    : 'Apri Seduta per verificare l’accesso e le fonti disponibili.'}
             </p>
           )}
           <div className="session-buttons">
             <button onClick={showSession}>
-              {session.busy ? 'Recupero…' : session.gaps.size ? 'Recupera seduta' : 'Tutti i movimenti'}
+              {session.busy
+                ? 'Recupero…'
+                : session.canLoad && session.gaps.size
+                  ? 'Recupera seduta'
+                  : session.amount == null
+                    ? 'Dettagli seduta'
+                    : 'Tutti i movimenti'}
             </button>
             <button onClick={() => go(12)}>
               <ChartCandlestick size={16} />
@@ -345,7 +449,8 @@ export function Bridge({
       </section>
       <details className="all-tools">
         <summary>
-          <LayoutGrid size={17} />8 strumenti della holding{' '}
+          <LayoutGrid size={17} />
+          {actions.length} strumenti
           <small>
             {alerts ? `${alerts} ${alerts === 1 ? 'avviso' : 'avvisi'}` : 'Dati, tesi, rischio e altro'}
           </small>
@@ -363,6 +468,6 @@ export function Bridge({
           ))}
         </div>
       </details>
-    </>
+    </div>
   )
 }

@@ -19,7 +19,8 @@ import { MarketRadar } from './radar'
 import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
-import { annualGrowth, financialSeries } from './financialMetrics'
+import { FiscalTimeline, fiscalWindow, GrowthStrip } from './fiscalTimeline'
+import { financialSeries, latestIntervalDays } from './financialMetrics'
 import { AnalystNote } from './analystNote'
 import { statementNote } from './statementNote'
 import { eventNote } from './marketNotes'
@@ -121,11 +122,11 @@ function Statements({
   const [annual, setAnnual] = useState(
     (embedded || !!data.statementCode || !data.quarterly.length) && !!data.yearly.length,
   )
-  const [years, horizon] = useState<3 | 5>(3)
   const [selection, pick] = useState<Period>()
   const reading = useRef<HTMLDivElement>(null)
-  const periods = annual ? data.yearly : data.quarterly
-  const selected = selection && periods.includes(selection) ? selection : periods[0]
+  const archive = annual ? data.yearly : data.quarterly
+  const selected = selection && archive.includes(selection) ? selection : archive[0]
+  const periods = useMemo(() => (selected ? fiscalWindow(archive, selected) : []), [archive, selected])
   const note = statementNote(data, annual, selected?.date)
   const interimCurrencies = [...new Set(data.quarterly.map((period) => period.currency))]
   const noInterimCash = data.quarterly.length > 0 && data.quarterly.every((p) => p.fcf === null)
@@ -134,15 +135,19 @@ function Statements({
       ? [
           [
             'Ricavi infrann. a/a',
-            value(financialSeries(data.quarterly, 'revenue').points.at(-1)?.change ?? null, '%'),
+            value(
+              financialSeries(data.quarterly.slice(0, 1), 'revenue', data.quarterly).points[0]?.change ??
+                null,
+              '%',
+            ),
           ],
           [
             'Margine op. annuo',
-            value(financialSeries(data.yearly, 'operatingMargin').points.at(-1)?.value ?? null, '%'),
+            value(financialSeries(data.yearly.slice(0, 1), 'operatingMargin').points[0]?.value ?? null, '%'),
           ],
           [
             'FCF/utile annuo',
-            value(financialSeries(data.yearly, 'conversion').points.at(-1)?.value ?? null, '%'),
+            value(financialSeries(data.yearly.slice(0, 1), 'conversion').points[0]?.value ?? null, '%'),
           ],
         ]
       : [
@@ -150,6 +155,7 @@ function Statements({
           ['Margine op. TTM', value(data.margin, '%')],
           ['ROE TTM', value(data.roe, '%')],
         ]
+  const interval = latestIntervalDays(data.quarterly)
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -166,17 +172,21 @@ function Statements({
         <small>
           Bilanci {data.statementCode} · {data.isin} · esercizi in {reportingCurrency(data)}. I prezzi restano
           su {data.code}. Nessuna conversione degli importi.
-          {data.statementCode === 'RR.LSE' && ' Le ultime pubblicazioni sono semestrali.'}
+          {interval !== null &&
+            interval >= 150 &&
+            interval <= 210 &&
+            ' Le ultime due chiusure infrannuali disponibili distano circa sei mesi.'}
         </small>
       )}
       {!demo && !embedded && <Intraday code={data.code} isin={data.isin} />}
+      <small>Ultimi dati disponibili · indipendenti dal periodo selezionato</small>
       <div className="market-stats">
         {[
           ...highlights,
           data.statementCode
             ? [
                 'Margine netto annuo',
-                value(financialSeries(data.yearly, 'netMargin').points.at(-1)?.value ?? null, '%'),
+                value(financialSeries(data.yearly.slice(0, 1), 'netMargin').points[0]?.value ?? null, '%'),
               ]
             : ['P/E', value(data.pe, '×')],
         ].map(([k, v]) => (
@@ -186,42 +196,6 @@ function Statements({
           </div>
         ))}
       </div>
-      {data.yearly.length >= 4 && (
-        <div className="growth-strip">
-          <div className="radar-row">
-            <b>Crescita annua composta · fino al {dateLabel(data.yearly[0].date)}</b>
-            <div className="tabs">
-              {([3, 5] as const).map((n) => (
-                <button
-                  key={n}
-                  aria-pressed={years === n}
-                  className={years === n ? 'selected' : ''}
-                  onClick={() => horizon(n)}
-                >
-                  {n} anni
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="radar-legend">
-            {(
-              [
-                ['revenue', 'Ricavi'],
-                ['income', 'Utile netto'],
-                ['fcf', 'Cassa libera'],
-              ] as const
-            ).map(([key, label]) => (
-              <div key={key}>
-                {label}
-                <strong>{value(annualGrowth(data.yearly, key, years), '%')}</strong>
-              </div>
-            ))}
-          </div>
-          <small>
-            Il trattino indica esercizi non confrontabili o un valore iniziale o finale non positivo.
-          </small>
-        </div>
-      )}
       {data.warnings?.length ? (
         <p className="amber" role="status">
           Analisi parziale · {data.warnings.join(' ')}
@@ -240,7 +214,12 @@ function Statements({
       <div className="statusrow">
         <div className="tabs">
           {[data.statementCode ? 'Infrannuali' : 'Trimestri', 'Esercizi'].map((label, i) => (
-            <button key={label} className={annual === !!i ? 'selected' : ''} onClick={() => setAnnual(!!i)}>
+            <button
+              key={label}
+              aria-pressed={annual === !!i}
+              className={annual === !!i ? 'selected' : ''}
+              onClick={() => setAnnual(!!i)}
+            >
               {label}
             </button>
           ))}
@@ -257,16 +236,19 @@ function Statements({
           </button>
         )}
       </div>
+      {selected && <FiscalTimeline archive={archive} selected={selected} annual={annual} pick={pick} />}
+      {annual && selected && <GrowthStrip archive={archive} selected={selected} />}
       {selected && (
         <FinancialLens
           key={String(annual)}
           periods={periods}
+          archive={archive}
           annual={annual}
           selected={selected}
           pick={pick}
         />
       )}
-      <small>In milioni · valuta di bilancio</small>
+      <small>In milioni · seleziona una data nella tabella per analizzarla</small>
       {!periods.length ? (
         <p>Nessuna rilevazione per la frequenza selezionata.</p>
       ) : (
@@ -277,8 +259,10 @@ function Statements({
                 <th>Voce</th>
                 {periods.map((p, i) => (
                   <th key={i} aria-current={p === selected ? 'true' : undefined}>
-                    {dateLabel(p.date)}
-                    <small>{p.currency}</small>
+                    <button aria-pressed={p === selected} onClick={() => pick(p)}>
+                      {dateLabel(p.date)}
+                      <small>{p.currency}</small>
+                    </button>
                   </th>
                 ))}
               </tr>
@@ -289,7 +273,11 @@ function Statements({
                   <td>{label}</td>
                   {periods.map((p, i) => {
                     const n = p[k as keyof Period]
-                    return <td key={i}>{typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}</td>
+                    return (
+                      <td key={i} aria-current={p === selected ? 'true' : undefined}>
+                        {typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}
+                      </td>
+                    )
                   })}
                 </tr>
               ))}

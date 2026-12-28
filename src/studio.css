@@ -728,6 +728,13 @@ body {
     height: 56px;
     gap: 4px;
   }
+  .studio .brand,
+  .studio .tools .icon,
+  .studio .tools .search,
+  .studio .tape button {
+    min-height: 44px;
+    min-width: 44px;
+  }
   .studio .tools {
     gap: 0;
   }
@@ -737,7 +744,7 @@ body {
     font-size: 12px;
   }
   .studio .tape .wrap {
-    height: 41px;
+    height: 46px;
   }
   .studio .tape button {
     padding-inline: 10px;
@@ -747,13 +754,13 @@ body {
     padding-left: 0;
   }
   .studio .tape time {
-    font-size: 9px;
+    font-size: 11px;
   }
   .studio .tape :is(small, b) {
     font-size: 11px;
   }
   .studio .page-heading {
-    padding: 15px 0;
+    padding: 13px 0 5px;
     gap: 4px;
   }
   .studio h1 {
@@ -765,7 +772,7 @@ body {
   .studio .title .book {
     font-size: 11px;
     gap: 3px;
-    min-height: 20px;
+    min-height: 44px;
   }
   .studio .actions {
     gap: 6px;
@@ -813,7 +820,7 @@ body {
   .studio nav .more {
     display: flex;
     gap: 4px;
-    font-size: clamp(10px, 2.75vw, 12px);
+    font-size: clamp(11px, 2.75vw, 12px);
     color: var(--sub);
   }
   .studio nav button.active {
@@ -842,12 +849,13 @@ body {
     display: none;
   }
   .studio .tools .search {
-    min-width: 37px;
     justify-content: center;
   }
   .studio .tools .icon {
-    min-width: 36px;
     padding: 6px;
+  }
+  .studio .brand sup {
+    display: none;
   }
   .studio .view-toggle button {
     padding-inline: 6px;

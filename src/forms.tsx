@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Download, FileUp, X } from 'lucide-react'
 import {
   type Book,
@@ -43,7 +43,8 @@ export function Modal({
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  // Show the native dialog before child effects try to focus their input.
+  useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
     return () => el.close()
@@ -73,8 +74,13 @@ export function Modal({
   )
 }
 export function saveFile(name: string, text: string) {
+  // Let spreadsheet applications identify UTF-8 names such as Nestlé on open.
+  const csv = name.endsWith('.csv')
+  if (csv && !text.startsWith('\uFEFF')) text = '\uFEFF' + text
   if (device) return nativeAction('export', { name, text })
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const url = URL.createObjectURL(
+    new Blob([text], { type: csv ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' }),
+  )
   const link = document.createElement('a')
   link.href = url
   link.download = name

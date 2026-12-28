@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChartCandlestick, Maximize2, Minimize2, Sparkles } from 'lucide-react'
 import { dateLabel, fmt, type Position } from './book'
 import { validCode, type QuoteMap } from './market'
@@ -16,6 +16,7 @@ import type { Bar } from './priceHistory'
 import { askOnline } from './askOnline'
 import { analystModel } from './analystModel'
 import { TradingViewProfile } from './tradingViewProfile'
+import './chartFocus.css'
 
 type Props = {
   rows: Position[]
@@ -293,29 +294,76 @@ function Technical({ code, market, ai }: { code: string; market: boolean; ai: bo
   )
 }
 
+// Moving a connected iframe to a portal would reload it and discard drawings.
+// Make the existing panel modal in place; preserve any pre-existing inert state.
+export function chartDialogFocus(dialog: HTMLElement, trigger: HTMLButtonElement, close: () => void) {
+  const doc = dialog.ownerDocument
+  const background: HTMLElement[] = []
+  for (let node = dialog; node.parentElement && node !== doc.body; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling instanceof HTMLElement && sibling !== node && !sibling.inert) {
+        sibling.inert = true
+        background.push(sibling)
+      }
+    }
+  }
+  trigger.focus({ preventScroll: true })
+  function keys(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      close()
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      // The global shortcut must not open search underneath the chart.
+      event.preventDefault()
+      event.stopPropagation()
+    } else if (event.key === 'Tab') {
+      const items = dialog.querySelectorAll<HTMLElement>('select, button, input, iframe, a[href]')
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = doc.activeElement
+      if (!dialog.contains(active) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        const target = event.shiftKey ? last : first
+        target.focus()
+      }
+    }
+  }
+  doc.addEventListener('keydown', keys)
+  return () => {
+    doc.removeEventListener('keydown', keys)
+    for (const sibling of background) sibling.inert = false
+    trigger.focus()
+  }
+}
+
 export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
   const [custom, setCustom] = useState('')
   const [interval, period] = useState('D')
   const [connected, connect] = useState('')
   const [wide, expand] = useState(false)
+  const panel = useRef<HTMLElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (wide) return chartDialogFocus(panel.current!, toggle.current!, () => expand(false))
+  }, [wide])
   const row = rows.find((r) => r.id === id)
   const code = row ? mapping[row.id] : ''
   const symbol = row ? chartSymbol(row, code) : custom
   const usable = validSymbol(symbol)
   const url = widgetUrl(symbol, interval)
   const external = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(symbol)}&interval=${interval}`
-  useEffect(() => {
-    function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape') expand(false)
-    }
-    document.addEventListener('keydown', escape)
-    return () => document.removeEventListener('keydown', escape)
-  }, [])
   return (
     <div className="chart-desk">
       <TradingViewProfile />
-      <section className={'panel tv-panel' + (wide ? ' expanded' : '')}>
-        {!wide && <h2>Widget TradingView · senza profilo</h2>}
+      <section
+        ref={panel}
+        className={'panel tv-panel' + (wide ? ' expanded' : '')}
+        role={wide ? 'dialog' : undefined}
+        aria-modal={wide || undefined}
+        aria-label={wide ? 'Grafico TradingView espanso' : undefined}
+      >
+        <h2 hidden={wide}>Widget TradingView · senza profilo</h2>
         <div className="tv-select">
           <ChartCandlestick />
           <select
@@ -335,11 +383,20 @@ export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
             <option value="">Altro simbolo TradingView</option>
           </select>
           <button
+            ref={toggle}
             aria-label={wide ? 'Riduci grafico' : 'Espandi grafico'}
-            className="icon"
+            aria-haspopup={wide ? undefined : 'dialog'}
+            aria-keyshortcuts={wide ? 'Escape' : undefined}
+            className="icon tv-size"
             onClick={() => expand(!wide)}
           >
-            {wide ? <Minimize2 /> : <Maximize2 />}
+            {wide ? (
+              <>
+                <Minimize2 size={18} /> Riduci <kbd>Esc</kbd>
+              </>
+            ) : (
+              <Maximize2 size={19} />
+            )}
           </button>
         </div>
         {!row && (
@@ -384,10 +441,12 @@ export function ChartDesk({ rows, mapping, id, select, market, ai }: Props) {
                 </button>
               </div>
             )}
-            <a href={external} target="_blank" rel="noopener noreferrer">
-              {symbol} su TradingView <ArrowUpRight size={15} />
-            </a>
-            <small>Cambiando intervallo qui ricarichi il widget e perdi i disegni temporanei.</small>
+            <div className="tv-caption">
+              <a href={external} target="_blank" rel="noopener noreferrer">
+                {symbol} su TradingView <ArrowUpRight size={15} />
+              </a>
+              <small>Cambiando intervallo qui ricarichi il widget e perdi i disegni temporanei.</small>
+            </div>
           </>
         ) : (
           <p>

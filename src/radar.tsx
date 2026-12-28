@@ -507,7 +507,9 @@ export function MarketRadar({
           <h2>
             <Radar size={18} /> Storico e bilanci
           </h2>
-          <small>{demo ? 'Simulazione · dati fittizi' : 'Fino a 5 anni di prezzi · 8 esercizi'}</small>
+          <small>
+            {demo ? 'Simulazione · dati fittizi' : 'Fino a 5 anni di prezzi e 60 esercizi, secondo la fonte'}
+          </small>
         </div>
         {!demo && services.market && (
           <Lookup
@@ -575,8 +577,10 @@ export function MarketRadar({
       {accounts && (
         <div className="radar-row">
           <small>
-            {accounts.report.name} · {accounts.report.yearly.length} esercizi ·{' '}
-            {accounts.report.quarterly.length} periodi infrannuali
+            {accounts.report.name} · {accounts.report.yearly.length} esercizi
+            {accounts.report.yearly.length > 1 &&
+              ` (${accounts.report.yearly.at(-1)!.date.slice(0, 4)}–${accounts.report.yearly[0].date.slice(0, 4)})`}{' '}
+            · {accounts.report.quarterly.length} periodi infrannuali
           </small>
           <button
             className="text-button"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, FileText } from 'lucide-react'
 import { dateLabel, fmt, signed, stockKey, type Book, type Stock } from './book'
 import { Consob } from './consob'
@@ -278,8 +278,19 @@ export function FilingsDesk({ book, onChange, initial, openDossier }: Props) {
       saving(false)
     }
   }
-  const cite: Cite = (label, url) =>
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const cite: Cite = (label, url) => {
+    if (pending) return
     edit(`${note ? note + '\n\n' : ''}${label}\n${url}\nFatto e pagina: \nEffetto sulla tesi: `)
+    requestAnimationFrame(() => {
+      const field = editor.current
+      if (!field) return
+      field.focus({ preventScroll: true })
+      const cursor = field.value.lastIndexOf('\n')
+      if (cursor >= 0) field.setSelectionRange(cursor, cursor)
+      field.scrollIntoView({ block: 'center' })
+    })
+  }
   const [raw, set] = useState('')
   const url = documentUrl(raw)
   return (
@@ -362,7 +373,9 @@ export function FilingsDesk({ book, onChange, initial, openDossier }: Props) {
           {pending
             ? 'Salvataggio…'
             : dirty
-              ? 'Bozza non salvata'
+              ? stock
+                ? 'Bozza non salvata · usa «Salva in archivio» per conservarla'
+                : 'Appunti non salvati · nessun titolo aperto'
               : archived
                 ? 'Nota in archivio'
                 : 'Nessuna nota salvata'}
@@ -380,6 +393,7 @@ export function FilingsDesk({ book, onChange, initial, openDossier }: Props) {
         <EvidenceReview text={note} />
       ) : (
         <textarea
+          ref={editor}
           rows={5}
           disabled={pending}
           aria-label="Appunti con fonti"

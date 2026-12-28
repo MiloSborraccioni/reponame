@@ -17,7 +17,7 @@
   isolation: isolate;
 }
 .td-stack {
-  margin-block: 25px 8px;
+  margin-block: 58px 8px;
   touch-action: pan-y pinch-zoom;
   cursor: grab;
   -webkit-user-select: none;
@@ -35,30 +35,52 @@
     0 12px 28px #0008;
 }
 .td-back {
-  display: block;
-  align-content: start;
-  width: 100%;
-  height: 100%;
+  pointer-events: none;
   position: absolute;
   inset: 0;
   background: linear-gradient(120deg, #10445c, #0d2134 65%, #114461);
   transform: translate3d(2%, -6%, -52px) rotateY(-8deg) rotateZ(3deg);
-  padding: 36px 20px;
-  text-align: right;
-  color: #c0faff;
-  font: 22px var(--mono);
 }
-.td-back:is(:hover, :focus-visible) {
+/* Keep the perspective on the decorative cards, not on their touch targets. */
+.td-preview {
+  position: absolute;
+  z-index: 1;
+  top: -51px;
+  width: calc(50% - 4px);
+  min-height: 44px;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid #326078;
+  border-radius: 12px;
+  background: #0b293d;
+  color: #c0faff;
+  font: 14px var(--mono);
+}
+.td-next .td-preview {
+  right: 0;
+}
+.td-prev .td-preview {
+  left: 0;
+}
+.td-preview small {
+  font-size: 11px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.td-preview:is(:hover, :focus-visible) {
   border-color: var(--cyan);
   color: white;
 }
-.td-prev {
+.td-prev .td-back {
   background: linear-gradient(140deg, #15365f, #0a1c32);
   transform: translate3d(-3%, -9%, -96px) rotateY(8deg) rotateZ(-3deg);
-  text-align: left;
 }
-.td-stage[data-drag='left'] .td-next,
-.td-stage[data-drag='right'] .td-prev {
+.td-stage[data-drag='left'] .td-next .td-back,
+.td-stage[data-drag='right'] .td-prev .td-back {
   z-index: 1;
 }
 .td-face {
@@ -262,8 +284,22 @@
   .td-back {
     transform: translate3d(min(22cqi, 205px), 1%, -128px) rotateY(-24deg) rotateZ(4deg);
   }
-  .td-prev {
+  .td-prev .td-back {
     transform: translate3d(max(-22cqi, -205px), 1%, -128px) rotateY(24deg) rotateZ(-4deg);
+  }
+  .td-preview {
+    top: 20%;
+    width: min(16cqi, 154px);
+    min-height: 74px;
+    font-size: 18px;
+  }
+  .td-next .td-preview {
+    right: auto;
+    left: calc(100% + 6px);
+  }
+  .td-prev .td-preview {
+    left: auto;
+    right: calc(100% + 6px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

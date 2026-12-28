@@ -1,0 +1,130 @@
+.fiscal-time {
+  padding: 16px clamp(12px, 2vw, 22px);
+  border: 1px solid #265066;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #102d40, #091a29 72%);
+  box-shadow:
+    inset 0 1px #b5eaff22,
+    0 8px 18px #0002;
+  container-type: inline-size;
+}
+.fiscal-head,
+.fiscal-caption,
+.fiscal-jump {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fiscal-head strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  letter-spacing: -0.4px;
+}
+.fiscal-head small,
+.fiscal-caption b {
+  color: var(--mint);
+}
+.fiscal-jump {
+  gap: 4px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.fiscal-jump button,
+.fiscal-jump select {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #061421;
+  border: 1px solid #2b5366;
+  color: var(--text);
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.fiscal-jump button {
+  min-width: 44px;
+}
+.fiscal-jump button:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+.fiscal-track {
+  position: relative;
+  height: 44px;
+  margin: 6px 0;
+}
+.fiscal-track div {
+  position: absolute;
+  inset: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: min(0.3cqw, 3px);
+}
+.fiscal-track i {
+  flex: 1;
+  height: 9px;
+  border-radius: 2px;
+  background: #cf995d;
+}
+.fiscal-track i[data-coverage='0'] {
+  height: 3px;
+}
+.fiscal-track i[data-coverage='3'] {
+  height: 18px;
+  background: linear-gradient(#52d8c2, #188b93);
+}
+.fiscal-track i[data-active='true'] {
+  height: 30px;
+  box-shadow: 0 0 16px #55eecf66;
+}
+.fiscal-track input[type='range'] {
+  position: relative;
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: ew-resize;
+  accent-color: var(--mint);
+}
+.fiscal-track input::-webkit-slider-thumb {
+  appearance: none;
+  height: 34px;
+  width: 18px;
+  border: 2px solid white;
+  border-radius: 6px;
+  background: #b9fbee33;
+  box-shadow: 0 2px 6px #03132299;
+}
+.fiscal-time .fiscal-caption {
+  display: flex;
+  margin-top: 8px;
+}
+.financials .table-wrap td[aria-current='true'] {
+  background: #26bea410;
+  color: var(--mint);
+}
+.financials th button {
+  min-height: 44px;
+  text-align: inherit;
+}
+.financials .growth-strip .tabs {
+  flex-wrap: wrap;
+}
+.financials .growth-strip .tabs button {
+  min-height: 44px;
+}
+@container (max-width: 440px) {
+  .fiscal-jump {
+    width: 100%;
+  }
+  .fiscal-jump select {
+    flex: 1;
+    padding-inline: 4px;
+  }
+}

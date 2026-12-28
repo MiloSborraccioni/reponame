@@ -198,6 +198,14 @@ test('pressione sul patrimonio e passaggio da cassa a debito senza percentuali s
   }
 })
 
+test('arrotonda gli importi alle frazioni di unità senza azzerare i valori minimi', () => {
+  const note = annual({ revenue: 8_547_000_000, income: 0.3298, fcf: 0.02636 })
+  const evidence = [...note.positives, ...note.risks].join(' ')
+  assert.match(evidence, /Risultato netto: 0,33 EUR/)
+  assert.match(evidence, /Free cash flow: 0,03 EUR/)
+  assert.match(annual({ income: -0.0004 }).risks.join(' '), /-4E-4 EUR/)
+})
+
 test('verifica tattica: distingue chiusura, deposito e pubblicazione, scarta date impossibili', () => {
   const filed = annual({ filed: '2026-02-12' })
   assert.match(filed.checks!.tactical, /Deposito del 12 feb 2026.*già comunicato/)
