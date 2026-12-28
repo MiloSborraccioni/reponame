@@ -3,7 +3,6 @@ import { fmt, pct, today, type Book, type Position } from './book'
 import { dcf } from './dcf'
 import { statementKey } from './statementHistory'
 import { sectorModel } from './opportunityReview'
-import './statementMap.css'
 
 const labels = {
   cash: 'FCFE per azione',

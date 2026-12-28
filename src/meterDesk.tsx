@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { fmt } from './book'
 import { journal, enableMeter, meterEvent, services, summary } from './meter'
-import './statementMap.css'
 
 export function MeterDesk() {
   const [rows, set] = useState(journal)

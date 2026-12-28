@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { dateLabel, fmt } from './book'
 import { marketDate, type Report } from './market'
 import { statementFacts } from './statementFacts'
-import './statementMap.css'
 
 export function StatementMap({ reports, isin }: { reports: Report[]; isin?: string }) {
   const [selection, select] = useState('')
