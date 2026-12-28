@@ -1,0 +1,72 @@
+.trajectory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px;
+  background: radial-gradient(ellipse at 90% 0, #11587c66, transparent 68%), #061422;
+  border: 1px solid #275372;
+  border-radius: 12px;
+}
+.trajectory svg {
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  max-height: 250px;
+  font: 11px var(--mono);
+  fill: #abd5ec;
+}
+.trajectory .statusrow {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trajectory strong {
+  font-size: clamp(17px, 2.3vw, 26px);
+  overflow-wrap: anywhere;
+}
+.trajectory label {
+  margin: 0;
+  gap: 0;
+}
+.trajectory input[type='range'] {
+  padding: 0;
+  height: 38px;
+  accent-color: var(--cyan);
+  cursor: ew-resize;
+}
+.trajectory-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.trajectory-presets button {
+  min-height: 42px;
+  border-radius: 7px;
+  background: #142e44;
+}
+.trajectory-presets button[aria-pressed='true'] {
+  color: var(--cyan);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+  background: #0d364b;
+}
+.trajectory-select {
+  display: none;
+}
+@media (max-width: 950px) {
+  .research > section:first-child > :not(.trajectory-select) {
+    display: none;
+  }
+  .trajectory-select {
+    display: block;
+    min-height: 44px;
+    width: 100%;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    font-size: 16px;
+    margin: 0;
+  }
+  .trajectory {
+    padding: 12px;
+  }
+}

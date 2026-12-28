@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { Copy, Download, ExternalLink, Library } from 'lucide-react'
-import { calendarRequest, coverage, trialRequest, quotesRequest, type Services } from './procurement'
+import {
+  calendarRequest,
+  coverage,
+  factsetRequest,
+  trialRequest,
+  quotesRequest,
+  type Services,
+} from './procurement'
 import type { Book } from './book'
+import { dateLabel, fmt } from './book'
+import { marketData } from './quotes'
+import type { Usage } from './priceHistory'
 import { saveFile } from './forms'
 import './sources.css'
 
@@ -10,17 +20,27 @@ const products = [
     'market',
     'EODHD',
     'https://eodhd.com/commercial-pricing',
-    'Prezzi e bilanci',
-    'Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Prima di pagare verifica ciascun listino e l’eventuale supplemento server.',
+    'Prezzi e Radar',
+    'Prova Commercial Internal Use · Live (Delayed), Fundamentals e Screener. Prezzi azionari differiti di circa 15–20 minuti. Solo questo connettore aggiorna il portafoglio: fino a 15 posizioni, ogni 15 minuti con app aperta, a cambio fisso. Chiedi conferma del supplemento server.',
     'Mercati → Quotazioni · conferma codici, sedi e valute',
     'EODHD_API_TOKEN',
     'Piani aziendali e prova',
   ],
   [
+    'institutional',
+    'FactSet',
+    'https://developer.factset.com/contact',
+    'Revisioni e liquidità',
+    'Per confrontare il consenso a 30/90 giorni e stimare la liquidità, prova Real-Time Quotes v4 per individuare il listino, Estimates v2 e Prices v1. Il primo livello è su richiesta: non rivaluta automaticamente il portafoglio. Fai quotare il tempo reale a parte.',
+    'Mercati → Titoli',
+    'FACTSET_USERNAME_SERIAL · FACTSET_API_KEY',
+    'Contatta FactSet',
+  ],
+  [
     'lseg',
     'LSEG Data Platform',
     'https://www.lseg.com/en/data-analytics/contact-sales',
-    'Ricerca azionaria',
+    'Segmenti e azionisti',
     'Chiedi una prova DataGrid via server, non il solo Workspace. Fundamentals, segmenti, I/B/E/S FY1 e FY2, Ownership, Insiders e chiusure con RIC. Verifica copertura europea e accesso all’endpoint beta per ISIN. Interrogazione manuale, non aggiorna il portafoglio.',
     'Mercati → Titoli',
     'LSEG_CLIENT_ID · LSEG_CLIENT_SECRET',
@@ -46,22 +66,13 @@ const products = [
     'OPENAI_API_KEY oppure OPENAI_KEY (ne basta una)',
     'Fatturazione API',
   ],
-  [
-    'institutional',
-    'FactSet',
-    'https://developer.factset.com/contact',
-    'Alternativa · Level 1',
-    'Real-Time Quotes v4 per la ricerca dei listini e il primo livello. Estimates per revisioni a 30/90 giorni e Prices per liquidità e stress. Anche questi due moduli usano la ricerca listini.',
-    'Mercati → Titoli',
-    'FACTSET_USERNAME_SERIAL · FACTSET_API_KEY',
-    'Richiedi una prova API',
-  ],
 ] as const
 
 const letters: Partial<Record<keyof Services, string>> = {
   market: quotesRequest,
   lseg: trialRequest,
   calendar: calendarRequest,
+  institutional: factsetRequest,
 }
 
 function Letter({ text, provider }: { text: string; provider: string }) {
@@ -97,7 +108,61 @@ function Letter({ text, provider }: { text: string; provider: string }) {
   )
 }
 
-export function Sources({ book, services }: { book: Book; services: Services }) {
+function CheckEod({ explore }: { explore: () => void }) {
+  const [result, set] = useState<Usage>()
+  const [busy, wait] = useState(false)
+  const [error, warn] = useState('')
+  async function check() {
+    wait(true)
+    set(undefined)
+    warn('')
+    try {
+      set(await marketData<Usage>({ action: 'usage' }))
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <>
+      <div className="letter-actions">
+        <button className="secondary" disabled={busy} onClick={check}>
+          {busy ? 'Verifica…' : 'Verifica EODHD'}
+        </button>
+        <button className="primary" onClick={explore}>
+          Apri Radar
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <div role="status">
+          <strong className="green">EODHD risponde</strong> · {fmt(result.used, 0)} / {fmt(result.limit, 0)}{' '}
+          chiamate
+          <small>
+            Intero account ·{' '}
+            {result.date ? `contatore del ${dateLabel(result.date)} (UTC)` : 'data non indicata'}. La verifica
+            non conferma la copertura dei singoli titoli.
+          </small>
+        </div>
+      )}
+      <small>
+        La verifica legge solo i consumi, senza inviare titoli. Licenza personale per investimenti propri; per
+        la holding occorrono diritti aziendali.
+      </small>
+    </>
+  )
+}
+
+export function Sources({
+  book,
+  services,
+  explore,
+}: {
+  book: Book
+  services: Services
+  explore: () => void
+}) {
   const [preview, setPreview] = useState(false)
   const [index, select] = useState(0)
   const [key, name, url, , text, where, keys, cta] = products[index]
@@ -113,6 +178,7 @@ export function Sources({ book, services }: { book: Book; services: Services }) 
           </h2>
           <small>Uso interno · web privata</small>
         </div>
+        <small>Scegli l’obiettivo. Verifica i singoli listini prima di acquistare più abbonamenti.</small>
         <div className="providers" role="group" aria-label="Servizio">
           {products.map(([id, title, , need], i) => (
             <button key={id} aria-pressed={i === index} onClick={() => select(i)}>
@@ -127,7 +193,7 @@ export function Sources({ book, services }: { book: Book; services: Services }) 
             {services[key] ? 'Credenziali presenti' : 'Non configurato'}
           </small>
         </div>
-        <p>{text}</p>
+        {key === 'market' && services.market ? <CheckEod explore={explore} /> : <p>{text}</p>}
         <a className="vendor-link" href={url} rel="noreferrer" target="_blank">
           {cta}
           <ExternalLink size={15} />

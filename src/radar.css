@@ -1,0 +1,203 @@
+.desk .radar-link {
+  display: flex;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0 12px;
+  min-height: 42px;
+  font-size: 13px;
+  font-weight: 550;
+  background: linear-gradient(105deg, #0d3545, #0b2338);
+  color: var(--cyan);
+  border: 1px solid #235767;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.radar-link svg:last-child {
+  margin-left: auto;
+}
+.radar-chart,
+.radar-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  line-height: 1.55;
+}
+.radar-form form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 280px)) auto;
+  justify-content: start;
+  align-items: end;
+  gap: 10px;
+}
+.radar-search summary {
+  color: var(--cyan);
+  font-size: 14px;
+  padding-block: 6px;
+}
+.radar-search form {
+  grid-template-columns: minmax(0, 425px) auto;
+  margin: 8px 0;
+}
+.radar-matches {
+  max-height: 235px;
+  overflow: auto;
+  margin: 10px 0;
+  background: #071420;
+  border-radius: 8px;
+}
+.radar-matches > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  color: var(--text);
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.radar-form .radar-matches button {
+  width: auto;
+}
+.radar-form :is(input, select, label, button) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.radar-form :is(input, select, button),
+.radar-actions button {
+  min-height: 44px;
+}
+.radar-actions,
+.radar-legend,
+.radar-row,
+.radar-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.radar-actions button {
+  flex: auto;
+}
+.radar-row {
+  justify-content: space-between;
+}
+.radar-chart .tabs {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.radar-row .text-button {
+  font-size: 12px;
+  min-height: 32px;
+}
+.radar-date {
+  font: 12px var(--mono);
+  color: var(--text);
+  background: #071420;
+  border-radius: 8px;
+}
+.radar-date button {
+  min-width: 40px;
+  min-height: 40px;
+  color: var(--sub);
+}
+.radar-legend {
+  font: 12px var(--mono);
+  color: var(--sub);
+  gap: 12px clamp(12px, 4vw, 55px);
+}
+.radar-legend strong {
+  display: block;
+  font:
+    600 clamp(16px, 3vw, 26px) 'Inter Variable',
+    sans-serif;
+  margin-top: 4px;
+  letter-spacing: -0.5px;
+}
+.radar-plot {
+  position: relative;
+  height: clamp(190px, 32vh, 390px);
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  background:
+    linear-gradient(to right, #25415880 1px, transparent 1px) 0 0 / 12.5% 100%,
+    linear-gradient(#25415880 1px, transparent 1px) 0 0 / 100% 20%,
+    #071724;
+}
+.radar-plot:focus-visible {
+  outline: 2px solid var(--cyan);
+}
+.radar-plot > * {
+  position: absolute;
+  pointer-events: none;
+}
+.radar-plot svg {
+  width: 100%;
+  height: 100%;
+}
+.radar-plot span {
+  top: 0;
+  left: 4px;
+  padding: 2px 4px;
+  background: #06111ebd;
+  font: 11px var(--mono);
+  color: var(--sub);
+}
+.radar-plot .radar-low {
+  top: auto;
+  bottom: 19%;
+}
+.radar-plot i {
+  height: 100%;
+  border-left: 1px dashed #b9e9ff99;
+}
+.radar-plot b {
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #071724;
+  box-shadow: 0 0 10px #a5e4ff70;
+}
+.radar-numbers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #071420;
+  padding: 12px;
+  gap: 14px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.radar-numbers b {
+  display: block;
+  font-size: 17px;
+  margin-top: 3px;
+}
+@media (max-width: 650px) {
+  .radar-form form,
+  .radar-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .radar-form form button {
+    grid-column: 1/-1;
+  }
+  .radar-matches > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .radar-matches span,
+  .radar-search input {
+    grid-column: 1/-1;
+  }
+  .radar-date {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .radar-legend {
+    justify-content: space-between;
+    font-size: 11px;
+  }
+}

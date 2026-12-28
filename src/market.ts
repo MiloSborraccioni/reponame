@@ -42,6 +42,9 @@ export function listing(s: Stock, symbol = s.symbol) {
   return validCode(code) && (venue === 'US' ? 'USD' : 'EUR') === s.currency ? code : ''
 }
 export type Quote = { code: string; price: number; previous: number | null; timestamp: number }
+export type ListingMatch = { code: string; name: string; currency: string; isin: string | null }
+export const validLookup = (query: unknown): query is string =>
+  typeof query === 'string' && /^[\p{L}\d][\p{L}\d .&'-]{0,59}$/u.test(query)
 export type Candidate = {
   code: string
   name: string

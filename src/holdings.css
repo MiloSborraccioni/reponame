@@ -7,6 +7,109 @@
   text-decoration: none;
 }
 
+.flow-panel,
+.thesis-strip,
+.cash-strip,
+.flow-hint {
+  margin: 0 clamp(12px, 2vw, 22px) 14px;
+}
+.flow-panel {
+  display: grid;
+  gap: 9px;
+}
+.flow-tabs,
+.thesis-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.flow-tabs button,
+.thesis-strip button,
+.cash-strip button {
+  flex-direction: column;
+  background: #071624;
+  border: 1px solid #26465d;
+  color: #bad1df;
+  border-radius: 9px;
+  min-height: 42px;
+  font-size: 12px;
+  padding: 8px 3px;
+  overflow-wrap: anywhere;
+}
+:is(.flow-tabs, .thesis-strip, .cash-strip) button[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: linear-gradient(120deg, #133e54, #092236);
+}
+.flow-tabs b {
+  font-size: clamp(11px, 3vw, 15px);
+}
+.flow-meter {
+  display: flex;
+  overflow: hidden;
+  height: 6px;
+  border-radius: 6px;
+  background: #183346;
+}
+.flow-meter i:first-child {
+  background: var(--mint);
+}
+.flow-meter i:last-child {
+  background: var(--red);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flow-meter i {
+    transition: width 0.28s;
+  }
+}
+.thesis-strip strong {
+  font: 500 16px var(--mono);
+}
+.thesis-strip span {
+  width: 85%;
+  border-radius: 3px;
+  background: #173347;
+}
+.thesis-strip i {
+  display: block;
+  height: 4px;
+  border-radius: 3px;
+  background: var(--cyan);
+}
+.cash-strip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  margin-top: 14px;
+  gap: 6px;
+}
+.cash-strip button {
+  flex: 1 0 auto;
+  scroll-snap-align: start;
+  padding-inline: 12px;
+}
+.cash-strip span {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 82px;
+  justify-content: center;
+  background: linear-gradient(#34546d, #34546d) center/100% 1px no-repeat;
+}
+.cash-strip i {
+  position: absolute;
+  width: min(40px, 60%);
+  border-radius: 4px;
+  background: currentColor;
+}
+@media (max-width: 760px) {
+  .thesis-strip {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media screen {
   .panel.positions {
     --holding-accent: #4ceaff;

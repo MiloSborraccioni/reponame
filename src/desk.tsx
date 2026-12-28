@@ -1,17 +1,25 @@
 import { useState, type CSSProperties, type PointerEvent } from 'react'
 import {
   ArrowUpRight,
+  Activity,
+  ChartNoAxesCombined,
   ChevronRight,
   Columns2,
   Crosshair,
   Eye,
   EyeOff,
+  LayoutGrid,
+  Orbit,
+  Radar,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react'
 import { eur, fmt, pct, signed, tone, type Analysis, type Position } from './book'
 import { scenario } from './scenario'
 import { Logo } from './visuals'
+import { CapitalWheel } from './capitalWheel'
 import './desk.css'
 
 const measures = ['Seduta', 'Dal carico', 'Peso'] as const
@@ -23,23 +31,20 @@ type Props = {
   toggle: () => void
   open: (s: Position) => void
   trade: (s: Position) => void
+  stress: (sector: string, move: number) => void
+  estimate: (s: Position) => void
+  macro: () => void
+  analyst: () => void
+  radar: (selected: Position, second?: Position) => void
+  radarDemo: boolean
 }
 
-function Gauge({ weight, label }: { weight: number; label: string }) {
-  return (
-    <div className="weight-dial" aria-label={`Peso ${label}: ${fmt(weight)}%`}>
-      <svg viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r="47" pathLength="100" strokeDasharray=".3 1.7" strokeWidth="4" />
-        <circle cx="50" cy="50" r="40" strokeWidth="5" />
-        <circle cx="50" cy="50" r="40" pathLength="100" strokeDasharray={`${weight} 100`} strokeWidth="5" />
-      </svg>
-      <span>{label}</span>
-      <b>{fmt(weight, 1)}%</b>
-    </div>
-  )
-}
-
-function Simulation({ stats, s, hidden }: { stats: Analysis; s: Position; hidden: boolean }) {
+function Simulation({
+  stats,
+  s,
+  hidden,
+  stress,
+}: Pick<Props, 'stats' | 'hidden' | 'stress'> & { s: Position }) {
   const [move, setMove] = useState(-5)
   const [sector, setSector] = useState(false)
   const result = scenario(stats, s, move, sector)
@@ -84,6 +89,11 @@ function Simulation({ stats, s, hidden }: { stats: Analysis; s: Position; hidden
         {result.count === 1 ? 'titolo' : 'titoli'} · cambi fissi
       </small>
       <small>Simulazione locale, nessuna modifica al portafoglio.</small>
+      {!hidden && (
+        <button className="text-button" onClick={() => stress(s.sector, move)}>
+          Prova lo shock su {s.sector} e dollaro <ArrowUpRight size={16} />
+        </button>
+      )}
     </div>
   )
 }
@@ -115,7 +125,19 @@ function Compare({ a, b, hidden, open }: { a: Position; b: Position; hidden: boo
   )
 }
 
-export function Desk({ stats, hidden, toggle, open, trade }: Props) {
+export function Desk({
+  stats,
+  hidden,
+  toggle,
+  open,
+  trade,
+  stress,
+  estimate,
+  macro,
+  analyst,
+  radar,
+  radarDemo,
+}: Props) {
   const { rows, nav, pl, basis } = stats
   const [metric, measure] = useState<(typeof measures)[number]>(() =>
     rows.some((s) => s.change != null) ? 'Seduta' : 'Peso',
@@ -123,6 +145,7 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
   const [mode, changeMode] = useState<(typeof modes)[number]>('Titolo')
   const [active, pick] = useState('')
   const [other, pair] = useState('')
+  const [wheel, setWheel] = useState(true)
   const selected = rows.find((s) => s.id === active) ?? rows[0]
   if (!selected)
     return (
@@ -133,6 +156,14 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
     ? (rows.find((s) => s.id === other && s !== selected) ?? rows.find((s) => s !== selected))
     : undefined
   const value = (s: Position) => (metric === 'Seduta' ? s.change : metric === 'Peso' ? s.weight : s.ret)
+  function label(s: Position) {
+    const v = value(s)
+    return v == null ? '—' : metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
+  }
+  function signal(s: Position) {
+    const v = value(s)
+    return metric === 'Peso' ? 'blue' : v == null || v === 0 ? 'neutral' : v > 0 ? 'plus' : 'minus'
+  }
   const scale = Math.max(...rows.map((s) => Math.abs(value(s) ?? 0))) || 1
   const amount = (n: number) => (hidden ? '•••' : eur(n))
   function select(id: string) {
@@ -167,7 +198,17 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
               dal carico
             </div>
           </div>
-          <Gauge weight={selected.weight} label={selected.symbol} />
+          <button className="desk-lens" onClick={() => setWheel(!wheel)}>
+            {wheel ? (
+              <>
+                <LayoutGrid size={17} /> Mosaico
+              </>
+            ) : (
+              <>
+                <Orbit size={17} /> Orbite
+              </>
+            )}
+          </button>
         </div>
         <div className="measure" role="group" aria-label="Misura della mappa">
           {measures.map((m) => (
@@ -176,47 +217,60 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
             </button>
           ))}
         </div>
-        <div
-          className="heat-grid"
-          onPointerMove={scrub}
-          onPointerDown={(e) => {
-            if (e.isPrimary && e.button === 0 && e.target instanceof Element)
-              e.target.closest('button')?.setPointerCapture(e.pointerId)
-          }}
-        >
-          {rows.map((s) => {
-            const v = value(s)
-            const color =
-              metric === 'Peso' ? 'blue' : v == null || v === 0 ? 'neutral' : v > 0 ? 'plus' : 'minus'
-            const label = v == null ? '—' : metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
-            return (
-              <button
-                key={s.id}
-                className={`tile ${color}${second === s ? ' peer' : ''}`}
-                aria-pressed={s === selected || s === second}
-                data-stock={s.id}
-                aria-label={`${s.symbol} · ${s.name} · ${s.exchange} · ${metric} ${label}`}
-                onClick={(e) => {
-                  if (!e.detail) select(s.id)
-                }}
-                onPointerUp={(e) => {
-                  if (e.button === 0) scrubEnd(e, select)
-                }}
-                style={
-                  {
-                    '--heat': 0.12 + (0.43 * Math.abs(v ?? 0)) / scale,
-                    '--exposure': `${(100 * s.weight) / rows[0].weight}%`,
-                  } as CSSProperties
-                }
-              >
-                <strong>{s.symbol}</strong>
-                <span>{s.name}</span>
-                <b>{label}</b>
-              </button>
-            )
-          })}
-        </div>
-        <small className="map-tip">Tocca o scorri sui titoli · barre in proporzione al peso</small>
+        {wheel ? (
+          <CapitalWheel
+            rows={rows}
+            focus={second ?? selected}
+            anchor={second ? selected : undefined}
+            select={select}
+            open={open}
+            value={label}
+            color={(s) =>
+              ({ blue: '#74ccff', neutral: '#b2c8da', plus: '#61f3c4', minus: '#ff91a6' })[signal(s)]
+            }
+          />
+        ) : (
+          <>
+            <div
+              className="heat-grid"
+              onPointerMove={scrub}
+              onPointerDown={(e) => {
+                if (e.isPrimary && e.button === 0 && e.target instanceof Element)
+                  e.target.closest('button')?.setPointerCapture(e.pointerId)
+              }}
+            >
+              {rows.map((s) => {
+                const v = value(s)
+                return (
+                  <button
+                    key={s.id}
+                    className={`tile ${signal(s)}${second === s ? ' peer' : ''}`}
+                    aria-pressed={s === selected || s === second}
+                    data-stock={s.id}
+                    aria-label={`${s.symbol} · ${s.name} · ${s.exchange} · ${metric} ${label(s)}`}
+                    onClick={(e) => {
+                      if (!e.detail) select(s.id)
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.button === 0) scrubEnd(e, select)
+                    }}
+                    style={
+                      {
+                        '--heat': 0.12 + (0.43 * Math.abs(v ?? 0)) / scale,
+                        '--exposure': `${(100 * s.weight) / rows[0].weight}%`,
+                      } as CSSProperties
+                    }
+                  >
+                    <strong>{s.symbol}</strong>
+                    <span>{s.name}</span>
+                    <b>{label(s)}</b>
+                  </button>
+                )
+              })}
+            </div>
+            <small className="map-tip">Tocca o scorri sui titoli · barre in proporzione al peso</small>
+          </>
+        )}
       </div>
       <div className="panel inspector">
         <div className="desk-modes">
@@ -235,10 +289,17 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
             )
           })}
         </div>
+        {mode !== 'Simula' && !hidden && (
+          <button className="radar-link" onClick={() => radar(selected, second)}>
+            <Radar size={17} /> Radar · {radarDemo ? 'Esempio simulato' : selected.symbol}
+            {!radarDemo && second && ` / ${second.symbol}`}
+            <ChevronRight size={15} />
+          </button>
+        )}
         {second ? (
           <Compare a={selected} b={second} hidden={hidden} open={open} />
         ) : mode === 'Simula' ? (
-          <Simulation stats={stats} s={selected} hidden={hidden} />
+          <Simulation stats={stats} s={selected} hidden={hidden} stress={stress} />
         ) : (
           <div className="instrument-focus" key={selected.id}>
             <button className="focus-name" onClick={() => open(selected)}>
@@ -280,6 +341,34 @@ export function Desk({ stats, hidden, toggle, open, trade }: Props) {
               </button>
               <button onClick={() => trade(selected)}>Registra operazione</button>
             </div>
+            {!hidden && (
+              <div className="desk-links">
+                <button onClick={() => stress(selected.sector, -10)}>
+                  <ShieldCheck />{' '}
+                  <span>
+                    Stress test<small>{selected.sector} · −10%</small>
+                  </span>
+                </button>
+                <button onClick={() => estimate(selected)}>
+                  <ChartNoAxesCombined />{' '}
+                  <span>
+                    Valutazione<small>{selected.symbol} · Scenari</small>
+                  </span>
+                </button>
+                <button onClick={macro}>
+                  <Activity />{' '}
+                  <span>
+                    Storia macro<small>Serie BCE</small>
+                  </span>
+                </button>
+                <button onClick={analyst}>
+                  <Sparkles />{' '}
+                  <span>
+                    Analista<small>Briefing e domande</small>
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

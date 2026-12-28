@@ -11,7 +11,6 @@ import {
   Download,
   ExternalLink,
   FileText,
-  Landmark,
   RefreshCw,
   Search,
   TriangleAlert,
@@ -37,10 +36,13 @@ import { pathFor } from './sample'
 import type ecb from './ecb.json'
 import type releases from './news.json'
 import { MacroIntel } from './macroIntel'
+import { MacroScope } from './macroScope'
+import { StressMap } from './stressMap'
 import { Events } from './markets'
 import { Calendar } from './calendar'
 import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
+import { cashMonths, contributions, type Driver } from './flows'
 import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
@@ -130,23 +132,25 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
   const [term, setTerm] = useState(''),
     [sector, setSector] = useState('Tutti')
   const [metric, setMetric] = useState<PositionMetric>('value')
+  const [driver, filter] = useState<Driver>('Tutti')
+  const [day, setDay] = useState(false)
   const [sort, setSort] = useState<PositionKey>('value'),
     [dir, setDir] = useState(-1)
   const columns = more
     ? positionColumns.filter((key) => key !== 'quantity' && key !== 'cost' && key !== 'ret')
     : positionColumns
   const query = term.trim().toLowerCase()
-  const results = stats.rows
-    .filter(
-      (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
-    )
-    .sort((a, b) => {
-      if (sort === 'name') return dir * a.name.localeCompare(b.name)
-      const left = a[sort],
-        right = b[sort]
-      if (left == null || right == null) return Number(left == null) - Number(right == null)
-      return dir * (left - right)
-    })
+  const matching = stats.rows.filter(
+    (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
+  )
+  const { groups, gains, losses, share, missing } = contributions(matching, day)
+  const results = groups[driver].sort((a, b) => {
+    if (sort === 'name') return dir * a.name.localeCompare(b.name)
+    const left = a[sort],
+      right = b[sort]
+    if (left == null || right == null) return Number(left == null) - Number(right == null)
+    return dir * (left - right)
+  })
   function orderBy(key: PositionKey) {
     setDir(sort === key ? -dir : key === 'name' ? 1 : -1)
     setSort(key)
@@ -236,6 +240,46 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
           </button>
         </div>
       )}
+      {!more && (
+        <div className="flow-panel">
+          <div className="flow-tabs" role="group" aria-label="Contributi al risultato">
+            {['Dal carico', 'Seduta'].map((label, i) => (
+              <button
+                key={label}
+                aria-pressed={day === !!i}
+                onClick={() => {
+                  setDay(!!i)
+                  filter('Tutti')
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flow-meter" aria-hidden="true">
+            <i style={{ width: `${share}%` }} />
+            <i style={{ width: `${losses ? 100 - share : 0}%` }} />
+          </div>
+          <div className="flow-tabs" role="group" aria-label="Filtra per contributo">
+            {(['Positivi', 'Negativi', 'Tutti'] as const).map((key, i) => (
+              <button key={key} aria-pressed={driver === key} onClick={() => filter(key)}>
+                <span>
+                  {key} · {groups[key].length}
+                </span>
+                <b className={i === 0 ? 'green' : i === 1 ? 'red' : ''}>
+                  {missing && (i === 2 || missing === matching.length)
+                    ? '—'
+                    : `${signed([gains, losses, gains + losses][i])} €`}
+                </b>
+              </button>
+            ))}
+          </div>
+          <small>
+            {missing ? `${missing} senza dato di seduta. ` : ''}Tocca un contributo per filtrare la lista.
+            Barre in proporzione agli importi assoluti.
+          </small>
+        </div>
+      )}
       <div className="holding-metrics" role="group" aria-label="Dati per posizione">
         {positionMetrics.map((key) => (
           <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
@@ -248,6 +292,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
           <thead>
             <tr>
               {columns.map(head)}
+              {day && <th scope="col">Seduta €</th>}
               {book.demo && <th scope="col">30G demo</th>}
             </tr>
           </thead>
@@ -265,6 +310,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
                           {figures[metric]}
                         </span>
                         {metric === 'value' && <span>1G {figures.change}</span>}
+                        {day && <span>Seduta {s.dayEUR == null ? '—' : eur(s.dayEUR)}</span>}
                         {metric === 'pl' && figures.ret}
                         {metric === 'weight' && (
                           <>
@@ -291,6 +337,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
                         </td>
                       ),
                   )}
+                  {day && <td className={tone(s.dayEUR ?? 0)}>{s.dayEUR == null ? '—' : eur(s.dayEUR)}</td>}
                   {book.demo && (
                     <td>
                       <Spark
@@ -369,23 +416,36 @@ export function Metric({ name, value, note }: { name: string; value: ReactNode; 
 }
 export function ThesisList({ book, stats, open }: View) {
   const [filter, setFilter] = useState('Tutte')
-  const matches = stats.rows.filter(
-    (s) =>
-      filter === 'Tutte' ||
-      (filter === 'Avvisi'
-        ? flag(s, book.theses[s.id])
-        : (book.theses[s.id]?.state ?? blank.state) === filter),
-  )
+  const matchesState = (s: Position, state: string) =>
+    state === 'Tutte' ||
+    (state === 'Avvisi' ? !!flag(s, book.theses[s.id]) : (book.theses[s.id]?.state ?? blank.state) === state)
+  const matches = stats.rows.filter((s) => matchesState(s, filter))
   return (
     <section className="panel">
       <div className="panel-title">
         <h2>Dossier di investimento</h2>
-        <select aria-label="Stato tesi" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          {['Tutte', 'Avvisi', 'Valida', 'Da definire', 'In revisione', 'Invalidata'].map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
+        <small aria-live="polite">
+          {filter} · {matches.length}
+        </small>
       </div>
+      <div className="thesis-strip" aria-label="Esposizione per stato della tesi" role="group">
+        {['Tutte', 'Avvisi', 'Da definire', 'In revisione', 'Valida', 'Invalidata'].map((state) => {
+          const list = stats.rows.filter((s) => matchesState(s, state))
+          const weight = total(list.map((s) => s.weight))
+          return (
+            <button key={state} aria-pressed={filter === state} onClick={() => setFilter(state)}>
+              {state} · {list.length}
+              <strong>{fmt(weight, 1)}%</strong>
+              <span>
+                <i style={{ width: `${weight}%` }} />
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <small className="flow-hint">
+        Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
+      </small>
       {matches.map((s) => {
         const th = book.theses[s.id] ?? blank
         return (
@@ -410,10 +470,10 @@ export function ThesisList({ book, stats, open }: View) {
     </section>
   )
 }
-export function Risk({ stats, open }: View) {
-  const [shock, setShock] = useState(-15),
-    [usd, setUsd] = useState(-5),
-    [sector, setSector] = useState('Tutti')
+export function Risk({ stats, open, initial }: View & { initial?: { sector: string; move: number } }) {
+  const [shock, setShock] = useState(initial?.move ?? -15),
+    [usd, setUsd] = useState(initial ? 0 : -5),
+    [sector, setSector] = useState(initial?.sector ?? 'Tutti')
   const rows = stress(stats.rows, sector, shock, usd).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
   const impact = total(rows.map((s) => s.impact))
   return (
@@ -435,7 +495,7 @@ export function Risk({ stats, open }: View) {
         />
         <Metric name="Valore dopo lo shock" value={eur(stats.nav + impact)} />
       </div>
-      <div className="split">
+      <div className="split risk-lab">
         <section className="panel pad">
           <h2>
             <TriangleAlert /> Stress test
@@ -443,24 +503,39 @@ export function Risk({ stats, open }: View) {
           <label>
             Settore colpito
             <select value={sector} onChange={(e) => setSector(e.target.value)}>
-              {['Tutti', ...new Set(rows.map((s) => s.sector))].map((k) => (
+              {Array.from(new Set(['Tutti', ...stats.rows.map((s) => s.sector)])).map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
           </label>
+          <StressMap
+            {...{ stats, sector, shock, usd, impact }}
+            onMove={(price, dollar) => {
+              setShock(price)
+              setUsd(dollar)
+            }}
+          />
           <label>
-            Shock sui prezzi locali · {shock}%
+            Shock sui prezzi locali · {pct(shock)}
             <input
               type="range"
               min="-60"
               max="60"
+              step="0.5"
               value={shock}
               onChange={(e) => setShock(+e.target.value)}
             />
           </label>
           <label>
-            Valore del dollaro in EUR · {usd}%
-            <input type="range" min="-30" max="30" value={usd} onChange={(e) => setUsd(+e.target.value)} />
+            Valore del dollaro in EUR · {pct(usd)}
+            <input
+              type="range"
+              min="-30"
+              max="30"
+              step="0.5"
+              value={usd}
+              onChange={(e) => setUsd(+e.target.value)}
+            />
           </label>
           <p>
             Lo shock valutario si applica a tutti i titoli in USD, anche fuori dal settore selezionato. Gli
@@ -482,7 +557,14 @@ export function Risk({ stats, open }: View) {
             <h2>Impatto per posizione</h2>
           </div>
           {rows.map((s) => (
-            <button className="risk-row" key={s.id} onClick={() => open(s)}>
+            <button
+              className="risk-row"
+              key={s.id}
+              onClick={() => open(s)}
+              style={{
+                backgroundImage: `linear-gradient(to right, ${s.impact < 0 ? '#fb557625' : '#39efba25'} ${(100 * Math.abs(s.impact)) / (Math.abs(rows[0].impact) || 1)}%, transparent 0)`,
+              }}
+            >
               <Instrument s={s} />
               <b className={tone(s.impact)}>{signed(s.impact)} €</b>
               <span>{eur(s.value + s.impact)}</span>
@@ -495,6 +577,8 @@ export function Risk({ stats, open }: View) {
 }
 export function Macro({
   series,
+  macroKey,
+  setMacroKey,
   refresh,
   status,
   stats,
@@ -503,6 +587,8 @@ export function Macro({
   calendar,
 }: {
   series: typeof ecb
+  macroKey?: string
+  setMacroKey: (key: string) => void
   refresh: () => void
   status: string
   stats: Analysis
@@ -522,6 +608,7 @@ export function Macro({
           </button>
         )}
       </div>
+      <MacroScope {...{ series, stats }} selected={macroKey} setSelected={setMacroKey} />
       <MacroIntel {...{ series, news, stats }} />
       {!device && location.protocol !== 'file:' && (
         <>
@@ -530,52 +617,6 @@ export function Macro({
         </>
       )}
       {economic && <Events />}
-      <div className="macrogrid">
-        {series.map(({ name, key, unit, points }, i) => {
-          const last = points.at(-1)!,
-            prev = points.at(-2)!,
-            delta = (last.value - prev.value) * (unit === '%' ? 100 : 1)
-          const text = [
-            `Se il dollaro perde l’1% in euro: ${eur(-stats.usd * 0.01)} sui soli titoli in USD, a prezzi locali invariati.`,
-            'Tasso sui depositi delle banche presso la BCE. Sono riportate le date di variazione.',
-            'Rendimento spot a dieci anni dei governativi AAA in euro. Un riferimento per i tassi di sconto.',
-            'Variazione annua dei prezzi al consumo armonizzati, area euro. Frequenza mensile.',
-            'Sterline per euro. Distinguere valuta di negoziazione e valuta dei ricavi.',
-            'Franchi per euro. Verificare la valuta contabile delle partecipate svizzere.',
-          ][i]
-          return (
-            <section className="panel pad" key={key}>
-              <div className="panel-title">
-                <h2>
-                  <Landmark />
-                  {name}
-                </h2>
-                <a
-                  href={`https://data.ecb.europa.eu/data/datasets/${key.split('/')[0]}/${key.replace('/', '.')}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={'Fonte BCE ' + name}
-                >
-                  <ExternalLink size={16} />
-                </a>
-              </div>
-              <div className="macroval">
-                {fmt(last.value, unit === '%' ? 2 : 4)} {unit}
-                <small className={tone(delta)}>
-                  {unit === '%' ? signed(delta) + ' pb' : (delta > 0 ? '+' : '') + fmt(delta, 4)} vs prec.
-                </small>
-              </div>
-              <Spark data={points.map((p) => p.value)} up={last.value >= points[0].value} />
-              <div className="statusrow">
-                <small>{points[0].date}</small>
-                <small>{points.length} rilevazioni</small>
-                <small>{last.date}</small>
-              </div>
-              <p>{text}</p>
-            </section>
-          )
-        })}
-      </div>
       <section className="panel lower">
         <div className="panel-title">
           <h2>Comunicati ufficiali</h2>
@@ -614,7 +655,10 @@ export function Macro({
 export function Journal({ book, trade }: { book: Book; trade: () => void }) {
   const [month, setMonth] = useState(''),
     [tactical, setTactical] = useState(false)
-  const trades = book.trades.filter((t) => t.date.startsWith(month) && (!tactical || t.tactical))
+  const scope = book.trades.filter((t) => !tactical || t.tactical)
+  const months = cashMonths(scope)
+  const peak = Math.max(1, ...months.map(([, cash]) => Math.abs(cash)))
+  const trades = scope.filter((t) => t.date.startsWith(month))
   return (
     <>
       <div className="metrics panel">
@@ -634,15 +678,46 @@ export function Journal({ book, trade }: { book: Book; trade: () => void }) {
         <Metric name="Operazioni" value={trades.length} />
       </div>
       <section className="panel">
+        {months.length > 0 && (
+          <div className="cash-strip" role="group" aria-label="Flussi mensili in euro">
+            {months.map(([key, cash]) => (
+              <button
+                key={key}
+                aria-pressed={month === key}
+                onClick={() => setMonth(month === key ? '' : key)}
+              >
+                <small>{key}</small>
+                <span>
+                  <i
+                    className={tone(cash)}
+                    style={{
+                      height: `${(Math.abs(cash) / peak) * 50}%`,
+                      bottom: cash >= 0 ? '50%' : 'auto',
+                      top: cash < 0 ? '50%' : 'auto',
+                    }}
+                  />
+                </span>
+                {signed(cash)} €
+              </button>
+            ))}
+          </div>
+        )}
         <div className="filters">
           <select aria-label="Mese" value={month} onChange={(e) => setMonth(e.target.value)}>
             <option value="">Tutti i mesi</option>
-            {Array.from(new Set(book.trades.map((t) => t.date.slice(0, 7)))).map((m) => (
+            {months.map(([m]) => (
               <option key={m}>{m}</option>
             ))}
           </select>
           <label className="check">
-            <input type="checkbox" checked={tactical} onChange={(e) => setTactical(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={tactical}
+              onChange={(e) => {
+                setTactical(e.target.checked)
+                setMonth('')
+              }}
+            />
             Solo tattiche
           </label>
           <button

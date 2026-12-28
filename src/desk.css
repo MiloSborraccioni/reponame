@@ -27,8 +27,7 @@
   justify-content: space-between;
   gap: 10px;
 }
-.desk-eye,
-.weight-dial span {
+.desk-eye {
   font: 500 12px var(--mono);
   text-transform: uppercase;
   letter-spacing: 1.1px;
@@ -49,39 +48,10 @@
   color: var(--sub);
   gap: 4px;
 }
-.weight-dial {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 108px;
-  aspect-ratio: 1;
-  gap: 2px;
-  background: radial-gradient(#13b6d41a, transparent 70%);
-}
-.weight-dial svg {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
-  fill: none;
-  stroke: #4ceaff99;
-}
-.weight-dial circle:nth-child(2) {
-  stroke: #225169;
-}
-.weight-dial circle:last-child {
-  stroke: var(--cyan);
-  filter: drop-shadow(0 0 3px #4ceaff99);
-}
-.weight-dial span {
-  max-width: 68%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.weight-dial b {
-  font-size: 17px;
+.simulation .text-button {
+  min-height: 44px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 .measure,
 .desk-modes {
@@ -268,6 +238,33 @@
   background: #152e42;
   color: #ddf2ff;
 }
+.desk-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 20px;
+  gap: 8px;
+}
+.desk-links button {
+  min-height: 72px;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  justify-content: flex-start;
+  text-align: left;
+  border: 1px solid #24516a;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #0f374b88, #0a1b2b);
+  overflow-wrap: anywhere;
+}
+.desk-links svg {
+  color: var(--cyan);
+  width: 19px;
+}
+.desk-links small {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 400;
+}
 .pair > small,
 .sim-scope {
   margin: 18px 0 12px;
@@ -332,12 +329,10 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .tile,
-  .weight-dial circle {
+  .tile {
     transition:
       filter 0.15s,
-      box-shadow 0.15s,
-      stroke-dasharray 0.35s;
+      box-shadow 0.15s;
   }
   .instrument-focus,
   .pair,
@@ -377,15 +372,6 @@
   }
   .desk-gain {
     font-size: 11px;
-  }
-  .weight-dial {
-    width: 82px;
-  }
-  .weight-dial b {
-    font-size: 14px;
-  }
-  .weight-dial span {
-    font-size: 10px;
   }
   .desk-eye {
     min-height: 26px;
@@ -450,6 +436,13 @@
   .focus-actions {
     margin-top: 6px;
   }
+  .desk-links {
+    margin-top: 10px;
+  }
+  .desk-links button {
+    min-height: 58px;
+    padding: 7px;
+  }
   .sim-scope,
   .shock,
   .simulation > small,
@@ -472,9 +465,6 @@
   }
   .tile b {
     font-size: 11px;
-  }
-  .weight-dial {
-    width: 70px;
   }
   .desk-head .amount {
     font-size: 23px;

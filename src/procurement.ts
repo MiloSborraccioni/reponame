@@ -25,6 +25,19 @@ We need Live (Delayed) REST quotes (/real-time with multiple symbols, close, pre
 
 Please confirm whether Commercial Internal Use covers server-side calls, short-lived in-memory caching (up to one hour for statements), private display and calculated portfolio values. Does the corporate server download add-on apply? Please itemise exchange fees, professional user fees, quotas, hosting/IP restrictions, trial terms, cancellation and the total monthly price.`
 
+export const factsetRequest = `Subject: EU and US equities – professional trial for an internal investment application
+
+Please quote a server-to-server API trial for an investment holding company, one professional user, private web and mobile display, cloud hosting and internal calculations. No redistribution, automated execution or external AI processing. We do not need a desktop-only subscription.
+
+Please price these modules separately and provide sample JSON:
+1. Real-Time Quotes v4: notation/cross-reference/list-by-isin and prices/composite/get. Confirm active EUR/USD listings, MIC, local ticker, currency and price unit, notation ID, regional FSYM ID, last trade and Level 1 bid/ask timestamps. Specify delayed vs real-time rights per venue.
+2. FactSet Estimates v2: rolling-consensus for EPS, sales and EBITDA. Include fiscal period ends, contributor counts and point-in-time snapshots for 30/90-day revisions on the same fiscal years.
+3. FactSet Prices v1: daily split-adjusted prices and volumes for liquidity calculations. Confirm volume units, trading calendar and regional versus venue-specific data.
+
+Please test European secondary listings, smaller European issuers and US ADRs, confirming any gaps by instrument, exchange and metric. Confirm authentication via username-serial and API key, hosting and IP restrictions, professional display and non-display rights, request quotas, exchange fees and total annual cost including minimum term and cancellation.
+
+Please quote Fundamentals and geographic segments separately as potential future extensions.`
+
 export const calendarRequest = `Subject: Economic Calendar REST API – internal commercial use
 
 Please quote a trial and the lowest suitable commercial license for a private web and mobile app used internally by an investment holding company. We need the Trading Economics Economic Calendar REST API (GET /calendar/country/{country}/{start}/{end}, JSON, lang=it, Authorization header) with actual, economist consensus (Forecast), previous and revised figures, importance, release time and source.

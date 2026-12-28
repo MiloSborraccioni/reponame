@@ -46,6 +46,7 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { listing } from './market'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
@@ -99,11 +100,11 @@ function initial(): Book {
   return sample()
 }
 
-function Tape({ series, go }: { series: typeof ecb; go: () => void }) {
+function Tape({ series, go }: { series: typeof ecb; go: (key?: string) => void }) {
   return (
     <div className="tape">
       <div className="wrap">
-        <button className="source" onClick={go}>
+        <button className="source" onClick={() => go()}>
           <i /> BCE
         </button>
         {series.map((s) => {
@@ -112,7 +113,11 @@ function Tape({ series, go }: { series: typeof ecb; go: () => void }) {
           const rate = s.unit === '%',
             delta = rate ? (value - prev) * 100 : (value / prev - 1) * 100
           return (
-            <button key={s.key} onClick={go} title={`${date} · variazione dalla rilevazione precedente`}>
+            <button
+              key={s.key}
+              onClick={() => go(s.key)}
+              title={`${date} · variazione dalla rilevazione precedente`}
+            >
               <span>{s.name}</span>
               <b>
                 {fmt(value, rate ? 2 : 4)}
@@ -222,6 +227,10 @@ function App({ first }: { first: Book }) {
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [radarCodes, setRadarCodes] = useState<string[]>()
+  const [shock, setShock] = useState<{ sector: string; move: number }>()
+  const [valuation, setValuation] = useState<string>()
+  const [macroKey, setMacroKey] = useState<string>()
   const [series, setSeries] = useState(ecb),
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
@@ -233,6 +242,10 @@ function App({ first }: { first: Book }) {
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
+    setShock(undefined)
+    setValuation(undefined)
+    setMacroKey(undefined)
+    setRadarCodes(undefined)
     if (i === 7) setMarketTab(tab)
     show(null)
     // Wait for the dialog to restore focus before positioning the new page on iOS.
@@ -393,7 +406,13 @@ function App({ first }: { first: Book }) {
           </div>
         </div>
       </header>
-      <Tape series={series} go={() => go(4)} />
+      <Tape
+        series={series}
+        go={(key) => {
+          go(4)
+          setMacroKey(key)
+        }}
+      />
       <main className="wrap" key={page}>
         <div className="page-heading">
           <div className="title">
@@ -445,6 +464,22 @@ function App({ first }: { first: Book }) {
               hidden={hidden}
               toggle={() => setHidden(!hidden)}
               open={open}
+              stress={(sector, move) => {
+                go(3)
+                setShock({ sector, move })
+              }}
+              estimate={(s) => {
+                go(6)
+                setValuation(s.id)
+              }}
+              macro={() => go(4)}
+              analyst={() => go(8)}
+              radarDemo={book.demo && !access.market}
+              radar={(selected, peer) => {
+                go(7, 'Radar')
+                const ticker = (s: Position) => feed.active?.mapping[s.id] ?? listing(s)
+                setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
+              }}
               trade={(s) => {
                 setSymbol(s.id)
                 show('Operazione')
@@ -503,19 +538,22 @@ function App({ first }: { first: Book }) {
           </>
         )}
         {page === 2 && <ThesisList {...view} />}
-        {page === 3 && <Risk {...view} />}
+        {page === 3 && <Risk {...view} initial={shock} />}
         {page === 4 && (
           <Macro
             {...{ series, refresh, status, stats, news }}
+            macroKey={macroKey}
+            setMacroKey={setMacroKey}
             economic={access.market}
             calendar={access.calendar}
           />
         )}
         {page === 5 && <Journal book={book} trade={trade} />}
-        {page === 6 && <Research {...props} rows={stats.rows} />}
+        {page === 6 && <Research {...props} rows={stats.rows} initial={valuation} />}
         {page === 7 && (
           <Markets
             initialTab={marketTab}
+            radarCodes={radarCodes}
             book={book}
             feed={feed}
             services={access}
