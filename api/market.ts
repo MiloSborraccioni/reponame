@@ -18,7 +18,10 @@ export async function GET(req: Request) {
     viewer.appVisibility === 'private'
       ? { privateOpening: true }
       : {}),
-    market: active && !!process.env.EODHD_API_TOKEN?.trim(),
+    market:
+      active &&
+      (viewer.simulated || viewer.appVisibility === 'private') &&
+      !!process.env.EODHD_API_TOKEN?.trim(),
     ai: active && !!openAIKey(),
     institutional: active && configured(),
     lseg: active && lsegConfigured(),
