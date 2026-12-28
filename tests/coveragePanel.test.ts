@@ -119,3 +119,35 @@ test('chiusura senza orario, periodi, zero notizie e dati mancanti distinti', ()
   data.issues.quote = 'Prezzo scaduto'
   assert.match(render(), /Prezzo scaduto/)
 })
+
+test('Milano mostra il prezzo indipendente dal punteggio nullo di EODHD', () => {
+  const item = items[0]
+  const data: Coverage = {
+    code: item.code,
+    checkedAt: Date.now(),
+    listing: null,
+    quote: null,
+    report: null,
+    history: null,
+    news: null,
+    earnings: null,
+    issues: { quote: 'Errore EODHD' },
+    milan: {
+      ...item,
+      unavailable: false,
+      quote: {
+        source: 'Euronext',
+        segment: 'MTAA',
+        code: item.code,
+        price: 17.24,
+        timestamp: Date.now(),
+        previous: null,
+      },
+    },
+  }
+  const html = renderToStaticMarkup(createElement(CoverageMetrics, { item, data }))
+  assert.match(html, /Euronext · ultimo scambio differito · MTAA/)
+  assert.match(html, /17,24 €/)
+  assert.match(html, /EODHD · 0\/6/)
+  assert.doesNotMatch(html, /Errore EODHD|Non trovato/)
+})

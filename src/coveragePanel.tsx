@@ -32,8 +32,14 @@ function differs(local?: string, published?: string | null) {
   return !!local && !!published && local !== published
 }
 
-function conflict(item: Item, { listing }: Coverage) {
-  return differs(item.isin, listing?.isin) || differs(item.currency, listing?.currency)
+function conflict(item: Item, { listing, milan }: Coverage) {
+  return (
+    differs(item.isin, listing?.isin) ||
+    differs(item.currency, listing?.currency) ||
+    differs(item.isin, milan?.isin) ||
+    differs(item.currency, milan?.currency) ||
+    differs(milan?.isin ?? undefined, listing?.isin)
+  )
 }
 
 export async function checkCoverage(
@@ -83,71 +89,117 @@ function comparison(local?: string, published?: string | null) {
 }
 
 export function CoverageMetrics({ item, data }: { item: Item; data: Coverage }) {
-  const { listing, report, quote, history, issues } = data
+  const { listing, report, quote, history, issues, milan } = data
+  const identity = milan ?? listing
+  const trade = milan?.quote
   const venue = item.code.split('.')[1] as keyof typeof venues
   const price = quote?.price.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
   return (
     <dl className="coverage-metrics">
       <div>
-        <dt>Nome EODHD</dt>
+        <dt>{milan ? 'Anagrafica · Milano' : 'Nome EODHD'}</dt>
         <dd>
-          <bdi>{listing?.name || report?.name || 'Non pubblicato'}</bdi>
+          <bdi>{identity?.name || report?.name || 'Non pubblicato'}</bdi>
         </dd>
       </div>
       <div>
         <dt>Listino · {venues[venue]}</dt>
-        <dd>{listing ? comparison(item.code, listing.code) : issues.listing || 'Non trovato'}</dd>
+        <dd>{identity ? comparison(item.code, identity.code) : issues.listing || 'Non trovato'}</dd>
       </div>
       <div>
         <dt>ISIN</dt>
-        <dd>{comparison(item.isin, listing?.isin)}</dd>
+        <dd>
+          {comparison(item.isin, identity?.isin)}
+          {differs(milan?.isin ?? undefined, listing?.isin) && (
+            <small className="red">EODHD: {listing?.isin}</small>
+          )}
+        </dd>
       </div>
       <div>
         <dt>Valuta</dt>
-        <dd>{comparison(item.currency, listing?.currency)}</dd>
-      </div>
-      <div>
-        <dt>Prezzo {quote && (quote.closeDate ? '· chiusura EOD' : '· differito')}</dt>
         <dd>
-          {quote ? (
-            <>
-              {price} {listing?.currency} ·{' '}
-              {quote.closeDate ? dateLabel(quote.closeDate) : `${clock.format(quote.timestamp)} Roma`}
-            </>
-          ) : (
-            <span className="amber">{issues.quote || 'Prezzo assente'}</span>
+          {comparison(item.currency, identity?.currency)}
+          {differs(milan?.currency, listing?.currency) && (
+            <small className="red">EODHD: {listing?.currency}</small>
           )}
         </dd>
       </div>
-      <div>
-        <dt>Storico</dt>
-        <dd>
-          {history
-            ? `${history.count} sedute${history.last ? ` · fino al ${dateLabel(history.last)}` : ''}`
-            : issues.history || 'Non disponibile'}
-        </dd>
-      </div>
-      <div>
-        <dt>Bilanci</dt>
-        <dd>
-          {report
-            ? `Trimestrali: ${report.quarterly} · Annuali: ${report.yearly}`
-            : issues.report || 'Non disponibili'}
-          {report && listing && report.name !== listing.name && (
-            <small>
-              <bdi>{report.name}</bdi>
-            </small>
-          )}
-        </dd>
-      </div>
-      <div>
-        <dt>Notizie</dt>
-        <dd>{data.news ?? issues.news ?? 'Non disponibili'}</dd>
-      </div>
-      <div>
-        <dt>Calendario utili</dt>
-        <dd>{data.earnings ?? issues.earnings ?? 'Non disponibile'}</dd>
-      </div>
+      {milan && (
+        <div className="coverage-trade">
+          <dt>Euronext · ultimo scambio differito {trade && `· ${trade.segment}`}</dt>
+          <dd>
+            {trade ? (
+              <>
+                <b>
+                  {trade.price.toLocaleString('it-IT', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 6,
+                  })}{' '}
+                  €
+                </b>{' '}
+                · {clock.format(trade.timestamp)} Roma
+              </>
+            ) : milan.unavailable ? (
+              'File Euronext non disponibile'
+            ) : (
+              'Nessuno scambio recente verificato'
+            )}
+          </dd>
+        </div>
+      )}
+      {milan && !available(data).some(Boolean) ? (
+        <div className="coverage-trade">
+          <dt>EODHD · 0/6</dt>
+          <dd>
+            Nessun dato EODHD per {item.code}. Il prezzo Euronext è indipendente da questi sei controlli.
+          </dd>
+        </div>
+      ) : (
+        <>
+          <div>
+            <dt>Prezzo EODHD {quote && (quote.closeDate ? '· chiusura EOD' : '· differito')}</dt>
+            <dd>
+              {quote ? (
+                <>
+                  {price} {listing?.currency} ·{' '}
+                  {quote.closeDate ? dateLabel(quote.closeDate) : `${clock.format(quote.timestamp)} Roma`}
+                </>
+              ) : (
+                <span className="amber">{issues.quote || 'Prezzo assente'}</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Storico</dt>
+            <dd>
+              {history
+                ? `${history.count} sedute${history.last ? ` · fino al ${dateLabel(history.last)}` : ''}`
+                : issues.history || 'Non disponibile'}
+            </dd>
+          </div>
+          <div>
+            <dt>Bilanci</dt>
+            <dd>
+              {report
+                ? `Trimestrali: ${report.quarterly} · Annuali: ${report.yearly}`
+                : issues.report || 'Non disponibili'}
+              {report && listing && report.name !== listing.name && (
+                <small>
+                  <bdi>{report.name}</bdi>
+                </small>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Notizie</dt>
+            <dd>{data.news ?? issues.news ?? 'Non disponibili'}</dd>
+          </div>
+          <div>
+            <dt>Calendario utili</dt>
+            <dd>{data.earnings ?? issues.earnings ?? 'Non disponibile'}</dd>
+          </div>
+        </>
+      )}
     </dl>
   )
 }
@@ -157,6 +209,7 @@ function status(item: Item, result: Results[string], pending: boolean) {
   if (result === undefined) return 'Non verificato'
   if (!result) return <span className="amber">Errore</span>
   if (conflict(item, result)) return <span className="red">Conflitto</span>
+  if (result.milan?.quote) return <span className="green">Euronext</span>
   if (!result.quote) return <span className="amber">Senza prezzo</span>
   if (result.quote.closeDate) return 'Chiusura EOD'
   if (!result.listing?.isin || !item.isin || !result.listing.currency) return 'Da confermare'
@@ -251,7 +304,7 @@ export function CoveragePanel({ items, disabled, onConflict }: Props) {
           )}
           {counts.length > 0 && (
             <>
-              <small>Titoli con dati per modulo · {counts.length} in esame</small>
+              <small>EODHD · titoli con dati per modulo · {counts.length} in esame</small>
               <dl className="coverage-counts">
                 {modules.map((name, i) => (
                   <div key={name}>
@@ -260,6 +313,16 @@ export function CoveragePanel({ items, disabled, onConflict }: Props) {
                   </div>
                 ))}
               </dl>
+              {items.some((item) => results[item.code]?.milan) && (
+                <small>
+                  Milano ·{' '}
+                  {
+                    items.filter((item) => results[item.code]?.milan?.quote && !conflicts.includes(item.code))
+                      .length
+                  }{' '}
+                  prezzi Euronext differiti, esclusi dai punteggi EODHD.
+                </small>
+              )}
             </>
           )}
           {(counts.length > 0 || conflicts.length > 0) && (
