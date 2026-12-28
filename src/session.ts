@@ -9,7 +9,7 @@ import {
   type Quote,
   type QuoteMap,
 } from './market.ts'
-import { regularTime } from './marketHours.ts'
+import { openingTime, regularTime } from './marketHours.ts'
 import type { Bar } from './priceHistory.ts'
 
 // A close is a reference, never a live price. Do not silently skip a missing
@@ -22,15 +22,40 @@ export function lastSession(code: string, now: number) {
     hourCycle: 'h23',
   })
   let t = Date.parse(date)
-  if (clock < (us ? '09:30' : '09:00') || regularTime(code, now)) t -= 86400000
+  if (clock < openingTime(code) || regularTime(code, now)) t -= 86400000
   for (let i = 0; i < 10; i++, t -= 86400000) {
     if (regularTime(code, t + (us ? 15 : 10) * 3600000)) return new Date(t).toISOString().slice(0, 10)
   }
   return ''
 }
 
-export type Reference = Pick<Bar, 'date' | 'close'>
-export type SessionData = { bars: Record<string, Reference[]>; ticks: Quote[] }
+export type Reference = Pick<Bar, 'date' | 'close'> & {
+  source?: 'Eulerpool'
+  isin?: string
+  indicative?: number
+}
+export type SessionData = {
+  bars: Record<string, Reference[]>
+  ticks: Quote[]
+  fx?: FxTick
+  issues?: Record<string, string>
+}
+
+export function sessionDates(code: string, now: number) {
+  const live = regularTime(code, now)
+  const date = live ? marketDate(code, now) : lastSession(code, now)
+  const prior = lastSession(code, Date.parse(date) - 2 * 3600000)
+  return { live, date, prior }
+}
+export function referenceAt(bars: Reference[], date: string, isin?: string) {
+  const hits = bars.filter((b) => b.date === date)
+  if (hits.length !== 1) return
+  const bar = hits[0]
+  if (bar.source === 'Eulerpool' && (!bar.isin || (isin && isin !== bar.isin))) return
+  return bar
+}
+export const validPrice = (price: unknown): price is number =>
+  typeof price === 'number' && Number.isFinite(price) && price > 0 && price <= 1e12
 export type Move = {
   date: string
   price: number
@@ -51,6 +76,11 @@ export function sessionReport(
 ) {
   const moves = new Map<string, Move>()
   const gaps = new Map<string, string>()
+  const provisional = new Map<string, { price: number; date: string; change?: number }>()
+  const reasons = new Set<string>()
+  const conversion = [fx, data.fx]
+    .filter((t): t is FxTick => !!t && freshFx(t, now))
+    .sort((a, b) => b.timestamp - a.timestamp)[0]
   for (const s of stats.rows) {
     if (book.demo && s.change != null) {
       moves.set(s.id, {
@@ -69,8 +99,7 @@ export function sessionReport(
       skip('Verifica il codice del listino')
       continue
     }
-    const live = regularTime(code, now)
-    const date = live ? marketDate(code, now) : lastSession(code, now)
+    const { live, date, prior } = sessionDates(code, now)
     const tick = data.ticks
       .filter(
         (q) =>
@@ -85,37 +114,47 @@ export function sessionReport(
       continue
     }
     const bars = data.bars[code] ?? []
-    const pick = (day: string) => {
-      const hits = bars.filter((b) => b.date === day)
-      return hits.length === 1 ? hits[0].close : null
-    }
-    const price = live ? tick.price : pick(date)
-    // 22:00 UTC of the preceding day is after both markets' closes.
-    const prior = lastSession(code, Date.parse(date) - 2 * 3600000)
-    const previous = live && !tick.source && tick.previous != null ? tick.previous : pick(prior)
+    const last = referenceAt(bars, date, s.isin)
+    const before = referenceAt(bars, prior, s.isin)
+    const price = live ? tick.price : last?.close
+    const fromQuote = live && !tick.source && validPrice(tick.previous)
+    const previous = fromQuote ? tick.previous : before?.close
     if (!calendarDate(date) || date < priceFloor(book, s)) {
       skip('Data precedente alla posizione')
       continue
     }
-    if (!price || !Number.isFinite(price) || price <= 0 || price > 1e12) {
-      skip('Chiusura non ancora disponibile')
+    if (!validPrice(price)) {
+      if (!live && last?.source === 'Eulerpool' && validPrice(last.indicative)) {
+        provisional.set(s.id, {
+          price: last.indicative,
+          date,
+          change:
+            validPrice(previous) && before?.source === last.source
+              ? (last.indicative / previous - 1) * 100
+              : undefined,
+        })
+      }
+      skip(`Chiusura del ${date} non ancora disponibile`)
       continue
     }
-    if (!previous || !Number.isFinite(previous) || previous <= 0 || previous > 1e12) {
-      skip('Manca la chiusura precedente')
+    if (!validPrice(previous) || (!live && before?.source !== last?.source)) {
+      skip(`Manca la chiusura precedente del ${prior}`)
       continue
     }
-    const rate = s.currency === 'EUR' ? 1 : fx && freshFx(fx, now) ? fx.rate : undefined
+    const rate = s.currency === 'EUR' ? 1 : conversion?.rate
     const traded =
       (book.quantityChangeDate && book.quantityChangeDate >= date) ||
       (s.opened && s.opened >= date) ||
       book.trades.some((t) => t.type !== 'Dividendo' && t.date >= date)
+    if (!rate) reasons.add('Cambio EUR/USD entro 15 min mancante')
+    if (traded) reasons.add('Quantità cambiate durante o dopo la seduta')
+    const reference = fromQuote ? 'EODHD' : (before?.source ?? 'EODHD')
     moves.set(s.id, {
       date,
       price,
       previous,
       change: (price / previous - 1) * 100,
-      source: live ? (tick.source ?? 'EODHD') : 'Chiusura EODHD',
+      source: live ? `${tick.source ?? 'EODHD'} · rif. ${reference}` : `Chiusura ${reference}`,
       at: live ? tick.timestamp : undefined,
       amount: rate && !traded ? ((price - previous) * s.quantity) / rate : undefined,
     })
@@ -130,7 +169,7 @@ export function sessionReport(
         stats.rows.map(
           (s) =>
             (s.quantity * moves.get(s.id)!.previous) /
-            (s.currency === 'USD' ? (book.demo ? book.fx : fx!.rate) : 1),
+            (s.currency === 'USD' ? (book.demo ? book.fx : conversion!.rate) : 1),
         ),
       )
     : 0
@@ -143,12 +182,33 @@ export function sessionReport(
         : values.some((v) => v.at)
           ? 'Intraday e chiusure'
           : 'Chiusura'
+  if (gaps.size)
+    reasons.add(`${gaps.size} ${gaps.size === 1 ? 'variazione da verificare' : 'variazioni da verificare'}`)
+  if (dates.size > 1) reasons.add('Sedute di date diverse')
+  const known = dates.size === 1 ? values.flatMap((v) => (v.amount == null ? [] : [v.amount])) : []
   return {
     moves,
     gaps,
+    provisional,
+    conversion,
+    reasons: [...reasons],
+    partial: !complete && known.length ? { amount: total(known), count: known.length } : null,
     amount,
     change: amount != null && base > 0 ? (amount / base) * 100 : null,
     kind,
     date: dates.size === 1 ? values[0].date : '',
+  }
+}
+
+// Overlay only the session columns. Prices, book value and cost remain those
+// of the separately authorised valuation feed.
+export function withSession(stats: Analysis, report: ReturnType<typeof sessionReport>): Analysis {
+  return {
+    ...stats,
+    day: report.amount,
+    rows: stats.rows.map((s) => {
+      const move = report.moves.get(s.id)
+      return { ...s, change: move?.change, dayEUR: report.date ? move?.amount : undefined }
+    }),
   }
 }

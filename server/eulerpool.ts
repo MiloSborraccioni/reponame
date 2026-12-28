@@ -14,6 +14,7 @@ import { eulerDirectory, type Equity } from './directory.ts'
 import { estimated, historicalRow, recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
 import { eodToken, eulerToken } from './credentials.ts'
+import { regularTime } from '../src/marketHours.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -174,9 +175,9 @@ function tradeTime(r: Row) {
   return timestamp
 }
 
-function tradeSession(r: Row, timestamp: number, us: boolean): NonNullable<Quote['session']> {
-  // Classify the print, not the request. European venues share the same core
-  // window in Rome time (08:00–16:30 in Lisbon); don't infer extended EU sessions.
+function tradeSession(r: Row, timestamp: number, code: string): NonNullable<Quote['session']> {
+  const us = code.endsWith('.US')
+  // Classify the print using the venue's own window, not the request time.
   const clock = new Intl.DateTimeFormat('en-GB', {
     timeZone: us ? 'America/New_York' : 'Europe/Rome',
     weekday: 'short',
@@ -204,7 +205,7 @@ function tradeSession(r: Row, timestamp: number, us: boolean): NonNullable<Quote
     extended = true
   }
   if (!us) {
-    if (extended || minute < 9 * 60 || minute >= 17 * 60 + 30) throw unknown
+    if (extended || !regularTime(code, timestamp)) throw unknown
     return 'open'
   }
   if (minute < 4 * 60 || minute >= 20 * 60) throw unknown
@@ -231,7 +232,7 @@ export async function eulerTrade(code: string): Promise<Quote> {
   const price = number(r.price)
   if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo dello scambio non valido.')
   const timestamp = tradeTime(r)
-  const session = tradeSession(r, timestamp, us)
+  const session = tradeSession(r, timestamp, code)
   return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
 }
 
@@ -326,6 +327,32 @@ function bars(item: Equity, candles: unknown, today: string) {
       return { ...r, date: candleDate(r, today) }
     })
     .sort((a, b) => b.date.localeCompare(a.date))
+}
+
+// Keep the original listing (including secondary listings) and native currency.
+// An unfinished bar is useful as context but is never a definitive reference.
+export async function eulerSession(code: string) {
+  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
+  const item = listing(code)
+  const today = marketDate(code, Date.now())
+  const series = bars(item, await load('candles', item, 'fresh'), today)
+  return series.slice(0, 10).map((bar) => {
+    const price = number(bar.close)
+    const usable =
+      bar.currency === item.currency &&
+      !estimated(bar) &&
+      price !== null &&
+      price > 0 &&
+      price <= 1e12 &&
+      series.filter((other) => other.date === bar.date).length === 1
+    return {
+      date: bar.date,
+      close: usable && bar.final === true ? price : null,
+      ...(usable && bar.final === false && { indicative: price }),
+      source: 'Eulerpool' as const,
+      isin: item.isin,
+    }
+  })
 }
 
 // Manual diagnostic only: one fresh native-symbol request, no screen, fallback

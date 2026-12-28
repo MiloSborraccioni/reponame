@@ -378,7 +378,7 @@ function App({ first }: { first: Book }) {
     [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
-  const session = useSession(book, stats, feed, access.market && !accessIssue)
+  const session = useSession(book, stats, feed, access.market && !accessIssue, access.eulerpool && !accessIssue)
   function chart(id: string) {
     selectChart(id || undefined)
     go(12)

@@ -1,4 +1,6 @@
 import {
+  freshFx,
+  intradayQuote,
   validCode,
   validLookup,
   marketDate,
@@ -371,12 +373,32 @@ function delayed(codes: string[]) {
   )
 }
 
+// A one-off conversion for the session only. Never update the ledger FX rate.
+export function sessionFx() {
+  return load('real-time/EURUSD.FOREX', {}, 30000, (data) => {
+    const quotes = parseQuotes(data, ['EURUSD.FOREX'])
+    if (quotes.length !== 1) throw new ProviderError(422)
+    const tick = { rate: quotes[0].price, timestamp: quotes[0].timestamp }
+    if (!freshFx(tick, Date.now()) || tick.rate < 0.1 || tick.rate > 10 || tick.timestamp > Date.now())
+      throw new ProviderError(422)
+    return tick
+  })
+}
+
+export function sessionQuote(code: string) {
+  if (!validCode(code)) throw new ProviderError(400)
+  return load(`real-time/${code}`, {}, 0, (data) => {
+    const quotes = parseQuotes(data, [code])
+    return quotes.length === 1 && intradayQuote(quotes[0], Date.now()) ? quotes[0] : null
+  })
+}
+
 // Keep the last unadjusted close separate from the dividend/split adjusted series.
 // A session date is not an observed trade time.
-function daily(code: string, full: boolean) {
+function daily(code: string, full: boolean, ttl = 900000) {
   const to = marketDate(code, Date.now())
   const from = monthsBefore(to, full ? 62 : 1)
-  return load(`eod/${code}`, { from, to, period: 'd', order: 'a' }, 900000, (data) => {
+  return load(`eod/${code}`, { from, to, period: 'd', order: 'a' }, ttl, (data) => {
     if (!Array.isArray(data)) throw Error()
     let close: Quote | null = null
     const references = new Map<string, number | null>()
@@ -386,7 +408,15 @@ function daily(code: string, full: boolean) {
       const date = sessionDate(r.date)
       // Session comparisons use raw closes even when adjusted history is missing.
       // Preserve ambiguous dates as gaps rather than choosing a duplicate.
-      if (!full && date >= from && date <= to) references.set(date, references.has(date) ? null : price)
+      if (!full && date >= from && date <= to) {
+        const invalid =
+          references.has(date) ||
+          estimated(r) ||
+          r.final === false ||
+          (r.code != null && r.code !== code && r.code !== code.split('.')[0]) ||
+          (r.currency != null && r.currency !== (code.endsWith('.US') ? 'USD' : 'EUR'))
+        references.set(date, invalid ? null : price)
+      }
       if (
         date >= from &&
         date <= to &&
@@ -403,9 +433,14 @@ function daily(code: string, full: boolean) {
       references: [...references.keys()]
         .sort()
         .slice(-10)
-        .map((date) => ({ date, close: references.get(date) })),
+        .map((date) => ({ date, close: references.get(date) ?? null })),
     }
   })
+}
+
+export async function eodSession(code: string) {
+  if (!validCode(code)) throw new ProviderError(400)
+  return (await daily(code, false, 0)).references
 }
 
 const fatal = (e: unknown): e is ProviderError =>
@@ -647,7 +682,7 @@ export function marketQuery(input: unknown) {
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
   if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
   if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
-  if (action === 'session' && validCode(code)) return daily(code, false).then(({ references }) => references)
+  if (action === 'session' && validCode(code)) return eodSession(code)
   if (
     action === 'quotes' &&
     Array.isArray(codes) &&

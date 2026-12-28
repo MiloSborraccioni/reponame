@@ -1,0 +1,160 @@
+import { freshFx, intradayQuote, matchesPosition, type FxTick, type Quote } from './market.ts'
+import type { Position } from './book.ts'
+import { marketData, MarketError, minutes } from './marketData.ts'
+import { referenceAt, sessionDates, validPrice, type Reference, type SessionData } from './session.ts'
+
+type Provider = 'Eulerpool' | 'EODHD'
+type Observation = { code: string; bars?: Reference[]; tick?: Quote; issue?: string; status?: number }
+type Request = {
+  positions: Map<string, Position>
+  eod: boolean
+  euler: boolean
+  ticks: Quote[]
+  needFx: boolean
+  signal: AbortSignal
+}
+
+// One explicitly requested snapshot. Only send symbols, not the local holdings.
+export async function recoverSession({ positions, eod, euler, ticks, needFx, signal }: Request) {
+  const codes = [...positions.keys()]
+  const now = Date.now()
+  const calendar = new Map(codes.map((code) => [code, sessionDates(code, now)]))
+  const bars: SessionData['bars'] = {}
+  const issues: Record<string, string> = {}
+  const notes = new Set<string>()
+  const paused = new Set<Provider>()
+  let stop = false
+  const received: Quote[] = []
+  let fx: FxTick | undefined
+  const available = (source: Provider) =>
+    !stop && !paused.has(source) && (source === 'Eulerpool' ? euler : eod)
+  const warn = (code: string, reason: string) => {
+    issues[code] = [issues[code], reason].filter(Boolean).join(' · ')
+  }
+  function failure(error: unknown, source: Provider) {
+    signal.throwIfAborted()
+    if (error instanceof MarketError && [401, 402, 403, 429].includes(error.status)) stop = true
+    const reason = error instanceof MarketError ? error.message : 'Servizio non raggiungibile'
+    notes.add(`${source} · ${reason}`)
+  }
+  function quote(code: string) {
+    return [...ticks, ...received].find(
+      (q) => q.code === code && intradayQuote(q, Date.now()) && matchesPosition(q, positions.get(code)!),
+    )
+  }
+  function needed(code: string, trade: boolean) {
+    const { live } = calendar.get(code)!
+    const tick = live ? quote(code) : undefined
+    if (trade) return live && !tick
+    return !complete.has(code) && !(tick && !tick.source && validPrice(tick.previous))
+  }
+  const complete = new Set<string>()
+  function consider(code: string, source: Provider, rows: Reference[]) {
+    const { live, date, prior } = calendar.get(code)!
+    const { isin } = positions.get(code)!
+    if (
+      source === 'Eulerpool' &&
+      rows.some((r) => r.source !== source || !r.isin || (isin && r.isin !== isin))
+    ) {
+      warn(code, 'Eulerpool · ISIN non coerente')
+      return
+    }
+    const current = referenceAt(rows, date, isin)
+    const previous = referenceAt(rows, prior, isin)
+    if (validPrice(previous?.close) && (live || validPrice(current?.close))) {
+      // Never splice together closes from feeds with different split policies.
+      bars[code] = rows
+      complete.add(code)
+    } else {
+      if (!bars[code] || validPrice(current?.indicative)) bars[code] = rows
+      const latest = rows
+        .filter((r) => validPrice(r.close))
+        .map((r) => r.date)
+        .sort()
+        .at(-1)
+      warn(code, `${source} · ${latest ? `ultima chiusura ${latest}` : 'nessuna chiusura valida'}`)
+    }
+  }
+  async function group(source: Provider, trade: boolean, universe: string[]) {
+    const wanted = universe.filter((code) => needed(code, trade))
+    let denied = false
+    for (let i = 0; i < wanted.length && available(source) && !denied; i += 5) {
+      signal.throwIfAborted()
+      const batch = wanted.slice(i, i + 5)
+      try {
+        const results = await marketData<Observation[]>(
+          {
+            action: source === 'Eulerpool' ? 'eulerSessionGroup' : 'sessionGroup',
+            codes: batch,
+            trade,
+          },
+          signal,
+        )
+        for (const code of batch) {
+          const result = results.find((r) => r.code === code)
+          if (result?.status && [401, 402, 403, 429].includes(result.status)) {
+            if (result.status === 403) denied = true
+            else paused.add(source)
+            notes.add(result.issue || `${source} · richieste sospese`)
+          }
+          if (result?.issue) warn(code, result.issue)
+          else if (trade) {
+            const tick = result?.tick
+            if (
+              tick?.code === code &&
+              intradayQuote(tick, Date.now()) &&
+              matchesPosition(tick, positions.get(code)!)
+            )
+              received.push(tick)
+            else warn(code, `${source} · nessuno scambio valido entro 15 min`)
+          } else if (Array.isArray(result?.bars)) {
+            const { live, date } = calendar.get(code)!
+            // A bar fetched during the session cannot become the official close
+            // merely because the clock later passes the closing bell.
+            consider(
+              code,
+              source,
+              result.bars.filter((r) => !live || r.date < date),
+            )
+          } else warn(code, `${source} · dati assenti`)
+        }
+      } catch (error) {
+        failure(error, source)
+      }
+    }
+  }
+
+  const open = codes.filter((code) => needed(code, true))
+  if (eod && open.length) {
+    try {
+      const result = await minutes(open, signal)
+      received.push(...result.quotes.filter((q) => open.includes(q.code)))
+      if (result.paused) {
+        paused.add('EODHD')
+        notes.add(result.issue)
+      }
+      for (const code of open) if (!quote(code)) warn(code, result.issue || 'EODHD · minuto assente')
+    } catch (error) {
+      failure(error, 'EODHD')
+    }
+  }
+  const european = codes.filter((code) => !code.endsWith('.US'))
+  const american = codes.filter((code) => code.endsWith('.US'))
+  // One complete pair per listing. A 404, a delay, or a non-final candle
+  // sends just that listing to the other subscription.
+  await group('Eulerpool', true, open)
+  await group('EODHD', true, open)
+  await group('Eulerpool', false, european)
+  await group('EODHD', false, codes)
+  await group('Eulerpool', false, american)
+  if (needFx && available('EODHD')) {
+    try {
+      const tick = await marketData<FxTick>({ action: 'sessionFx' }, signal)
+      if (freshFx(tick, Date.now())) fx = tick
+    } catch (error) {
+      failure(error, 'EODHD')
+    }
+  }
+  signal.throwIfAborted()
+  return { bars, ticks: received, fx, issues, issue: [...notes].join(' · ') }
+}
