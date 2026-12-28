@@ -4,7 +4,14 @@ import { marketData, MarketError, minutes } from './marketData.ts'
 import { referenceAt, sessionDates, validPrice, type Reference, type SessionData } from './session.ts'
 
 type Provider = 'Eulerpool' | 'EODHD'
-type Observation = { code: string; bars?: Reference[]; tick?: Quote; issue?: string; status?: number }
+type Observation = {
+  code: string
+  isin?: string
+  bars?: Reference[]
+  tick?: Quote
+  issue?: string
+  status?: number
+}
 type Request = {
   positions: Map<string, Position>
   eod: boolean
@@ -23,6 +30,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
   const issues: Record<string, string> = {}
   const notes = new Set<string>()
   const paused = new Set<Provider>()
+  const conflicts = new Set<string>()
   let stop = false
   const received: Quote[] = []
   let fx: FxTick | undefined
@@ -43,6 +51,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
     )
   }
   function needed(code: string, trade: boolean) {
+    if (conflicts.has(code)) return false
     const { live } = calendar.get(code)!
     const tick = live ? quote(code) : undefined
     if (trade) return live && !tick
@@ -57,6 +66,7 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
       rows.some((r) => r.source !== source || !r.isin || (isin && r.isin !== isin))
     ) {
       warn(code, 'Eulerpool · ISIN non coerente')
+      conflicts.add(code)
       return
     }
     const current = referenceAt(rows, date, isin)
@@ -96,6 +106,11 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
             if (result.status === 403) denied = true
             else paused.add(source)
             notes.add(result.issue || `${source} · richieste sospese`)
+          }
+          const isin = positions.get(code)?.isin
+          if (isin && result?.isin && isin !== result.isin) {
+            conflicts.add(code)
+            continue
           }
           if (result?.issue) warn(code, result.issue)
           else if (trade) {
@@ -156,5 +171,5 @@ export async function recoverSession({ positions, eod, euler, ticks, needFx, sig
     }
   }
   signal.throwIfAborted()
-  return { bars, ticks: received, fx, issues, issue: [...notes].join(' · ') }
+  return { bars, ticks: received, fx, issues, conflicts: [...conflicts], issue: [...notes].join(' · ') }
 }

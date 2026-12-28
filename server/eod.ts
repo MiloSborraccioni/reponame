@@ -375,7 +375,7 @@ function delayed(codes: string[]) {
 
 // A one-off conversion for the session only. Never update the ledger FX rate.
 export function sessionFx() {
-  return load('real-time/EURUSD.FOREX', {}, 30000, (data) => {
+  return load('real-time/EURUSD.FOREX', {}, 0, (data) => {
     const quotes = parseQuotes(data, ['EURUSD.FOREX'])
     if (quotes.length !== 1) throw new ProviderError(422)
     const tick = { rate: quotes[0].price, timestamp: quotes[0].timestamp }
@@ -682,7 +682,7 @@ export function marketQuery(input: unknown) {
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
   if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
   if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
-  if (action === 'session' && validCode(code)) return eodSession(code)
+  if (action === 'session' && validCode(code)) return daily(code, false).then(({ references }) => references)
   if (
     action === 'quotes' &&
     Array.isArray(codes) &&

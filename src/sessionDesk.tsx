@@ -56,8 +56,10 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
   const [offset, rotate] = useState(0)
   const start = offset < unique.length ? offset : 0
   const batch = unique.slice(start, start + 15)
-  const incomplete = batch.filter((code) =>
-    stats.rows.some((s) => checked[s.id] === code && result.gaps.has(s.id)),
+  const incomplete = batch.filter(
+    (code) =>
+      !snapshot.conflicts?.includes(code) &&
+      stats.rows.some((s) => checked[s.id] === code && result.gaps.has(s.id)),
   )
   const hasUsd = stats.rows.some((s) => s.currency === 'USD')
   const needFx = eod && hasUsd && !feed.fx
@@ -83,6 +85,7 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, eod: boole
       })
       if (signal.aborted) return
       const merged: SessionData = {
+        conflicts: [...new Set([...(snapshot.conflicts ?? []), ...latest.conflicts])],
         bars: { ...snapshot.bars, ...latest.bars },
         ticks: [
           ...snapshot.ticks.filter((q) => !latest.ticks.some((t) => t.code === q.code)),

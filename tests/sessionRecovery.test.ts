@@ -7,6 +7,7 @@ import { recoverSession } from '../src/sessionRecovery.ts'
 import { eulerDirectory } from '../server/directory.ts'
 import { eulerSession, eulerTrade } from '../server/eulerpool.ts'
 import { eodSession, sessionFx, sessionQuote } from '../server/eod.ts'
+import { POST } from '../api/market.ts'
 
 const now = Date.parse('2026-12-28T18:24:00Z')
 const date = '2026-12-28'
@@ -198,4 +199,61 @@ test('risposte native: ISIN, valuta, finalità, date duplicate, età e simbolo d
   assert.deepEqual(await sessionFx(), { rate: 1.25, timestamp: now })
   payload = { ...quote, code: 'RRU.F', timestamp: now / 1000 - 901 }
   assert.equal(await sessionQuote('RRU.F'), null)
+})
+
+test('gruppi privati: limiti, identificazione della sede e 404 isolato senza dettagli sensibili', async (t) => {
+  const env = process.env
+  process.env = { ...env, EODHD_API_TOKEN: 'synthetic' }
+  t.after(() => {
+    process.env = env
+  })
+  let calls = 0
+  mock(t, (url) => {
+    calls++
+    if (url.includes('1ABB.MI')) return new Response('upstream-private', { status: 404 })
+    return Response.json(series('PRY.MI', false))
+  })
+  const send = (codes: string[], extra = {}, site = 'same-origin') =>
+    POST(
+      new Request('http://localhost/api/market', {
+        method: 'POST',
+        headers: { 'sec-fetch-site': site, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'sessionGroup', codes, trade: false, ...extra }),
+      }),
+    )
+  assert.equal((await send(['PRY.MI'], {}, 'cross-site')).status, 403)
+  for (const invalid of [[], ['PRY.MI', 'PRY.MI'], ['PRY.INVALID'], [...positions.keys()].slice(0, 6)])
+    assert.equal((await send(invalid)).status, 400)
+  assert.equal((await send(['PRY.MI'], { quantity: 3 })).status, 400)
+  assert.equal(calls, 0)
+  const response = await send(['PRY.MI', '1ABB.MI'])
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body[0].isin, 'IT0004176001')
+  assert.equal(body[0].bars.length, 2)
+  assert.equal(body[1].status, 404)
+  assert.equal(body[1].isin, 'CH0012221716')
+  assert.doesNotMatch(JSON.stringify(body), /synthetic|upstream-private/)
+  assert.equal(calls, 2)
+})
+
+test('un conflitto fra ISIN locale e sede non viene aggirato cambiando fonte', async (t) => {
+  let calls = 0
+  const code = 'PRY.MI'
+  const row = { ...positions.get(code)!, isin: item('1ABB.MI').isin }
+  mock(t, () => {
+    calls++
+    return Response.json([{ code, isin: item(code).isin, bars: series(code, true) }])
+  })
+  const result = await recoverSession({ ...request, positions: new Map([[code, row]]), needFx: false })
+  assert.equal(calls, 1)
+  const report = sessionReport(
+    book,
+    stats,
+    mapping,
+    { ...result, bars: { [code]: series(code, false) } },
+    now,
+  )
+  assert.match(report.gaps.get(row.id)!, /ISIN/)
+  assert.equal(report.moves.size, 0)
 })

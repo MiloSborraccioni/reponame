@@ -39,6 +39,7 @@ export type SessionData = {
   ticks: Quote[]
   fx?: FxTick
   issues?: Record<string, string>
+  conflicts?: string[]
 }
 
 export function sessionDates(code: string, now: number) {
@@ -97,6 +98,10 @@ export function sessionReport(
     const skip = (reason: string) => gaps.set(s.id, reason)
     if (!code) {
       skip('Verifica il codice del listino')
+      continue
+    }
+    if (data.conflicts?.includes(code)) {
+      skip('ISIN diverso dal catalogo: verifica il listino')
       continue
     }
     const { live, date, prior } = sessionDates(code, now)

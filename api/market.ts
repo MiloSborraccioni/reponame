@@ -10,6 +10,7 @@ import {
 } from '../server/eulerpool.ts'
 import { validCode } from '../src/market.ts'
 import { regularTime } from '../src/marketHours.ts'
+import { eulerDirectory } from '../server/directory.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
@@ -30,22 +31,24 @@ async function sessionGroup(codes: unknown, euler: boolean, trade: boolean) {
   if (euler ? !eulerConfigured() : !eodToken()) return error('Fonte non configurata.', 503)
   const results = await Promise.all(
     codes.map(async (code) => {
+      const isin = eulerDirectory(code.split('.')[1]).get(code)?.isin
       try {
         if (trade) {
           if (!regularTime(code, Date.now())) return { code, issue: 'Mercato chiuso' }
           const tick = await (euler ? eulerTrade(code) : sessionQuote(code))
-          return { code, tick }
+          return { code, isin, tick }
         }
         const bars = await (euler ? eulerSession(code) : eodSession(code))
-        return { code, bars }
+        return { code, isin, bars }
       } catch (e) {
         if (e instanceof EulerError || e instanceof ProviderError)
           return {
             code,
+            isin,
             issue: e.message,
             status: e instanceof EulerError ? (e.providerStatus ?? e.status) : e.status,
           }
-        return { code, issue: 'Risposta non disponibile' }
+        return { code, isin, issue: `${euler ? 'Eulerpool' : 'EODHD'} · risposta non disponibile` }
       }
     }),
   )
