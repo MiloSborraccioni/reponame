@@ -53,29 +53,21 @@ import { Modal, TradeForm, Dossier, DataForm } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Alerts, Metric, flag } from './panels'
 import './cockpit.css'
 import { Desk } from './desk'
+import { Skyline } from './skyline'
+import './navigation.css'
 
-const pages = [
-  'Panoramica',
-  'Portafoglio',
-  'Tesi',
-  'Rischio',
-  'Macro',
-  'Diario',
-  'Valutazioni',
-  'Mercati',
-  'Analista',
+const sections = [
+  { name: 'Panoramica', icon: LayoutDashboard, hint: 'Orbite e pesi' },
+  { name: 'Portafoglio', icon: BriefcaseBusiness, hint: 'Skyline' },
+  { name: 'Tesi', icon: FileText, hint: 'Dossier' },
+  { name: 'Rischio', icon: ShieldCheck, hint: 'Stress test' },
+  { name: 'Macro', icon: Globe2, hint: 'Onde BCE' },
+  { name: 'Diario', icon: BookOpen, hint: 'Cronologia' },
+  { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Scenari' },
+  { name: 'Mercati', icon: Orbit, hint: 'Atlante e listini' },
+  { name: 'Analista', icon: Sparkles, hint: 'Briefing' },
 ]
-const icons = [
-  LayoutDashboard,
-  BriefcaseBusiness,
-  FileText,
-  ShieldCheck,
-  Globe2,
-  BookOpen,
-  ChartNoAxesCombined,
-  Orbit,
-  Sparkles,
-]
+const pages = sections.map((s) => s.name)
 const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
 type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
@@ -400,7 +392,7 @@ function App({ first }: { first: Book }) {
           </button>
           <nav>
             {navigation.map((i) => {
-              const Icon = icons[i]
+              const Icon = sections[i].icon
               return (
                 <button key={i} className={page === i ? 'active' : ''} onClick={() => go(i)}>
                   <Icon size={16} />
@@ -560,6 +552,7 @@ function App({ first }: { first: Book }) {
         )}
         {page === 1 && (
           <>
+            <Skyline stats={stats} open={open} />
             <div className="panel metrics">
               <Metric name="Controvalore" value={eur(stats.nav)} />
               <Metric name="Carico a cambi costanti" value={eur(stats.basis)} />
@@ -648,17 +641,21 @@ function App({ first }: { first: Book }) {
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
           {dialog === 'Avvisi' && <Alerts {...view} />}
           {dialog === 'Menu' && (
-            <div className="results">
-              {pages.map((p, i) => {
-                const Icon = icons[i]
-                return (
-                  <button key={p} onClick={() => go(i)}>
-                    <Icon size={18} />
-                    {p}
-                    <ChevronRight size={16} />
-                  </button>
-                )
-              })}
+            <div className="section-launcher">
+              {sections.map(({ name, icon: Icon, hint }, i) => (
+                <button
+                  key={name}
+                  onClick={() => go(i)}
+                  aria-label={name}
+                  aria-current={i === page ? 'page' : undefined}
+                >
+                  <Icon size={21} />
+                  <span>
+                    {name}
+                    <small>{hint}</small>
+                  </span>
+                </button>
+              ))}
             </div>
           )}
           {dialog === 'Cerca' && (

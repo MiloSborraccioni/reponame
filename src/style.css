@@ -723,7 +723,6 @@ tbody tr:hover,
 .risk-row:hover,
 .thesis:hover,
 .alert-item:hover,
-.results button:hover,
 .driver:hover {
   background: #1b212b;
 }
@@ -1023,22 +1022,6 @@ dialog::backdrop {
 }
 .dialog-body > .alert-item {
   padding: 11px 0;
-}
-.results {
-  margin-top: 12px;
-  max-height: 50vh;
-  overflow: auto;
-}
-.results button {
-  padding: 11px 8px;
-  display: flex;
-  width: 100%;
-  justify-content: start;
-  text-align: left;
-  border-radius: 7px;
-}
-.results button > svg:last-child {
-  margin-left: auto;
 }
 .tabs {
   border-bottom: 1px solid var(--line);

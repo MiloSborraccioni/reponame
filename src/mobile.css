@@ -191,9 +191,6 @@ nav button {
   .icon {
     padding: 9px;
   }
-  .results button {
-    min-height: 47px;
-  }
   dialog {
     max-height: 90dvh;
     width: 96vw;

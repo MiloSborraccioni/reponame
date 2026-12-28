@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, Rewind } from 'lucide-react'
 import { dateLabel, signed, tone, type Book } from './book'
 import { replay, tapeCurve } from './replay.ts'
@@ -28,6 +28,7 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
   const end = frames.length - 1
   const [index, setIndex] = useState(end)
   const [playing, play] = useState(false)
+  const touch = useRef<{ x: number; y: number } | null>(null)
   const [mode, setMode] = useState<'realized' | 'balance'>('realized')
   const id = useId()
   const curve = useMemo(() => tapeCurve(frames.map((f) => f[mode])), [frames, mode])
@@ -93,10 +94,15 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
             onPointerDown={(e) => {
               if (!e.isPrimary || e.button !== 0) return
               e.currentTarget.setPointerCapture(e.pointerId)
-              if (e.pointerType !== 'touch') scrub(e)
+              touch.current = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : null
+              if (!touch.current) scrub(e)
             }}
             onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e)
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+              const start = touch.current
+              if (start && Math.abs(e.clientX - start.x) < Math.max(6, Math.abs(e.clientY - start.y))) return
+              touch.current = null
+              scrub(e)
             }}
             onPointerUp={(e) => {
               if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e)
@@ -117,7 +123,7 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
           >
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <defs>
-                <linearGradient id={id}>
+                <linearGradient id={id} gradientUnits="userSpaceOnUse" x2="100">
                   <stop stopColor="#9486ff" />
                   <stop offset=".48" stopColor="#4cc6ff" />
                   <stop offset="1" stopColor="#63ffd8" />
