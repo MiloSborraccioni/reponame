@@ -40,6 +40,7 @@ import { StressMap } from './stressMap'
 import { Events } from './markets'
 import { Calendar } from './calendar'
 import { Eurostat, SourceChecks } from './eurostat'
+import type { Session } from './sessionDesk'
 import type { Check } from './macroRecovery'
 import { device, nativeAction } from './ios'
 import { cashMonths, contributions, type Driver } from './flows'
@@ -129,7 +130,13 @@ function positionFigures(s: Position) {
   }
 }
 
-export function Positions({ book, stats, open, more }: { more?: () => void } & View) {
+export function Positions({
+  book,
+  stats,
+  open,
+  more,
+  session,
+}: { more?: () => void; session?: Session } & View) {
   const [term, setTerm] = useState(''),
     [sector, setSector] = useState('Tutti')
   const [metric, setMetric] = useState<PositionMetric>('value')
@@ -141,7 +148,15 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
     ? positionColumns.filter((key) => key !== 'quantity' && key !== 'cost' && key !== 'ret')
     : positionColumns
   const query = term.trim().toLowerCase()
-  const matching = stats.rows.filter(
+  // Only overlay the two session columns; never reprice an archived holding.
+  const rows =
+    session && !book.demo
+      ? stats.rows.map((s) => {
+          const move = session.moves.get(s.id)
+          return { ...s, change: move?.change, dayEUR: session.date ? move?.amount : undefined }
+        })
+      : stats.rows
+  const matching = rows.filter(
     (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
   )
   const flow = contributions(matching, day)
@@ -241,6 +256,13 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
             <Direction size={18} aria-hidden="true" />
           </button>
         </div>
+      )}
+      {session && !book.demo && session.moves.size > 0 && (
+        <p className="caption">
+          1G · {session.kind} · {session.date ? dateLabel(session.date) : 'date diverse, senza totale'} ·{' '}
+          {session.moves.size}/{rows.length} titoli. Le variazioni sono indipendenti dai prezzi del
+          controvalore. Per le fonti apri Seduta.
+        </p>
       )}
       {!more && (
         <div className="flow-panel">
@@ -362,7 +384,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
       {!more && (
         <p className="caption">
           P/L di prezzo al cambio corrente impostato, senza effetto cambio storico né fiscalità. 1G:
-          variazione della seduta di riferimento del prezzo indicato.
+          variazione del titolo rispetto alla chiusura precedente.
         </p>
       )}
       {!more && <AnalystNote {...contributionNote(flow, day, driver)} />}

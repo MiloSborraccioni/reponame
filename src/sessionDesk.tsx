@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { dateLabel, fmt, pct, signed, tone, type Analysis, type Book } from './book'
-import { intradayLimit, validCode } from './market'
+import { feedIdentity, intradayLimit, validCode } from './market'
 import { marketData, MarketError, minutes } from './marketData'
 import { regularTime } from './marketHours'
 import type { Quotes } from './quotes'
@@ -15,7 +15,14 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
   const mapping = feed.active?.mapping ?? feed.mapping
   const codes = Object.values(mapping).filter((c) => validCode(c) && !feed.blocked.includes(c))
   const unique = codes.filter((c) => codes.indexOf(c) === codes.lastIndexOf(c))
-  const identity = JSON.stringify([book.demo, enabled, mapping, feed.blocked])
+  const identity = JSON.stringify([
+    book.demo,
+    feedIdentity(book.stocks),
+    enabled,
+    mapping,
+    feed.blocked,
+    feed.changed,
+  ])
   useEffect(() => {
     setSnapshot({ bars: {}, ticks: [] })
     report('')
@@ -27,7 +34,8 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
   }, [identity])
   const now = Date.now()
   const data = { bars: snapshot.bars, ticks: [...snapshot.ticks, ...feed.quotes] }
-  const result = sessionReport(book, stats, mapping, data, now, feed.fx)
+  const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
+  const result = sessionReport(book, stats, checked, data, now, feed.fx)
   useEffect(() => {
     if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length) return
     const refresh = () => tick((n) => n + 1)
@@ -40,8 +48,9 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
     }
   }, [now, snapshot])
   const canLoad = enabled && !book.demo && !feed.changed && unique.length > 0
-  const todo = unique.filter((c) => !snapshot.bars[c]?.length)
-  const batch = [...todo, ...unique.filter((c) => !todo.includes(c))].slice(0, 15)
+  const [offset, rotate] = useState(0)
+  const start = offset < unique.length ? offset : 0
+  const batch = unique.slice(start, start + 15)
   async function load() {
     if (!canLoad || pending.current) return
     const controller = new AbortController()
@@ -93,6 +102,7 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
     ...result,
     canLoad,
     batch,
+    next: unique.length > 15 ? () => rotate(start + 15 >= unique.length ? 0 : start + 15) : undefined,
     busy,
     issue,
     load,
@@ -142,7 +152,7 @@ export function SessionPanel({
             mercato chiuso mostriamo solo la seduta conclusa, senza aggiornare il controvalore.
           </p>
           {s.canLoad && (
-            <details open={!s.moves.size || undefined}>
+            <details open={!!s.gaps.size || undefined}>
               <summary>Recupera seduta · EODHD</summary>
               <p>{s.batch.join(' · ')}</p>
               <small>
@@ -152,6 +162,11 @@ export function SessionPanel({
               <button className="primary" disabled={s.busy} onClick={s.load}>
                 {s.busy ? 'Recupero…' : 'Aggiorna seduta'}
               </button>
+              {s.next && (
+                <button className="secondary" disabled={s.busy} onClick={s.next}>
+                  Gruppo successivo
+                </button>
+              )}
             </details>
           )}
           {s.issue && (

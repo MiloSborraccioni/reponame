@@ -15,8 +15,13 @@ import {
   ShieldCheck,
   Layers3,
   Globe2,
+  ChartCandlestick,
+  Sparkles,
+  ArrowRight,
+  LayoutGrid,
 } from 'lucide-react'
-import { eur, fmt, signed, tone, type Analysis, type Book, type Position } from './book'
+import { eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
+import { SessionSummary, type Session } from './sessionDesk'
 import { capitalSlices, segment } from './capitalMap'
 import type { Quotes } from './quotes'
 import type { useVault } from './vaultDesk'
@@ -36,6 +41,10 @@ type Props = {
   sync: () => void
   alerts: number
   macro: string
+  session: Session
+  showSession: () => void
+  ask: () => void
+  chart: (id: string) => void
 }
 
 const colors = [
@@ -204,6 +213,10 @@ export function Bridge({
   sync,
   alerts,
   macro,
+  session,
+  showSession,
+  ask,
+  chart,
 }: Props) {
   const n = stats.rows.length
   const prices = `${feed.freshCount}/${n} entro 15 min`
@@ -236,47 +249,118 @@ export function Bridge({
       sync,
     ],
   ] as const
+  const movers = stats.rows
+    .filter((s) => session.moves.has(s.id))
+    .sort((a, b) => Math.abs(session.moves.get(b.id)!.change) - Math.abs(session.moves.get(a.id)!.change))
+    .slice(0, 4)
+  const scale = Math.max(0.01, ...movers.map((s) => Math.abs(session.moves.get(s.id)!.change)))
   return (
-    <section className="bridge" aria-label="Regia della holding">
-      <div className="capital">
-        <div className="capital-ledger">
-          <div className="capital-eyebrow">
-            <Layers3 size={15} /> MERIDIAN <b>02</b> / HOLDING
-          </div>
-          <div className="capital-title">
-            Valore titoli · {label}
-            <button aria-label={hidden ? 'Mostra importi' : 'Nascondi importi'} onClick={toggle}>
-              {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+    <>
+      <button className="ask-meridian" onClick={ask}>
+        <Sparkles size={20} />
+        <span>
+          Chiedi a Meridian<small>Apri un grafico, la seduta o un dossier</small>
+        </span>
+        <ArrowRight size={18} />
+      </button>
+      <section className="bridge" aria-label="Regia della holding">
+        <div className="capital">
+          <div className="capital-ledger">
+            <div className="capital-eyebrow">
+              <Layers3 size={15} /> MERIDIAN <b>03</b> / HOLDING
+            </div>
+            <div className="capital-title">
+              Valore titoli · {label}
+              <button aria-label={hidden ? 'Mostra importi' : 'Nascondi importi'} onClick={toggle}>
+                {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+            <strong>{hidden ? '••••••' : eur(stats.nav)}</strong>
+            <div className="capital-change">
+              <b className={tone(stats.pl)}>{hidden ? '•••' : `${signed(stats.pl)} €`}</b> dal carico
+            </div>
+            <button onClick={() => go(7, 'Quotazioni')} className="capital-live">
+              <i data-on={covered} />
+              {book.demo ? 'Prezzi illustrativi' : prices}
+              <ArrowUpRight size={14} />
             </button>
           </div>
-          <strong>{hidden ? '••••••' : eur(stats.nav)}</strong>
-          <div className="capital-change">
-            <b className={tone(stats.pl)}>{hidden ? '•••' : `${signed(stats.pl)} €`}</b> dal carico
-          </div>
-          <button onClick={() => go(7, 'Quotazioni')} className="capital-live">
-            <i data-on={covered} />
-            {book.demo ? 'Prezzi illustrativi' : prices}
-            <ArrowUpRight size={14} />
+          {!hidden ? <CapitalMap {...{ stats, open, go }} /> : <EyeOff size={44} />}
+          <button className="capital-macro" onClick={() => go(4)}>
+            <Globe2 size={16} /> Macro <span>{macro}</span>
+            <ArrowUpRight size={15} />
           </button>
         </div>
-        {!hidden ? <CapitalMap {...{ stats, open, go }} /> : <EyeOff size={44} />}
-        <button className="capital-macro" onClick={() => go(4)}>
-          <Globe2 size={16} /> Macro <span>{macro}</span>
-          <ArrowUpRight size={15} />
-        </button>
-      </div>
-      <div className="bridge-actions">
-        {actions.map(([Icon, title, detail, run], i) => (
-          <button key={title} onClick={run} style={{ '--ink': colors[i] } as CSSProperties}>
-            <Icon size={20} />
+        <div className="session-card">
+          <button className="session-head" onClick={showSession}>
             <span>
-              {title}
-              <small>{detail}</small>
+              Seduta <ArrowUpRight size={17} />
             </span>
-            <ArrowUpRight size={14} />
+            <SessionSummary session={session} hidden={hidden} />
           </button>
-        ))}
-      </div>
-    </section>
+          {movers.length ? (
+            <div className="session-movers">
+              {movers.map((s) => {
+                const value = session.moves.get(s.id)!.change
+                return (
+                  <button
+                    key={s.id}
+                    className={tone(value)}
+                    onClick={() => chart(s.id)}
+                    aria-label={`Grafico ${s.symbol} · ${pct(value)}`}
+                  >
+                    <span>{s.symbol}</span>
+                    <i>
+                      <em
+                        style={{
+                          width: `${(Math.abs(value) * 49) / scale}%`,
+                          [value < 0 ? 'right' : 'left']: '50%',
+                        }}
+                      />
+                    </i>
+                    <b>{pct(value)}</b>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <p>
+              {!n
+                ? 'Nessun titolo in portafoglio.'
+                : services.market
+                  ? 'Recupera le chiusure precedenti e gli scambi per vedere le variazioni.'
+                  : 'Verifica l’accesso privato e il flusso prezzi per vedere la seduta.'}
+            </p>
+          )}
+          <div className="session-buttons">
+            <button onClick={showSession}>
+              {session.busy ? 'Recupero…' : session.gaps.size ? 'Recupera seduta' : 'Tutti i movimenti'}
+            </button>
+            <button onClick={() => go(12)}>
+              <ChartCandlestick size={16} />
+              Grafici
+            </button>
+          </div>
+        </div>
+      </section>
+      <details className="all-tools">
+        <summary>
+          <LayoutGrid size={17} />8 strumenti della holding{' '}
+          <small>{alerts ? `${alerts} avvisi` : 'Dati, tesi, rischio e altro'}</small>
+        </summary>
+        <div className="bridge-actions">
+          {actions.map(([Icon, title, detail, run], i) => (
+            <button key={title} onClick={run} style={{ '--ink': colors[i] } as CSSProperties}>
+              <Icon size={20} />
+              <span>
+                {title}
+                <small>{detail}</small>
+              </span>
+              <ArrowUpRight size={14} />
+            </button>
+          ))}
+        </div>
+      </details>
+    </>
   )
 }
