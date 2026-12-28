@@ -126,7 +126,9 @@ test('copertura: preserva valuta difforme, distingue zero ed errore, riusa lo st
       case '/api/fundamentals/ONE.MI':
         return Response.json({
           General: { Code: 'ONE', Name: 'One' },
-          Financials: { Income_Statement: { quarterly: [{ date, netIncome: 0 }], yearly: [{ date }] } },
+          Financials: {
+            Income_Statement: { quarterly: { [date]: { date, netIncome: 0 } }, yearly: { [date]: { date } } },
+          },
         })
       case '/api/news':
         return Response.json([])
