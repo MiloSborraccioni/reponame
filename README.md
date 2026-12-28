@@ -70,15 +70,26 @@ Per il solo aggiornamento automatico del portafoglio il connettore attuale è [E
 - **Consenso**: medie, mediane, dispersione e numerosità per EPS, ricavi ed EBITDA dei prossimi due esercizi non pubblicati. Revisioni su osservazioni storiche a 30/90 giorni, con stessa società, metrica, valuta e fine esercizio. Non è una garanzia che lo storico del fornitore sia privo di rettifiche retroattive.
 - **Liquidità**: volumi e rischio sulle ultime 20 e 60 osservazioni regionali rettificate per frazionamenti. Confronto locale della posizione attuale con 2×, 5× e 10×, anche a volumi dimezzati. Sono sedute equivalenti, non tempi di esecuzione garantiti: nessun modello di profondità, impatto sul prezzo o costi. Dati regionali non equivalenti alla liquidità disponibile su una singola sede.
 
-### Mercati → Opportunità → Milano
+### Opportunità e listini
 
-Nell’app privata con i servizi di mercato attivi, **Listino Milano** mostra il catalogo anche quando lo screener non restituisce dati. La ricerca per nome, simbolo, ISIN o settore avviene sul dispositivo. Il catalogo non è esaustivo e include un’integrazione da [Borsa Italiana per Euronext GEM](https://www.borsaitaliana.it/borsa/azioni/global-equity-market/scheda/CH0012221716-BGEM.html). **Screener EODHD** rimane separato per i filtri finanziari.
+In **Mercati → Opportunità → Selezione**, **Analizza** interroga lo screener EODHD per un campione fino a 100 titoli del listino. Meridian propone al massimo tre idee, anche nessuna, con motivazione, rischio e accesso a Bilanci e Radar. Non è una raccomandazione. Il metodo espone esclusioni e limiti; i filtri si applicano ai titoli idonei prima del limite di tre.
+
+- Chiusura rettificata di massimo cinque giorni, EPS positivo, variazione a cinque sedute tra −2% e +8%, rendimento da dividendo non superiore all’8% se presente. Esclusi i ticker duplicati.
+- P/E indicativo 4–16× con rialzo di almeno il 2% oppure rendimento da dividendo almeno del 3%. Sopra 16× e fino a 35× servono il rialzo e un multiplo non superiore alla mediana di almeno cinque altri titoli validi dello stesso settore, data e listino. Il rialzo non misura la crescita degli utili. Prima i titoli con entrambe le conferme, poi P/E crescente, data più recente e ticker.
+
+**Listino Milano** mostra separatamente il catalogo anche quando lo screener non restituisce dati. La ricerca per nome, simbolo, ISIN o settore avviene sul dispositivo. Il catalogo non è esaustivo e include un’integrazione da [Borsa Italiana per Euronext GEM](https://www.borsaitaliana.it/borsa/azioni/global-equity-market/scheda/CH0012221716-BGEM.html).
 
 **Esplora** aggiunge gli ultimi scambi differiti disponibili dal [file ufficiale Euronext](https://marketdata.euronext.com/data-reporting-service/trades-file) per Milano, dalla seduta precedente. Il server scarica un unico archivio comune, senza inviare ticker o credenziali, e conserva i risultati in memoria per 15 minuti. Si usano solo scambi ordinari in EUR abbinabili per ISIN e segmento (MTAA, EXGM o BGEM), non anteriori a cinque giorni. Le righe senza prezzo restano consultabili. Orari di Roma, ritardo di almeno 15 minuti, non chiusure ufficiali. Il file non fornisce serie storiche, bilanci o multipli.
 
 Anche **Quotazioni** usa questi prezzi per Milano e ripiega su EODHD se assenti. Il controllo di copertura mostra i risultati di Euronext separati dai sei moduli EODHD. Non si calcola la variazione giornaliera da uno scambio privo della chiusura precedente. Fonte: © Euronext N.V. · [condizioni sui dati differiti](https://www.euronext.com/delayed-data-terms-conditions).
 
 ### Mercati → Radar e Bilanci (EODHD)
+
+La ricerca generale, il globo, Bilanci e Radar consultano il catalogo di Meridian. Ad esempio `Prysmian S.p.A.`, `Prysmian Euronext`, `BIT:PRY` e `IT0004176001` permettono di scegliere `PRY.MI`. Dal dossier del listino si può passare direttamente a Bilanci o Radar. I suggerimenti verificano sede, suffisso e valuta: non attestano la disponibilità di prezzi o bilanci e non sostituiscono la sede selezionata con un’altra.
+
+Le **letture dell’analista** si calcolano sul dispositivo con regole esplicite sui dati visualizzati. Non inviano dati a OpenAI, non consumano ulteriori chiamate e non costituiscono previsioni. In Bilanci, selezionare una colonna o usare le frecce: sotto la tabella compaiono la sintesi, le evidenze e i controlli per quel trimestre o esercizio. Il confronto usa soltanto periodi omologhi univoci nella stessa valuta, non gli indicatori TTM correnti. L’analisi distingue utile, cassa operativa e libera (segnala conversione FCF/utile inferiore al 50% con utile positivo), variazioni dei margini in punti percentuali e indebitamento. Verificare la stagionalità e l’applicabilità dei rapporti al settore, in particolare per gli intermediari finanziari.
+
+Le altre letture seguono la seduta selezionata nel Radar e nel Diario, filtri del portafoglio e delle tesi, simulazioni di rischio, valutazioni, indicatori macro e, quando disponibili, i dati professionali per titolo. L’analista online rimane separato e richiede conferma.
 
 Nella web app privata configurare `EODHD_API_TOKEN` in App Secrets. **Dati Premium → EODHD → Verifica EODHD** interroga `/api/user` su richiesta e restituisce solo consumo, limite e data del contatore dell’intero account. Il contatore può riferirsi all’ultimo giorno di utilizzo. Non è una prova dei permessi su tutti i moduli. [Licenze personali](https://eodhd.com/help/personal-use) solo per investimenti propri; per l’attività della holding verificare i diritti commerciali. La chiave rimane sul server.
 
