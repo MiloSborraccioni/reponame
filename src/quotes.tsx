@@ -12,7 +12,6 @@ import {
 } from './market'
 import { CoveragePanel } from './coveragePanel'
 import { marketData } from './marketData'
-export { marketData } from './marketData'
 
 const identity = (b: Book, legacy = false) =>
   JSON.stringify(

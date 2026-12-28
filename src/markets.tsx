@@ -9,7 +9,8 @@ import {
   type Period,
   type Report,
 } from './market'
-import { FeedPanel, marketData, type Quotes } from './quotes'
+import { FeedPanel, type Quotes } from './quotes'
+import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'

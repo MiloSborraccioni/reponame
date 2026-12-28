@@ -13,6 +13,14 @@ import {
 } from '../src/market.ts'
 import type { Coverage } from '../src/coverage.ts'
 
+const env = { ...process.env }
+test.before(() => {
+  process.env.EODHD_API_TOKEN = 'fixture'
+})
+test.after(() => {
+  process.env = env
+})
+
 const stock: Stock = {
   symbol: 'RR',
   exchange: 'F',

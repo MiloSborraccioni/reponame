@@ -3,7 +3,7 @@ import { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Radar } from 'lucide
 import { dateLabel, fmt, pct, signed, today, tone } from './book'
 import { validCode, validLookup, venues, type ListingMatch } from './market'
 import { trace, type Bar } from './priceHistory'
-import { marketData } from './quotes'
+import { marketData } from './marketData'
 import { CatalystsPanel } from './catalysts'
 import './radar.css'
 
