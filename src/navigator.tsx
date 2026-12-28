@@ -2,16 +2,24 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { askOnline } from './askOnline'
 import type { Position } from './book'
-import { localDestination, matchHoldings, parseDestination, type Destination } from './navigationIntent'
+import {
+  localDestination,
+  matchHoldings,
+  parseDestination,
+  type Destination,
+  type LocalCommand,
+} from './navigationIntent'
 
 export function Navigator({
   rows,
   ai,
   visit,
+  onTheses,
 }: {
   rows: Position[]
   ai: boolean
   visit: (dest: Destination, row?: Position) => void
+  onTheses: () => void
 }) {
   const [question, setQuestion] = useState('')
   const [message, report] = useState('')
@@ -19,8 +27,11 @@ export function Navigator({
   const [pick, choose] = useState<Destination>()
   const pending = useRef<AbortController | null>(null)
   const matches = matchHoldings(rows, question)
+  const command = localDestination(question)
+  const batch = command === 'tesiPortafoglio'
   useEffect(() => () => pending.current?.abort(), [])
-  function navigate(dest: Destination) {
+  function navigate(dest: LocalCommand) {
+    if (dest === 'tesiPortafoglio') return onTheses()
     if (dest === 'nessuna') {
       if (question.trim().toLowerCase() === matches[0]?.symbol.toLowerCase()) dest = 'dossier'
       else {
@@ -67,7 +78,7 @@ export function Navigator({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (!busy && question.trim()) navigate(localDestination(question))
+          if (!busy && question.trim()) navigate(command)
         }}
       >
         <Sparkles size={20} />
@@ -84,12 +95,24 @@ export function Navigator({
             choose(undefined)
           }}
         />
-        <button aria-label="Apri vista" disabled={busy || !question.trim()}>
+        <button
+          aria-label={batch ? 'Prepara tutte le tesi' : 'Apri vista'}
+          disabled={busy || !question.trim()}
+        >
           <ArrowRight size={18} />
         </button>
       </form>
       {message && <p role="status">{message}</p>}
-      {pick ? (
+      {batch ? (
+        <>
+          <button className="primary" onClick={onTheses}>
+            Prepara le tesi · {rows.length} posizioni
+          </button>
+          <small>
+            Il comitato prepara una bozza per ogni posizione aperta. Nessun invio o salvataggio automatico.
+          </small>
+        </>
+      ) : pick ? (
         <>
           <small>Quale titolo vuoi vedere?</small>
           {(matches.length ? matches : rows).map((s) => (
@@ -105,8 +128,9 @@ export function Navigator({
         </>
       ) : (
         <>
-          <small>La freccia apre la vista con comandi locali. Non modifica il portafoglio.</small>
+          <small>La freccia esegue il comando locale. Non modifica il portafoglio.</small>
           {[
+            'Fammi le tesi di tutti i titoli in portafoglio',
             'Chi guadagna oggi?',
             rows[0] ? `Apri il grafico di ${rows[0].symbol}` : 'Mostrami i grafici',
             rows[0] ? `Storico e bilanci di ${rows[0].symbol}` : 'Mostrami i bilanci',
@@ -120,6 +144,7 @@ export function Navigator({
               onClick={() => {
                 setQuestion(text)
                 const dest = localDestination(text)
+                if (dest === 'tesiPortafoglio') return onTheses()
                 visit(dest, dest === 'grafico' || dest === 'fondamentali' ? rows[0] : undefined)
               }}
             >

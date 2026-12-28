@@ -1,4 +1,4 @@
-import { calendarDate, today, type Thesis } from './book.ts'
+import { calendarDate, today } from './book.ts'
 import type { Draft, Expectations, Profile, Reading, Statements } from './thesisEvidence.ts'
 
 type Context = {
@@ -11,6 +11,7 @@ type Context = {
 }
 
 export const draftLimit = 1600
+export const reviewTokenCap = 8192
 export type Choices = { shareDraft: boolean; shareReports: boolean }
 
 // The preview string is also the exact `input` to Responses. Never spread the position,
@@ -19,7 +20,7 @@ export function previewInput(
   profile: Context['P'],
   model: Expectations | null,
   reports: Statements | undefined,
-  thesis: Thesis,
+  thesis: Draft,
   { shareDraft, shareReports }: Choices,
 ) {
   const ctx: Context = {

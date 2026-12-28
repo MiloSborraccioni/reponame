@@ -50,6 +50,51 @@
   border-left: 2px solid var(--mint);
   background: #0f141c;
 }
+.research-desk > details {
+  border-block-start: 1px solid #264358;
+  min-width: 0;
+}
+.research-desk > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  font-weight: 600;
+}
+.research-desk > details > summary small {
+  margin-left: auto;
+  text-align: end;
+}
+.research-desk > details > summary::after {
+  content: '+';
+  font-size: 18px;
+}
+.research-desk > details[open] > summary::after {
+  content: '−';
+}
+.research-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.research-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+}
+.research-prices > div {
+  padding: 12px;
+  border-radius: 8px;
+  background: linear-gradient(125deg, #143248, #0c1723);
+  font-variant-numeric: tabular-nums;
+}
+.research-prices strong {
+  color: var(--mint);
+  font-size: 20px;
+}
+.research-result [role='alert'] {
+  color: #ffb576;
+}
 @media (max-width: 720px) {
   .instrument-actions > * {
     width: 100%;

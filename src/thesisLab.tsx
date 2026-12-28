@@ -3,11 +3,13 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { analystModel } from './analystModel'
 import { CommitteeRoom } from './committeeRoom'
+import { tokenUsage } from './committeeProtocol'
+import { usageSummary, type Usage } from './committeeRun'
 import { fmt, pct, type Book, type Position, type Thesis } from './book'
 import { marketDate } from './market'
 import type { Services } from './procurement'
 import { prioritizedReport } from './sourcePriority'
-import { statementDelta, statementKey, statementSnapshot } from './statementHistory'
+import { archivedStatements, statementDelta, statementKey, statementSnapshot } from './statementHistory'
 import { StatementMap } from './statementMap'
 import type { Report } from './market'
 import { changes, metrics, monitor } from './thesisMonitor'
@@ -27,9 +29,9 @@ import {
   draftLimit,
   perspectives,
   previewInput,
+  reviewTokenCap,
   validateRequest,
   validReview,
-  type Choices,
   type Review,
 } from './thesisProtocol'
 import './thesisLab.css'
@@ -44,8 +46,7 @@ type Props = {
   services: Pick<Services, 'market' | 'eulerpool' | 'ai'>
 }
 type Field = keyof Draft
-type Answer = { review: Review; model: string; input: string }
-const defaults = { shareDraft: false, shareReports: false }
+type Answer = { review: Review; model: string; input: string; usage: Usage }
 
 function Outline({ thesis, apply, busy }: Pick<Props, 'thesis' | 'apply'> & { busy: boolean }) {
   const filled = outline.filter((section) => sectionText(thesis, section).trim()).length
@@ -319,7 +320,10 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
   const older = history.filter((x) => x !== latest)
   const baseline = older.find((x) => x.captured === when) ?? older[0]
   const deltas = latest && baseline ? statementDelta(baseline, latest) : []
-  const [choices, setChoices] = useState<Choices>(defaults)
+  const online = useRef<HTMLDetailsElement>(null)
+  const [draftSource, chooseDraft] = useState<'proposal' | 'personal'>()
+  const [shareReports, setShareReports] = useState(false)
+  const choices = { shareDraft: !!draftSource, shareReports }
   const [consent, setConsent] = useState('')
   const [answer, setAnswer] = useState<Answer>()
   const [message, setMessage] = useState('')
@@ -330,13 +334,16 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
   const busy = !!pending || panelBusy
   const code = reportCode(s)
   const priceDate = archivedPriceDate(book, s)
-  const evidence = thesisEvidence(book, s, thesis, reports)
+  // Only the local proposal may reuse dated archive evidence. An online
+  // preview still requires a new verification and separate sharing consent.
+  const archived = reports ? undefined : archivedStatements(book, s)
+  const evidence = thesisEvidence(book, s, thesis, reports ?? archived)
   const { style, model, gaps } = evidence
   const input = previewInput(
     { strategy: style, currency: s.currency, demo: book.demo },
     model,
     reports,
-    thesis,
+    draftSource === 'proposal' ? evidence.reviewDraft : thesis,
     choices,
   )
   const request = { consent: true, ...choices, input }
@@ -344,8 +351,16 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
   const fingerprint = JSON.stringify([thesis, s.price, book.quoteDate, book.asOf, book.models?.[s.id]])
 
   function resetConsent() {
-    setChoices(defaults)
+    chooseDraft(undefined)
+    setShareReports(false)
     setConsent('')
+  }
+  function previewProposal() {
+    if (busy || !online.current) return
+    resetConsent()
+    chooseDraft('proposal')
+    online.current.open = true
+    online.current.scrollIntoView({ block: 'start' })
   }
   function cancel(reason: string) {
     running.current?.abort()
@@ -421,7 +436,7 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
         setMessage(typeof data?.error === 'string' ? data.error : 'Revisione incompleta o non verificabile.')
         return
       }
-      setAnswer({ review: data.review, model: data.model, input })
+      setAnswer({ review: data.review, model: data.model, input, usage: tokenUsage(data.usage) })
     } catch {
       if (!controller.signal.aborted) setMessage('Revisione non disponibile. Nessun tentativo automatico.')
     } finally {
@@ -478,6 +493,11 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
           </p>
           <small>Il comitato usa il registro, anche se la testata mostra la quotazione in diretta.</small>
         </div>
+        {services.ai && (
+          <button type="button" className="secondary" disabled={busy} onClick={previewProposal}>
+            Anteprima proposta per OpenAI · Nessun invio
+          </button>
+        )}
         <Monitor {...{ book, s, thesis, apply, reports, busy }} modeled={!!model} />
         <Outline {...{ thesis, apply, busy }} />
         {evidence.alerts.length > 0 && (
@@ -486,6 +506,12 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
         {evidence.missing.length > 0 && <small>Da completare: {evidence.missing.join(', ')}.</small>}
         <div>
           <b>Aspettative e riscontri</b>
+          {archived && (
+            <small>
+              Riscontri e proposta locale: archivio {archived.source} al {archived.asOf}. Nessun nuovo
+              controllo.
+            </small>
+          )}
           <p>
             {evidence.hurdle} {evidence.contrast}
           </p>
@@ -624,11 +650,12 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
           {proposal(evidence.draft)}
         </details>
         {services.ai ? (
-          <details>
+          <details ref={online}>
             <summary>Revisione facoltativa · OpenAI</summary>
             <div className="tl-stack">
               <small>
-                {analystModel.name} · un solo modello, più mandati. Una richiesta API a pagamento.
+                {analystModel.name} · un solo modello, più mandati. Una richiesta API a pagamento, massimo{' '}
+                {reviewTokenCap} token in uscita incluso il ragionamento. Anche l’ingresso incide sul costo.
                 Conservazione disattivata (store: false), non garanzia di conservazione zero.
               </small>
               <small>
@@ -638,14 +665,32 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
               <label className="check">
                 <input
                   type="checkbox"
-                  disabled={busy || tooLong || !fields.some((v) => v.trim())}
-                  checked={choices.shareDraft}
+                  disabled={busy}
+                  checked={draftSource === 'proposal'}
                   onChange={(e) => {
                     setConsent('')
-                    setChoices({ ...choices, shareDraft: e.target.checked })
+                    chooseDraft(e.target.checked ? 'proposal' : undefined)
                   }}
                 />
-                Includi [D] tesi, indicatori e invalidazione per il confronto
+                Includi [D] la proposta locale senza nome né dati di bilancio, al posto dei testi personali
+              </label>
+              {draftSource === 'proposal' && !model && !shareReports && (
+                <small className="amber">
+                  Senza modello o bilanci, l’AI può discutere solo l’ipotesi, non verificare i risultati della
+                  società.
+                </small>
+              )}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={busy || tooLong || !fields.some((v) => v.trim())}
+                  checked={draftSource === 'personal'}
+                  onChange={(e) => {
+                    setConsent('')
+                    chooseDraft(e.target.checked ? 'personal' : undefined)
+                  }}
+                />
+                Includi [D] tesi, indicatori e invalidazione personali al posto della proposta
               </label>
               {tooLong && <small>Testi esclusi: massimo {draftLimit} caratteri per campo.</small>}
               {canShare && (
@@ -656,10 +701,7 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
                     checked={choices.shareReports}
                     onChange={(e) => {
                       setConsent('')
-                      setChoices({
-                        ...choices,
-                        shareReports: e.target.checked,
-                      })
+                      setShareReports(e.target.checked)
                     }}
                   />
                   Includi rapporti e date dei bilanci. Confermo i diritti di elaborazione con AI esterna.
@@ -691,7 +733,7 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
                       checked={consent === input}
                       onChange={(e) => setConsent(e.target.checked ? input : '')}
                     />
-                    Ho controllato l’anteprima e autorizzo questo invio a OpenAI.
+                    Ho controllato l’anteprima e autorizzo un invio a pagamento a OpenAI per questo titolo.
                   </label>
                   <button
                     type="button"
@@ -714,6 +756,7 @@ function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props
               {answer && (
                 <>
                   <strong>Revisione · {answer.model}</strong>
+                  <small>{usageSummary([answer.usage])}</small>
                   <small>Ipotesi da verificare. Si riferiscono alla bozza al momento dell’invio.</small>
                   <details>
                     <summary>Dati e riferimenti inviati</summary>

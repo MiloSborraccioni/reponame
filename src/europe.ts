@@ -1,0 +1,50 @@
+// Market research includes non-EUR venues; it never widens the ledger's
+// EUR/USD contract or treats a quote in GBX as a price in pounds.
+export const exchanges = {
+  MI: 'Milano',
+  XETRA: 'Xetra',
+  F: 'Francoforte',
+  PA: 'Parigi',
+  AS: 'Amsterdam',
+  MC: 'Madrid',
+  BR: 'Bruxelles',
+  LS: 'Lisbona',
+  LSE: 'Londra',
+  SW: 'Zurigo',
+  VI: 'Vienna',
+  ST: 'Stoccolma',
+  CO: 'Copenaghen',
+  OL: 'Oslo',
+  HE: 'Helsinki',
+  IR: 'Dublino',
+  WAR: 'Varsavia',
+  AT: 'Atene',
+  PR: 'Praga',
+  BUD: 'Budapest',
+} as const
+export type Exchange = keyof typeof exchanges
+export function isExchange(value: unknown): value is Exchange {
+  return typeof value === 'string' && Object.hasOwn(exchanges, value)
+}
+export type EuropeanRow = {
+  code: string
+  name: string
+  isin: string
+  currency: string
+  trade?: { price: number; timestamp: number }
+  priorTrade?: { price: number; timestamp: number }
+  close: number | null
+  previous: number | null
+  volume: number | null
+  open: number | null
+  high: number | null
+  low: number | null
+}
+export type EuropeanBoard = {
+  exchange: Exchange
+  date: string
+  prior: string
+  requested: string
+  rows: EuropeanRow[]
+  issues: string[]
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { dateLabel, fmt, pct, signed, tone, type Analysis, type Book } from './book'
-import { feedIdentity, freshFx, intradayLimit, validCode } from './market'
+import { feedIdentity, freshFx, intradayLimit, validCode, venues } from './market'
 import { regularTime } from './marketHours'
 import { recoverSession } from './sessionRecovery'
 import type { Quotes } from './quotes'
@@ -14,8 +14,9 @@ export function useSession(
   eod: boolean,
   euler: boolean,
   privateAccess: boolean,
+  six: boolean,
 ) {
-  const enabled = eod || euler || privateAccess
+  const enabled = eod || euler || privateAccess || six
   const [snapshot, setSnapshot] = useState<SessionData>({ bars: {}, ticks: [] })
   const [busy, setBusy] = useState(false)
   const [issue, report] = useState('')
@@ -30,6 +31,7 @@ export function useSession(
     feedIdentity(book.stocks),
     eod,
     euler,
+    six,
     privateAccess,
     mapping,
     feed.changed,
@@ -61,7 +63,8 @@ export function useSession(
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [now, snapshot])
-  const eligible = eod || euler ? unique : unique.filter(officialSource)
+  const eligible =
+    eod || euler ? unique : unique.filter((code) => officialSource(code) || (six && !code.endsWith('.US')))
   const canLoad = enabled && !book.demo && !feed.changed && eligible.length > 0
   const [offset, rotate] = useState(0)
   const start = offset < eligible.length ? offset : 0
@@ -91,6 +94,7 @@ export function useSession(
         positions,
         eod: eod && !onlyOfficial,
         euler: euler && !onlyOfficial,
+        six: six && !onlyOfficial,
         ticks: feed.quotes,
         needFx: !onlyOfficial && needFx && (mode === 'all' || !result.conversion),
         signal,
@@ -118,6 +122,7 @@ export function useSession(
           official[code] = {
             ...(next ?? old),
             trade: next?.trade ?? (!next || next.isin === old?.isin ? old?.trade : undefined),
+            priorTrade: next?.trade ? next.priorTrade : old?.priorTrade,
             book: next?.book,
           }
         } else delete official[code]
@@ -175,13 +180,18 @@ export function useSession(
   return {
     ...result,
     stats: withSession(stats, result),
-    sources: [...exchanges, euler && 'Eulerpool', eod && 'EODHD'].filter(Boolean).join(' + '),
+    sources: [...exchanges, euler && 'Eulerpool', eod && 'EODHD', six && 'SIX'].filter(Boolean).join(' + '),
+    six,
     exchanges,
     needFx,
     hasUsd,
     maxRequests: batch.reduce(
       (n, code) =>
-        n + Number(eod) + Number(euler) + (regularTime(code, now) ? Number(eod) * 2 + Number(euler) : 0),
+        n +
+        Number(eod) +
+        Number(euler) +
+        (regularTime(code, now) ? Number(eod) * 2 + Number(euler) : 0) +
+        (six && !code.endsWith('.US') ? (regularTime(code, now) ? 2 : 1) : 0),
       Number(needFx),
     ),
     attempted: !!snapshot.issues,
@@ -210,7 +220,7 @@ export function useSession(
 export type Session = ReturnType<typeof useSession>
 
 function ExchangeDetails({ observation }: { observation: OfficialPrice }) {
-  const { source, trade, book } = observation
+  const { source, trade, priorTrade, book } = observation
   const stamp = (timestamp: number) =>
     new Date(timestamp).toLocaleString('it-IT', {
       timeZone: 'Europe/Rome',
@@ -226,6 +236,12 @@ function ExchangeDetails({ observation }: { observation: OfficialPrice }) {
       {trade && (
         <small>
           Scambio {fmt(trade.price, 3)} € · {stamp(trade.timestamp)}
+        </small>
+      )}
+      {trade && priorTrade && (
+        <small>
+          Scambio precedente: {fmt(priorTrade.price, 3)} € · {stamp(priorTrade.timestamp)}. Tra ultimi scambi:{' '}
+          {pct((trade.price / priorTrade.price - 1) * 100)}. Non è una variazione tra chiusure.
         </small>
       )}
       {book && (
@@ -257,13 +273,21 @@ export function SessionPanel({
   configure,
   chart,
   research,
+  europe,
 }: {
   session: Session
   hidden: boolean
   configure: () => void
   chart: (id: string) => void
   research: (code: string) => void
+  europe: () => void
 }) {
+  const [missingOnly, filter] = useState(false)
+  const markets = new Map<string, typeof s.positions>()
+  for (const row of s.positions) {
+    const venue = s.codes[row.id]?.split('.')[1] ?? ''
+    markets.set(venue, [...(markets.get(venue) ?? []), row])
+  }
   const sorted = [...s.positions].sort(
     (a, b) => (s.moves.get(b.id)?.change ?? -Infinity) - (s.moves.get(a.id)?.change ?? -Infinity),
   )
@@ -283,6 +307,22 @@ export function SessionPanel({
             </strong>
           )}
           {!!s.reasons.length && <small>Totale sospeso · {s.reasons.join(' · ')}</small>}
+          <div className="day-coverage" aria-label="Copertura per mercato">
+            {[...markets].map(([venue, rows]) => {
+              const count = rows.filter((row) => s.moves.has(row.id)).length
+              return (
+                <span key={venue} data-complete={count === rows.length}>
+                  {venues[venue as keyof typeof venues] ?? 'Da verificare'}{' '}
+                  <b>
+                    {count}/{rows.length}
+                  </b>
+                </span>
+              )
+            })}
+          </div>
+          <button className="text-button" onClick={europe}>
+            Listini europei ↗
+          </button>
           {s.hasUsd && s.conversion && (
             <small>
               EUR/USD {fmt(s.conversion.rate, 5)} · EODHD {s.hasFeed ? 'flusso' : 'puntuale'} ·{' '}
@@ -298,6 +338,12 @@ export function SessionPanel({
                 {s.maxRequests > 0 && `Fino a ${s.maxRequests} richieste agli abbonamenti. `}
                 Nessun rinnovo automatico.
               </small>
+              {s.six && (
+                <p>
+                  SIX solo per i dati europei mancanti: ISIN del catalogo, sede e valuta. Possibile consumo
+                  della quota SIX.
+                </p>
+              )}
               {!!s.exchanges.length && (
                 <p>
                   File di borsa differiti di almeno 15 minuti. Uno scambio non sostituisce la chiusura. Denaro
@@ -338,57 +384,73 @@ export function SessionPanel({
                 ? 'Controlla flusso e cambio'
                 : 'Attiva il flusso intraday'}
           </button>
+          {!!s.gaps.size && (
+            <button className="secondary" aria-pressed={missingOnly} onClick={() => filter(!missingOnly)}>
+              {missingOnly ? 'Mostra tutti i titoli' : `Solo da completare (${s.gaps.size})`}
+            </button>
+          )}
         </>
       )}
-      {sorted.map((row) => {
-        const m = s.moves.get(row.id)
-        const provisional = s.provisional.get(row.id)
-        const observation = s.observations.get(row.id)
-        return (
-          <div key={row.id}>
-            <button className="day-line" onClick={() => chart(row.id)}>
-              <span>
-                {row.symbol} · {row.exchange}
-                <small>
-                  {m
-                    ? `${m.source} · ${dateLabel(m.date)}${m.at ? ' · ' + new Date(m.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma' : ''}`
-                    : s.gaps.get(row.id)}
-                </small>
-                {observation && <ExchangeDetails observation={observation} />}
-                {!m && provisional && (
+      {sorted
+        .filter((row) => !missingOnly || !s.gaps.size || s.gaps.has(row.id))
+        .map((row) => {
+          const m = s.moves.get(row.id)
+          const price = s.standalone.get(row.id)
+          const provisional = s.provisional.get(row.id)
+          const observation = s.observations.get(row.id)
+          return (
+            <div key={row.id}>
+              <button className="day-line" onClick={() => chart(row.id)}>
+                <span>
+                  {row.symbol} · {row.exchange}
                   <small>
-                    Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
-                    {provisional.change != null && ` · ${pct(provisional.change)}`} · escluso dal totale
+                    {m
+                      ? `${m.source} · ${dateLabel(m.date)}${m.at ? ' · ' + new Date(m.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' }) + ' Roma' : ''}`
+                      : s.gaps.get(row.id)}
                   </small>
-                )}
-                {!m && s.issues.get(row.id) && (
-                  <small>
-                    {s.codes[row.id]} · {s.issues.get(row.id)}
-                  </small>
-                )}
-                {m && (
-                  <small>
-                    {fmt(m.previous, 3)} → {fmt(m.price, 3)} {row.currency}
-                  </small>
-                )}
-              </span>
-              <b className={tone(m?.change ?? 0)}>
-                {m ? pct(m.change) : 'Grafico ↗'}
-                {m?.amount != null && !hidden && <small>{signed(m.amount)} €</small>}
-              </b>
-            </button>
-            {!s.demo && s.codes[row.id] && (
-              <button
-                className="text-button"
-                aria-label={`Storico e bilanci di ${row.symbol}`}
-                onClick={() => research(s.codes[row.id])}
-              >
-                Storico e bilanci ↗
+                  {observation && <ExchangeDetails observation={observation} />}
+                  {price && (
+                    <small>
+                      {price.source} · {fmt(price.price, 3)} {row.currency} · {dateLabel(price.date)}
+                      {price.at &&
+                        ` · ${new Date(price.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma`}{' '}
+                      · escluso dal totale
+                    </small>
+                  )}
+                  {!m && provisional && (
+                    <small>
+                      Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
+                      {provisional.change != null && ` · ${pct(provisional.change)}`} · escluso dal totale
+                    </small>
+                  )}
+                  {!m && s.issues.get(row.id) && (
+                    <small>
+                      {s.codes[row.id]} · {s.issues.get(row.id)}
+                    </small>
+                  )}
+                  {m && (
+                    <small>
+                      {fmt(m.previous, 3)} → {fmt(m.price, 3)} {row.currency}
+                    </small>
+                  )}
+                </span>
+                <b className={tone(m?.change ?? 0)}>
+                  {m ? pct(m.change) : 'Grafico ↗'}
+                  {m?.amount != null && !hidden && <small>{signed(m.amount)} €</small>}
+                </b>
               </button>
-            )}
-          </div>
-        )
-      })}
+              {!s.demo && s.codes[row.id] && (
+                <button
+                  className="text-button"
+                  aria-label={`Storico e bilanci di ${row.symbol}`}
+                  onClick={() => research(s.codes[row.id])}
+                >
+                  Storico e bilanci ↗
+                </button>
+              )}
+            </div>
+          )
+        })}
       <small>
         Impatto a cambi costanti, non rendimento del conto. Verifica dividendi, frazionamenti e festività
         locali. Tocca un titolo per il grafico.

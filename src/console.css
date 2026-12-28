@@ -9,45 +9,46 @@
 @media screen {
   .studio {
     --display: 'Space Grotesk Variable', 'Inter Variable', sans-serif;
-    --bg: #020915;
-    --chrome: #051322;
-    --card: #081c2f;
-    --line: #204461;
-    --weak: #0e3049;
-    --sub: #a4c1d8;
-    --cyan: #59ebff;
-    --gold: #ffbd69;
-    --mint: #54f6be;
-    --accent-wash: #0d394d;
+    --bg: #090d14;
+    --chrome: #0d121b;
+    --card: #101620;
+    --line: #232d39;
+    --weak: #1b2635;
+    --sub: #9baabf;
+    --cyan: #64e6d4;
+    --gold: #f8bf79;
+    --mint: #50dfb1;
+    --red: #ff788e;
+    --accent-wash: #143134;
     --desk: var(--cyan);
-    background:
-      radial-gradient(ellipse 74% 700px at 56% -90px, #0c467284, transparent),
-      linear-gradient(90deg, #48caff06 1px, transparent 1px) center / 48px 48px,
-      linear-gradient(#48caff06 1px, transparent 1px) center / 48px 48px,
-      var(--bg);
+    background: var(--bg);
   }
   .studio header {
-    background:
-      linear-gradient(90deg, transparent, #4ceaff, #085b98, transparent) left bottom / 65% 1px no-repeat,
-      linear-gradient(105deg, #061c30, #030e1f 80%);
-    border: none;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
   }
   .studio .brand {
-    gap: 7px;
-    padding-inline: 0;
-    text-transform: uppercase;
-    font: 700 17px var(--display);
-    letter-spacing: 0.09em;
+    gap: 10px;
+    font: 660 24px var(--display);
+    letter-spacing: -0.055em;
   }
   .studio .brand svg {
     width: 36px;
     height: 36px;
     color: var(--cyan);
-    filter: drop-shadow(0 0 5px #00bcff80);
+    filter: none;
   }
-  .studio .brand sup {
-    margin-left: 3px;
-    font-size: 10px;
+  .studio .tape {
+    background: var(--chrome);
+    border-color: var(--line);
+  }
+  .studio .signal-cell {
+    border-color: var(--line);
+    font-family: inherit;
+  }
+  .studio .section-hint {
+    color: var(--sub);
+    border-color: var(--line);
   }
   .studio .tools .search,
   .studio .secondary,
@@ -55,61 +56,68 @@
   .studio .view-toggle,
   .studio .view-toggle button,
   .studio .studio-nav nav button {
-    border-radius: 4px;
+    border-radius: 10px;
   }
   .studio .tools .search,
   .studio .secondary,
   .studio .desk-links button {
-    border-color: #285370;
-    background: #082037;
+    border-color: var(--line);
+    background: var(--card);
+    box-shadow: none;
   }
   .studio .tools .icon,
   .studio .tools .data-health {
-    color: #a9d7f8;
+    color: #b2c0cf;
   }
   .studio .tools .data-health {
-    background: radial-gradient(ellipse, #0c5579, #06223a 65%);
-    border: 1px solid #246083;
-    border-radius: 4px 12px;
+    color: #d0cdff;
+    background: #191c2d;
+    border: 1px solid #333753;
+    border-radius: 10px;
   }
   .studio .tools .data-health svg,
   .studio .tools .search > svg,
   .studio .studio-nav nav .active svg {
-    color: var(--cyan);
-    filter: drop-shadow(0 0 6px #18d8ff82);
+    color: inherit;
+    filter: none;
   }
   .studio .primary {
-    color: #031322;
-    background: linear-gradient(125deg, #a5f9ff, #39d9fa);
-    border: 1px solid #adfafe;
-    border-radius: 3px 10px 3px 10px;
-    box-shadow:
-      inset 0 -2px #048db6,
-      0 0 16px #00cfff26;
+    color: #042925;
+    background: var(--cyan);
+    border: 1px solid #91f3df;
+    border-radius: 10px;
+    box-shadow: none;
   }
   .studio .primary:hover:enabled {
-    background: #bcfcff;
+    background: #aafff0;
   }
   .studio .page-heading h1,
   .studio .panel h2,
   .studio dialog h2 {
-    font-family: var(--display);
-    letter-spacing: -0.025em;
+    font-family: 'Inter Variable', sans-serif;
+    letter-spacing: -0.036em;
     font-weight: 600;
   }
   .studio .page-heading {
-    padding-block: 15px;
+    padding-block: 24px;
+  }
+  .studio .page-heading h1 {
+    font-size: clamp(26px, 2.1vw, 36px);
+  }
+  .studio[data-desk='0'] .section-hint {
+    display: none;
+  }
+  .studio .view-toggle button {
+    border-radius: 7px;
   }
   .studio .view-toggle button[aria-pressed='true'] {
-    color: var(--cyan);
-    box-shadow: inset 0 -2px currentColor;
+    color: var(--text);
+    box-shadow: none;
   }
   .studio .studio-nav nav button.active {
     color: var(--desk);
-    background: linear-gradient(105deg, #0d5273aa, #03192e);
-    box-shadow:
-      inset 3px 0 var(--desk),
-      inset 0 0 0 1px #23739470;
+    background: color-mix(in srgb, var(--desk) 10%, var(--chrome));
+    box-shadow: none;
   }
   .studio .panel:not(.heat, .inspector, .planet-panel, .orbit),
   .studio .ac-box,
@@ -117,13 +125,10 @@
   .studio .bridge-actions button,
   .studio .section-launcher button,
   .studio dialog {
-    border-radius: 4px 16px 4px 16px;
-    border-color: #234662;
-    border-top-color: #356586;
-    background: linear-gradient(140deg, #0c253b, #061424 76%);
-    box-shadow:
-      inset 0 1px #48bdff14,
-      0 6px 28px #0003;
+    border-radius: 16px;
+    border-color: var(--line);
+    background: var(--card);
+    box-shadow: none;
   }
   .studio .feed-note,
   .studio .origin-note {
@@ -143,43 +148,47 @@
 }
 @media screen and (min-width: 1100px) {
   .studio .studio-nav {
-    background:
-      radial-gradient(ellipse at 40% 0, #0834517a, transparent 38%), linear-gradient(110deg, #071c30, #020b17);
-    border-right: 1px solid #23506a;
+    background: var(--chrome);
+    border-right: 1px solid var(--line);
   }
   .studio .studio-nav nav button:not(.more) {
-    height: clamp(37px, 4.9vh, 48px);
-    font: 500 15px var(--display);
-    padding-inline: 10px;
-    gap: 9px;
+    height: clamp(34px, 4.5vh, 48px);
+    font:
+      500 14px 'Inter Variable',
+      sans-serif;
+    padding-inline: 14px;
+    gap: 12px;
   }
   .studio.rail-closed .studio-nav nav button:not(.more) {
     padding: 0;
   }
-  .studio .nav-group {
-    color: #81b8d4;
-    padding: 18px 10px 6px;
+  .studio:not(.rail-closed) .nav-group {
+    color: #8292aa;
+    padding: 19px 14px 7px;
+    font:
+      600 10px 'Inter Variable',
+      sans-serif;
+    letter-spacing: 0.13em;
   }
   .studio .studio-bottom {
     padding-top: 16px;
   }
   .studio .studio-bottom button:last-child {
-    border-radius: 3px;
-    background: #061b2f;
+    border-radius: 12px;
+    background: #141d2b;
   }
 }
 @media screen and (max-width: 650px) {
   .studio .brand {
-    font-size: clamp(13px, 4vw, 18px);
-    gap: 5px;
-    letter-spacing: 0.055em;
+    font-size: clamp(16px, 5.5vw, 23px);
+    gap: 7px;
   }
   .studio .brand svg {
     width: clamp(26px, 8.8vw, 38px);
   }
   .studio .tools .data-health {
     border-radius: 50%;
-    background: radial-gradient(circle, #095d7c, #06223a 58%, transparent 61%);
+    background: none;
     border: none;
   }
   .studio .tools .search {
@@ -187,20 +196,24 @@
     margin: 0;
   }
   .studio .studio-nav nav {
-    background: linear-gradient(180deg, #092338fa, #031023);
-    border-top: 1px solid #28607a;
-    box-shadow: 0 -8px 26px #0006;
+    background: #0e1520f5;
+    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 18px #0003;
   }
   .studio .studio-nav nav button.active {
-    background: linear-gradient(#10baff2b, transparent);
-    box-shadow: inset 0 2px var(--desk);
+    background: none;
+    box-shadow: none;
+  }
+  .studio .studio-nav nav button.active svg {
+    background: color-mix(in srgb, var(--desk) 12%, transparent);
   }
   .studio .page-heading {
-    padding-block: 6px;
+    padding-block: 13px;
     flex-wrap: wrap;
   }
   .studio .page-heading h1 {
-    font-size: clamp(18px, 5.7vw, 27px);
+    font-size: clamp(18px, 6.1vw, 28px);
   }
   .studio .page-heading .title {
     align-items: start;

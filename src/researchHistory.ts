@@ -10,7 +10,7 @@ export type HistorySeries = {
   code: string
   history: ChartBar[]
   basis: 'close' | 'adjusted'
-  source?: 'EODHD' | 'Eulerpool'
+  source?: 'EODHD' | 'Eulerpool' | 'SIX'
   note?: string
 }
 

@@ -1,4 +1,15 @@
-import { calendarDate, stockKey, today, total, validFx, type Execution, type Stock } from './book.ts'
+import { closedSummary } from './activity.ts'
+import {
+  calendarDate,
+  fmt,
+  stockKey,
+  today,
+  total,
+  validFx,
+  type Book,
+  type Execution,
+  type Stock,
+} from './book.ts'
 
 // Independent of book.snapshots, which value securities only. Each point
 // attests to the entire interval since its predecessor, including cash.
@@ -182,6 +193,85 @@ export function ledgerTotals(rows: Execution[]) {
     fees: total(rows.map((t) => t.fee / (t.currency === 'USD' ? t.fx : 1))),
     cash: total(rows.map((t) => t.cash)),
   }
+}
+
+// The journal covers calendar dates, even when the NAV series starts later
+// or stops mid-month. A reported lot result is never a cash movement.
+export function accountingJournal(book: Book, period = '') {
+  if (book.demo) return null
+  const trades = book.trades.filter((t) => t.date.startsWith(period))
+  const lots = (book.activity?.closed ?? [])
+    .filter((lot) => lot.closed.startsWith(period))
+    .sort((a, b) => b.closed.localeCompare(a.closed))
+  const byListing = new Map<string, typeof lots>()
+  for (const lot of lots) {
+    const key = JSON.stringify([lot.symbol, lot.name, lot.currency])
+    if (!byListing.has(key)) byListing.set(key, [])
+    byListing.get(key)!.push(lot)
+  }
+  return {
+    trades,
+    totals: ledgerTotals(trades),
+    lots,
+    photos: lots.length ? closedSummary(lots) : null,
+    photoGroups: [...byListing]
+      .map(([key, rows]) => ({ key, listing: rows[0], count: rows.length, net: closedSummary(rows).net }))
+      .sort((a, b) => Math.abs(b.net) - Math.abs(a.net)),
+  }
+}
+
+// Compare what the two records actually say, not whether the original lot
+// is still held. Trades and CSV replacements may have changed the book.
+export function compareHoldings(book: Book) {
+  if (book.demo || !book.activity) return []
+  const originals = new Map(book.activity.open.map((lot) => [lot.symbol, lot]))
+  const current = new Map(book.stocks.map((s) => [stockKey(s), s]))
+  return [...new Set([...originals.keys(), ...current.keys()])].map((symbol) => {
+    const photo = originals.get(symbol)
+    const stock = current.get(symbol)
+    const differences: string[] = []
+    if (!photo) differences.push('Solo in portafoglio')
+    else if (!stock) differences.push('Solo in foto')
+    else {
+      if (photo.name !== stock.name) differences.push('Nome')
+      if (photo.currency !== stock.currency) differences.push('Valuta')
+      if (photo.qty !== stock.quantity) differences.push('Quantità')
+      if (photo.cost !== stock.cost) differences.push('Carico')
+      if (photo.opened !== stock.opened) differences.push(stock.opened ? 'Apertura' : 'Apertura assente')
+    }
+    return { symbol, photo, stock, differences }
+  })
+}
+
+// A snapshot can corroborate the securities component on the same day,
+// never the cash, flows or full NAV. Old archives can have repeated dates.
+export function compareSecurities(book: Book, period = '') {
+  if (book.demo) return []
+  const values = new Map<string, number[]>()
+  for (const { date, value } of book.snapshots) {
+    if (!values.has(date)) values.set(date, [])
+    values.get(date)!.push(value)
+  }
+  const closes = new Map(book.accounting?.closings.map((p) => [p.date, p.securities]))
+  return [...new Set([...values.keys(), ...closes.keys()])]
+    .filter((date) => date.startsWith(period))
+    .sort()
+    .reverse()
+    .map((date) => {
+      const [value, duplicate] = values.get(date) ?? []
+      const securities = closes.get(date)
+      const status =
+        duplicate != null
+          ? 'Rilevazioni multiple'
+          : value == null
+            ? 'Solo chiusura'
+            : securities == null
+              ? 'Solo rilevazione'
+              : fmt(value) === fmt(securities)
+                ? 'Titoli allineati'
+                : 'Valori diversi'
+      return { date, value: duplicate == null ? value : undefined, securities, status }
+    })
 }
 
 // Forecasts are manually estimated total net payments. Grouped by year,

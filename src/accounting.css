@@ -27,6 +27,26 @@
   cursor: pointer;
   line-height: 1.8;
 }
+.ac-checks details {
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+.ac-checks summary,
+.ac-hero summary {
+  padding-block: 8px;
+  color: var(--mint);
+  font-size: 14px;
+}
+.ac-box h3 {
+  margin-top: 18px;
+}
+.ac-box :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.ac-box td small {
+  display: block;
+}
 .ac-box summary svg {
   vertical-align: middle;
   color: var(--mint);
@@ -111,7 +131,8 @@
 }
 .ac-hero {
   background:
-    radial-gradient(ellipse at 30% 48%, #144a60b0, transparent 55%), linear-gradient(130deg, #0a1e2c, #080f1d);
+    radial-gradient(ellipse at 30% 48%, #144a60b0, transparent 55%),
+    linear-gradient(130deg, #0a1e2c, #080f1d);
   border-color: #26455d;
 }
 .ac-orbit {

@@ -798,9 +798,6 @@ body {
   .studio .tools .icon {
     padding: 6px;
   }
-  .studio .brand sup {
-    display: none;
-  }
   .studio .view-toggle button {
     padding-inline: 6px;
     font-size: 11px;

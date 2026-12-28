@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
 import { marketQuery } from '../server/eod.ts'
-import { milanBoard, milanListing, milanPrices, parseMilanFile } from '../server/milan.ts'
+import { milanBoard, milanListing, milanPrices, milanSegment, parseMilanFile } from '../server/milan.ts'
 import { milanDirectory, searchDirectory } from '../server/directory.ts'
 import { analyze, makeBook } from '../src/book.ts'
 import { feedMapping, markedBook, type Quote } from '../src/market.ts'
@@ -142,6 +142,8 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
     marketQuery({ action: 'coverage', code: 'ENEL.MI' }),
     milanPrices(['ENEL.MI', 'ENEL.MI'], now),
   ])
+  assert.equal(await milanSegment('ENEL.MI', enel, now), 'MTAA')
+  assert.equal(await milanSegment('ENEL.MI', pry, now), undefined)
   assert.deepEqual(calls, [current, previous])
   for (const request of requests) {
     assert.equal(request.headers, undefined)
@@ -155,6 +157,7 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
       isin: enel,
       source: 'Euronext',
       trade: { price: 10.25, timestamp: now - 3600000 },
+      priorTrade: { price: 10.25, timestamp: now - 86400000 },
     },
   ])
   const prices = raw as Quote[]
@@ -192,6 +195,17 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
   assert.equal(analyze(book).nav, 16)
   book.stocks[0].isin = abb
   assert.equal(markedBook(book, feedMapping(book), recent, open), null)
+})
+
+test('Euronext · ISIN, MIC e valuta devono coincidere anche fra sedi dello stesso gruppo', () => {
+  const france = { MifidInstrumentID: 'FR0010208488', Venue: 'XPAR' }
+  const data = file(
+    trade(france),
+    trade({ ...france, Venue: 'XAMS', MifidPrice: '120', TradingDateTime: iso(1000) }),
+    trade({ ...france, MifidCurrency: 'USD', MifidPrice: '150', TradingDateTime: iso(500) }),
+  )
+  assert.equal(parseMilanFile(data, now, 'PA').get('ENGI.PA')?.price, 10.25)
+  assert.equal(parseMilanFile(data, now, 'MI').size, 0)
 })
 
 test('scambi per ISIN e segmento anche con duplicati; archivio precedente corrotto', async (t) => {
@@ -300,4 +314,23 @@ test('entrambi i file non disponibili: il catalogo resta consultabile', async (t
   assert.equal(price.trade, undefined)
   assert.match(price.issue!, /non disponibili/)
   assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('SIX · non deduce il MIC di Milano da un altro segmento o da un ticker senza scambi', async (t) => {
+  const at = Date.parse('2026-12-17T18:00Z')
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string) =>
+      new Response(
+        file(
+          trade({
+            TradingDateTime: url === current ? '2026-12-17T16:00:00Z' : '2026-12-16T16:00:00Z',
+            Venue: url === current ? 'MTAA' : 'EXGM',
+          }),
+        ),
+      ),
+  )
+  assert.equal(await milanSegment('ENEL.MI', enel, at), undefined)
+  assert.equal(await milanSegment('PRY.MI', pry, at), undefined)
 })

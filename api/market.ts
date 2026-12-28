@@ -14,11 +14,15 @@ import { eulerDirectory } from '../server/directory.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
+import { sixConfigured } from '../server/six.ts'
+import { capitalIqConfigured } from '../server/capitalIq.ts'
 import { calendarConfigured } from '../server/calendar.ts'
 import { eodToken, openAIKey } from '../server/credentials.ts'
-import { officialSource, type OfficialPrice } from '../src/official.ts'
-import { milanPrices } from '../server/milan.ts'
+import { officialSource, onEuronext, type OfficialPrice } from '../src/official.ts'
+import { milanPrices, tradeBoard } from '../server/milan.ts'
 import { germanPrices } from '../server/germany.ts'
+import { europeBoard, cachedPair } from '../server/europe.ts'
+import { isExchange } from '../src/europe.ts'
 
 async function officialSession(codes: unknown) {
   if (
@@ -69,8 +73,9 @@ async function sessionGroup(codes: unknown, euler: boolean, trade: boolean) {
           const tick = await (euler ? eulerTrade(code) : sessionQuote(code))
           return { code, isin, tick }
         }
-        const bars = await (euler ? eulerSession(code) : eodSession(code))
-        return { code, isin, bars }
+        const pair = !euler && cachedPair(code, isin, Date.now())
+        if (pair) return { code, isin, bars: pair }
+        return { code, isin, bars: await (euler ? eulerSession(code) : eodSession(code)) }
       } catch (e) {
         if (e instanceof EulerError || e instanceof ProviderError)
           return {
@@ -89,6 +94,7 @@ async function sessionGroup(codes: unknown, euler: boolean, trade: boolean) {
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
   const active = viewer.verified && viewer.kind === 'person' && viewer.stage === 'production'
+  const privateMarket = active && (viewer.simulated || viewer.appVisibility === 'private')
   return json({
     ...(viewer.verified && (viewer.simulated || viewer.stage === 'preview') ? { preview: true } : {}),
     ...(viewer.verified &&
@@ -98,8 +104,10 @@ export async function GET(req: Request) {
     viewer.appVisibility === 'private'
       ? { privateOpening: true }
       : {}),
-    market: active && (viewer.simulated || viewer.appVisibility === 'private') && !!eodToken(),
-    eulerpool: active && (viewer.simulated || viewer.appVisibility === 'private') && eulerConfigured(),
+    market: privateMarket && !!eodToken(),
+    eulerpool: privateMarket && eulerConfigured(),
+    six: privateMarket && sixConfigured(),
+    capitalIq: privateMarket && capitalIqConfigured(),
     ai: active && !!openAIKey(),
     institutional: active && configured(),
     lseg: active && lsegConfigured(),
@@ -110,6 +118,25 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
+  if (input?.action === 'tradeBoard') {
+    if (typeof input.exchange !== 'string' || !onEuronext(input.exchange) || Object.keys(input).length !== 2)
+      return error('Sede Euronext non valida.', 400)
+    return json(await tradeBoard(input.exchange, Date.now()))
+  }
+  if (input?.action === 'europeBoard') {
+    if (!isExchange(input.exchange) || Object.keys(input).length !== 2)
+      return error('Mercato non valido.', 400)
+    if (!eodToken()) return error('EODHD non configurato.', 503)
+    try {
+      return json(await europeBoard(input.exchange, Date.now()))
+    } catch (e) {
+      if (e instanceof ProviderError && e.status !== 404) return error(e.message, e.status)
+      return error(
+        'Listino non disponibile con EODHD. Verifica la copertura della sede e i permessi Bulk.',
+        502,
+      )
+    }
+  }
   if (input?.action === 'officialSession') {
     if (Object.keys(input).length !== 2) return error('Parametri listini non validi.', 400)
     return officialSession(input.codes)

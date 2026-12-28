@@ -67,7 +67,7 @@ import './cockpit.css'
 import { Desk } from './desk'
 import { Pulse, ReviewQueue } from './pulse'
 import { agenda } from './priorities'
-import { Skyline } from './skyline'
+import { PositionsMap } from './positionsMap'
 import './navigation.css'
 import './analystNote.css'
 import { DataHealth, RomeClock } from './workspace'
@@ -117,7 +117,11 @@ const sections = [
   },
   { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
   { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
-  { name: 'Grafici', icon: ChartCandlestick, hint: 'TradingView e analisi tecnica' },
+  {
+    name: 'Grafici',
+    icon: ChartCandlestick,
+    hint: 'TradingView e analisi tecnica',
+  },
 ]
 const pages = sections.map((s) => s.name)
 const navigation = [0, 1, 10, 5, 7, 12, 9, 4, 11, 8, 2, 6, 3]
@@ -272,6 +276,7 @@ function App({ first }: { first: Book }) {
   const [chartId, selectChart] = useState<string>()
   const [compact, setCompact] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [thesisRequest, requestTheses] = useState(0)
   const [marketVisit, setMarketVisit] = useState(0)
   const [manualJournal, setManualJournal] = useState(false)
   const [radarCodes, setRadarCodes] = useState<string[]>()
@@ -353,6 +358,7 @@ function App({ first }: { first: Book }) {
     access.market && !accessIssue,
     access.eulerpool && !accessIssue,
     !accessIssue && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
+    access.six && !accessIssue,
   )
   function chart(id: string) {
     selectChart(id || undefined)
@@ -395,6 +401,7 @@ function App({ first }: { first: Book }) {
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
+    if (i !== 8) requestTheses(0)
     setManualJournal(false)
     setShock(undefined)
     setValuation(undefined)
@@ -583,6 +590,8 @@ function App({ first }: { first: Book }) {
             ai: a.ai === true,
             institutional: a.institutional === true,
             lseg: a.lseg === true,
+            six: a.six === true,
+            capitalIq: a.capitalIq === true,
             calendar: a.calendar === true,
           })
         })
@@ -636,20 +645,40 @@ function App({ first }: { first: Book }) {
   const count = plan.active
   const view = { book: visibleBook, stats, open },
     props = { book, commit }
+  const overview = page === 0 && charts
+  const links = (
+    <DeskLinks page={page} go={go} web={!device && location.protocol !== 'file:'} holdings={!!stats.nav} />
+  )
+  const indicators = (
+    <MacroStrip
+      series={series}
+      checks={seriesChecks}
+      go={(key) => {
+        go(4)
+        setMacroKey(key)
+      }}
+    />
+  )
   return (
     <div className={`studio${compact ? ' rail-closed' : ''}`} data-desk={page}>
       <header>
         <div className="wrap top">
           <div className="studio-nav">
             <button className="brand" onClick={() => go(0)} aria-label="Meridian">
-              <svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor">
-                <path d="M5 17v-5L22 2l17 10v5m0 10v5L22 42 5 32v-5" strokeWidth="1.6" />
-                <path d="M1 22h6m30 0h6M22 6v5m0 22v5" stroke="#ffbb64" strokeWidth="2" />
-                <path d="M10 29l5-13 7 10 7-10 5 13" strokeWidth="3" stroke="#e1fbff" />
+              <svg viewBox="0 0 40 36" aria-hidden="true">
+                <defs>
+                  <linearGradient id="crest" x2="0.9" y2="1">
+                    <stop stopColor="#96ffec" />
+                    <stop offset=".55" stopColor="#53e8db" />
+                    <stop offset="1" stopColor="#428fff" />
+                  </linearGradient>
+                </defs>
+                <path
+                  fill="url(#crest)"
+                  d="M0 31 11 5H18L7 31ZM11 31 22 5H29L18 31ZM22 31l9-21 9 21h-7l-2-5-2 5Z"
+                />
               </svg>
-              <span>
-                Meridian<sup>04</sup>
-              </span>
+              <span>Meridian</span>
             </button>
             <nav aria-label="Sezioni principali">
               {navigation.map((i) => {
@@ -730,14 +759,7 @@ function App({ first }: { first: Book }) {
           </div>
         </div>
       </header>
-      <MacroStrip
-        series={series}
-        checks={seriesChecks}
-        go={(key) => {
-          go(4)
-          setMacroKey(key)
-        }}
-      />
+      {!overview && page !== 1 && indicators}
       {accessIssue && (
         <div className="wrap sub-error" role="status">
           Stato dei servizi non verificato. Controlla rete e accesso all’app.
@@ -805,12 +827,7 @@ function App({ first }: { first: Book }) {
             </button>
           </div>
         </div>
-        <DeskLinks
-          page={page}
-          go={go}
-          web={!device && location.protocol !== 'file:'}
-          holdings={!!stats.nav}
-        />
+        {page !== 1 && links}
         {problem && (
           <p role="alert" className="error">
             {problem}
@@ -831,16 +848,19 @@ function App({ first }: { first: Book }) {
             {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
           </details>
         )}
-        {!book.demo && access.market && !feed.active && (page === 0 || page === 1 || feed.changed) && (
-          <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
-            <Radar size={15} />
-            {feed.blocked.length
-              ? `Flusso sospeso · verifica ISIN e valuta in Quotazioni: ${feed.blocked.join(', ')}`
-              : feed.changed
-                ? 'Codici aggiornati · Riconferma le quotazioni'
-                : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
-          </button>
-        )}
+        {!book.demo &&
+          access.market &&
+          !feed.active &&
+          ((page === 0 && !overview) || (page <= 1 && feed.blocked.length > 0) || feed.changed) && (
+            <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
+              <Radar size={15} />
+              {feed.blocked.length
+                ? `Flusso sospeso · verifica ISIN e valuta in Quotazioni: ${feed.blocked.join(', ')}`
+                : feed.changed
+                  ? 'Codici aggiornati · Riconferma le quotazioni'
+                  : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
+            </button>
+          )}
         {feed.active && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
@@ -896,6 +916,7 @@ function App({ first }: { first: Book }) {
                 macro={status}
               />
             )}
+            {charts && indicators}
             {charts && (
               <details className="bridge-coverage">
                 <summary>Copertura per valore · prezzi, tesi e modelli</summary>
@@ -1001,7 +1022,7 @@ function App({ first }: { first: Book }) {
         )}
         {page === 1 && (
           <>
-            <Skyline stats={stats} open={open} />
+            <PositionsMap {...{ stats, session, open, hidden }} showSession={() => show('Seduta')} />
             <div className="panel metrics">
               <Metric
                 name={
@@ -1013,12 +1034,12 @@ function App({ first }: { first: Book }) {
                         ? 'Stima mista'
                         : 'Controvalore intraday'
                 }
-                value={eur(stats.nav)}
+                value={hidden ? '••••' : eur(stats.nav)}
               />
-              <Metric name="Carico a cambi costanti" value={eur(stats.basis)} />
+              <Metric name="Carico a cambi costanti" value={hidden ? '••••' : eur(stats.basis)} />
               <Metric
                 name="P/L dal carico"
-                value={<span className={tone(stats.pl)}>{signed(stats.pl)} €</span>}
+                value={hidden ? '••••' : <span className={tone(stats.pl)}>{signed(stats.pl)} €</span>}
               />
               <Metric
                 name="Seduta"
@@ -1029,6 +1050,7 @@ function App({ first }: { first: Book }) {
                 }
               />
             </div>
+            {links}
             {book.activity && (
               <button className="feed-note" onClick={() => go(5)}>
                 <BookOpen size={16} /> Diario · {book.activity.closed.length} posizioni chiuse
@@ -1036,6 +1058,7 @@ function App({ first }: { first: Book }) {
             )}
             <PeerDesk {...view} />
             <Positions {...view} session={session} />
+            {indicators}
           </>
         )}
         {page === 2 && <ThesisList {...view} />}
@@ -1072,7 +1095,21 @@ function App({ first }: { first: Book }) {
             clear={() => setFocus(undefined)}
           />
         )}
-        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
+        {page === 8 && (
+          <Analyst
+            {...{
+              book: visibleBook,
+              archive: book,
+              thesisRequest,
+              stats,
+              series,
+              news,
+              open,
+            }}
+            feeds={accessIssue ? offline : access}
+            enabled={access.ai && !accessIssue}
+          />
+        )}
         {page === 9 && (
           <Intelligence
             {...view}
@@ -1141,7 +1178,15 @@ function App({ first }: { first: Book }) {
           }}
         >
           {dialog === 'Chiedi a Meridian' && (
-            <Navigator rows={stats.rows} ai={access.ai && !accessIssue} visit={visit} />
+            <Navigator
+              rows={stats.rows}
+              ai={access.ai && !accessIssue}
+              visit={visit}
+              onTheses={() => {
+                requestTheses((n) => n + 1)
+                go(8)
+              }}
+            />
           )}
           {dialog === 'Seduta' && (
             <SessionPanel
@@ -1149,6 +1194,7 @@ function App({ first }: { first: Book }) {
               hidden={hidden}
               chart={chart}
               research={research}
+              europe={() => go(7, 'Europa')}
               configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
             />
           )}
@@ -1255,7 +1301,10 @@ function App({ first }: { first: Book }) {
               pages={pages}
               tools={[
                 { name: 'Seduta', run: () => show('Seduta') },
-                { name: 'Chiedi a Meridian', run: () => show('Chiedi a Meridian') },
+                {
+                  name: 'Chiedi a Meridian',
+                  run: () => show('Chiedi a Meridian'),
+                },
                 { name: 'TradingView', run: () => go(12) },
                 ...['Opportunità', 'Bilanci', 'Radar', 'Quotazioni', 'Mondo', 'Fonti'].map((name) => ({
                   name,
@@ -1285,7 +1334,7 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
-                <b>Meridian 04 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                <b>Meridian · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
                 pubblicazione, salva le bozze prima di ricaricare.
               </p>
               <p>

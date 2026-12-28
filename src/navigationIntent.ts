@@ -51,8 +51,30 @@ const normalize = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-export function localDestination(question: string): Destination {
+// This action is only available to the local parser, never to the online router.
+export type LocalCommand = Destination | 'tesiPortafoglio'
+
+function requestsPortfolioTheses(text: string) {
+  if (!/\btesi\b/.test(text)) return false
+  const write =
+    /\b(fai|fammi|farmi|fare|facci|farci|(?:scriv|redig|stend)(?:i|imi|ere|ermi)|(?:prepar|cre|gener|elabor|svilupp|formul|compil)(?:a|ami|are|armi)|costruisci(?:mi)?|voglio|vorrei)\b/
+  const browse =
+    /\b(apri|mostra(?:mi)?|vedere|visualizza|leggi|elenca|cerca|portami|solo|eccetto|esclus[eoia])\b/
+  if (!write.test(text) || browse.test(text) || /\b(?:non|senza) /.test(text.split(write)[0])) return false
+  const scope = text.replace(/\b(i|le|gli|il|l|miei|mie|mio|intero|singol[ao]) /g, '')
+  return (
+    /\b(tutt[ieo]|ogni|ciascun[ao]?) (titol[oi]|azion[ie]|posizion[ei]|societa|aziend[ae]|strument[oi]|investiment[oi]|portafogli[o]?|tesi)\b/.test(
+      scope,
+    ) ||
+    /\btesi (?:di investimento )?(?:dei titoli|delle (?:azioni|posizioni)|(?:del|sul|per|in) portafogli[o]?)\b/.test(
+      scope,
+    )
+  )
+}
+
+export function localDestination(question: string): LocalCommand {
   const text = normalize(question)
+  if (requestsPortfolioTheses(text)) return 'tesiPortafoglio'
   for (const [name, re] of Object.entries(rules)) if (re.test(text)) return name as Destination
   return 'nessuna'
 }

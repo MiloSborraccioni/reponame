@@ -95,7 +95,7 @@ export type Quote = {
   previous: number | null
   timestamp: number
   closeDate?: string
-  source?: 'Euronext' | 'Deutsche Börse' | 'Cboe' | 'Eulerpool' | 'Cboe 1m'
+  source?: 'Euronext' | 'Deutsche Börse' | 'Cboe' | 'Eulerpool' | 'Cboe 1m' | 'SIX'
   session?: 'open' | 'extended-hours'
   segment?: 'MTAA' | 'BGEM' | 'EXGM'
   isin?: string
@@ -286,7 +286,8 @@ export function quoteDate(q: Quote, now: number) {
 }
 
 export function matchesPosition(q: Quote, stock: Stock) {
-  if (q.source === 'Eulerpool') return !!q.isin && (!stock.isin || stock.isin === q.isin)
+  if (q.source === 'Eulerpool' || q.source === 'SIX')
+    return !!q.isin && (!stock.isin || stock.isin === q.isin)
   if (q.source === 'Deutsche Börse')
     return (
       /\.(F|XETRA)$/.test(q.code) &&
@@ -296,7 +297,10 @@ export function matchesPosition(q: Quote, stock: Stock) {
     )
   if (q.source !== 'Euronext') return true
   return (
-    q.code.endsWith('.MI') && stock.currency === 'EUR' && !!q.isin && (!stock.isin || stock.isin === q.isin)
+    /\.(MI|PA|AS|BR|LS)$/.test(q.code) &&
+    stock.currency === 'EUR' &&
+    !!q.isin &&
+    (!stock.isin || stock.isin === q.isin)
   )
 }
 
@@ -317,7 +321,7 @@ export function intradayQuote(q: Quote, now: number) {
     !!quoteDate(q, now) &&
     regularTime(q.code, q.timestamp) &&
     regularTime(q.code, now) &&
-    (q.source === 'Cboe' || q.source === 'Cboe 1m' || q.source === 'Eulerpool'
+    (q.source === 'Cboe' || q.source === 'Cboe 1m' || q.source === 'Eulerpool' || q.source === 'SIX'
       ? q.session === 'open'
       : q.session === undefined || q.session === 'open')
   )

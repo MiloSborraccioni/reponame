@@ -96,6 +96,8 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   delete process.env.OPENAI_KEY
   delete process.env.FACTSET_API_KEY
   delete process.env.LSEG_CLIENT_SECRET
+  delete process.env.SIX_CLIENT_CERT
+  delete process.env.CAPITAL_IQ_USERNAME
   delete process.env.TRADING_ECONOMICS_API_KEY
   assert.deepEqual(await (await GET(req({}))).json(), {
     preview: true,
@@ -104,6 +106,8 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
     ai: false,
     institutional: false,
     lseg: false,
+    six: false,
+    capitalIq: false,
     calendar: false,
   })
   assert.equal((await POST(req({}))).status, 503)

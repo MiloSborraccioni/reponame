@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
-import { eur, fmt, pct, signed, tone, type Analysis, type Book, type Position } from './book'
+import { dateLabel, eur, fmt, pct, signed, tone, type Analysis, type Book, type Position } from './book'
 import { PriceOrigin } from './priceOrigin'
 import { scenario } from './scenario'
 import { Logo } from './visuals'
@@ -167,13 +167,33 @@ export function Desk({
     metric === 'Seduta' ? session.moves.get(s.id)?.change : metric === 'Peso' ? s.weight : s.ret
   function label(s: Position) {
     const v = value(s)
-    return v == null ? 'n.d.' : metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
+    if (v != null) return metric === 'Peso' ? fmt(v, 1) + '%' : pct(v)
+    const observed = session.observations.get(s.id)
+    const indicative = session.tradeComparisons.get(s.id)
+    if (indicative != null) return `≈${pct(indicative)}`
+    if (session.standalone.has(s.id)) return 'Prezzo'
+    if (observed?.trade) return 'Scambi'
+    if (observed?.book) return 'Book'
+    if (session.provisional.has(s.id)) return 'Provv.'
+    return session.busy ? '…' : session.attempted ? 'Manca' : 'Carica'
   }
   function signal(s: Position) {
     const v = value(s)
     return metric === 'Peso' ? 'blue' : v == null || v === 0 ? 'neutral' : v > 0 ? 'plus' : 'minus'
   }
   const scale = Math.max(...rows.map((s) => Math.abs(value(s) ?? 0))) || 1
+  const focus = second ?? selected
+  const info = session.observations.get(focus.id)
+  const single = session.tradeComparisons.has(focus.id) ? undefined : session.standalone.get(focus.id)
+  const move = session.moves.get(focus.id)
+  const context = single
+    ? `${single.source} · ${fmt(single.price, 3)} ${focus.currency}`
+    : info?.trade
+      ? `Scambio ${fmt(info.trade.price, 3)} €`
+      : info?.book
+        ? `Denaro ${fmt(info.book.bid, 3)} · lettera ${fmt(info.book.ask, 3)} €`
+        : ''
+  const time = single?.at ?? info?.trade?.timestamp ?? info?.book?.timestamp
   const amount = (n: number) => (hidden ? '•••' : eur(n))
   function select(id: string) {
     if (comparing) {
@@ -234,9 +254,30 @@ export function Desk({
         </div>
         {metric === 'Seduta' && (
           <button className="day-detail" onClick={showSession}>
-            <span>{session.moves.get(selected.id)?.source ?? session.gaps.get(selected.id)}</span>
-            {session.gaps.size ? 'Recupera seduta' : 'Dettagli seduta'} ↗
+            <span>{move?.source ?? session.gaps.get(focus.id)}</span>
+            {session.busy
+              ? 'Recupero…'
+              : session.gaps.size
+                ? `${session.moves.size}/${rows.length} · Recupera`
+                : 'Dettagli seduta'}{' '}
+            ↗
           </button>
+        )}
+        {metric === 'Seduta' && session.tradeComparisons.size > 0 && (
+          <small className="day-context">≈ Ultimi scambi Euronext, non chiusure · esclusi dal totale</small>
+        )}
+        {metric === 'Seduta' && !move && context && (
+          <small className="day-context">
+            {focus.symbol} · {context} ·{' '}
+            {time
+              ? new Date(time).toLocaleString('it-IT', {
+                  timeZone: 'Europe/Rome',
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                }) + ' Roma'
+              : single && dateLabel(single.date)}{' '}
+            · fuori totale
+          </small>
         )}
         {wheel ? (
           <CapitalWheel

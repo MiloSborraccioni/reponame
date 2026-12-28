@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ArrowRight, Copy, Download, ExternalLink, Gauge, KeyRound, Library } from 'lucide-react'
 import {
   calendarRequest,
+  sixRequest,
+  capitalIqRequest,
   coverage,
   factsetRequest,
   trialRequest,
@@ -17,6 +19,26 @@ import { ProviderCheck } from './providerCheck'
 import './sources.css'
 
 const products = [
+  [
+    'six',
+    'SIX Web API',
+    'https://www.six-group.com/en/products-services/financial-information/delivery-methods/api/demo.html',
+    'Prezzi per sede',
+    'Ultimo scambio, denaro e lettera con orari distinti, più cinque anni di chiusure e volumi se disponibili. Richiedi i moduli Intraday Snapshot ed End of Day History v3 per i MIC esatti, inclusi i segmenti di Milano. La licenza stabilisce il ritardo.',
+    'Mercati → Titoli · ISIN, sede e valuta',
+    'SIX_CLIENT_CERT · SIX_PRIVATE_KEY',
+    'Richiedi la prova SIX',
+  ],
+  [
+    'capitalIq',
+    'S&P Capital IQ API',
+    'https://www.marketplace.spglobal.com/en/solutions/api-solutions-(61953ac7-ea64-4fac-926a-feb7f846c2be)',
+    'Bilanci a confronto',
+    'Ricavi, EBITDA e utile netto degli ultimi cinque esercizi, in EUR al cambio storico. Chiedi accesso API v3 a Premium Financials tramite GDSP, non il solo terminale. Stime e revisioni non sono incluse in questa interrogazione.',
+    'Mercati → Titoli · ISIN',
+    'CAPITAL_IQ_USERNAME · CAPITAL_IQ_PASSWORD',
+    'Accesso API S&P Global',
+  ],
   [
     'institutional',
     'FactSet',
@@ -60,6 +82,8 @@ const products = [
 ] as const
 
 const letters: Partial<Record<keyof Services, string>> = {
+  six: sixRequest,
+  capitalIq: capitalIqRequest,
   lseg: trialRequest,
   calendar: calendarRequest,
   institutional: factsetRequest,
@@ -144,7 +168,7 @@ type SourcesProps = {
   book: Book
   services: Services
   explore: () => void
-  navigate?: (tab: 'Opportunità' | 'Quotazioni' | 'Eulerpool') => void
+  navigate?: (tab: 'Opportunità' | 'Quotazioni' | 'Eulerpool' | 'Titoli') => void
 }
 
 function EodControls({ explore, navigate }: Pick<SourcesProps, 'explore' | 'navigate'>) {
@@ -343,8 +367,30 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
         )}
         {request && <Letter key={key} text={request} provider={key} />}
         <small>{where}</small>
-        <details>
-          <summary>Configurazione dopo l’acquisto</summary>
+        {navigate && (key === 'six' || key === 'capitalIq') && (
+          <button className="secondary" onClick={() => navigate('Titoli')}>
+            Apri Titoli <ArrowRight size={15} />
+          </button>
+        )}
+        <details key={`configuration-${key}`}>
+          <summary>Configura prova o abbonamento</summary>
+          {key === 'six' && (
+            <p>
+              Usa il certificato client firmato e la chiave privata PEM corrispondente, generata sul tuo
+              dispositivo.{' '}
+              <a
+                href="https://web.apiportal.six-group.com/portal/bfi/documentation"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Guida ai certificati SIX
+              </a>
+              .
+            </p>
+          )}
+          {key === 'capitalIq' && (
+            <p>Usa solo le credenziali dell’utenza API rilasciate da S&amp;P Market Intelligence.</p>
+          )}
           <Configuration keys={keys} />
         </details>
       </section>

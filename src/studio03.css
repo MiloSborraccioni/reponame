@@ -1,7 +1,3 @@
-.studio .capital-map > svg {
-  filter: drop-shadow(0 9px 8px #040816c0);
-}
-.ask-meridian,
 .navigator form {
   display: flex;
   align-items: center;
@@ -20,24 +16,10 @@
   color: #ece9ff;
   text-align: left;
 }
-.ask-meridian svg,
 .navigator form svg {
   color: #c1b4ff;
   filter: drop-shadow(0 0 8px #baa3ff77);
   flex-shrink: 0;
-}
-.ask-meridian span {
-  font-size: 15px;
-  font-weight: 550;
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  flex: 1;
-}
-.ask-meridian small {
-  font-size: 12px;
-  color: #bbbfdc;
-  font-weight: 420;
 }
 .navigator {
   display: grid;
@@ -93,26 +75,11 @@
   color: var(--sub);
   line-height: 1.55;
 }
-.session-head,
 .session-movers button {
   display: flex;
   justify-content: space-between;
   align-items: center;
   min-width: 0;
-}
-.session-head > span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 18px;
-  font-weight: 560;
-}
-.session-head svg {
-  color: var(--sub);
-}
-.session-head .day-score {
-  text-align: right;
-  font-size: 11px;
 }
 .session-movers {
   display: grid;
@@ -224,31 +191,12 @@
   padding-bottom: 14px;
 }
 @media (max-width: 680px) {
-  .ask-meridian {
-    padding: 10px 12px;
-  }
-  .ask-meridian span {
-    display: grid;
-    gap: 3px;
-  }
-  .ask-meridian small {
-    font-size: 11px;
-  }
   .session-card {
     padding: 14px;
     gap: 6px;
   }
-  .session-head > span:first-child {
-    font-size: 16px;
-  }
   .session-movers button {
     min-height: 34px;
-  }
-  .session-head .day-score b {
-    font-size: 13px;
-  }
-  .session-head .day-score {
-    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -261,10 +209,6 @@
   }
   .session-movers .red em {
     transform-origin: right;
-  }
-  .ask-meridian:hover {
-    border-color: #a99afc;
-    transform: translateY(-1px);
   }
   @keyframes bar-in {
     from {
@@ -321,6 +265,27 @@
 }
 .day-line {
   width: 100%;
+}
+.day-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.day-coverage span,
+.day-context {
+  background: #102538;
+  color: #ffcb84;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.day-context {
+  display: block;
+  line-height: 1.5;
+}
+.day-coverage [data-complete='true'] {
+  color: var(--mint);
 }
 .day-line b {
   white-space: nowrap;
