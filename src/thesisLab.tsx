@@ -6,6 +6,9 @@ import { fmt, pct, type Book, type Position, type Thesis } from './book'
 import { marketDate } from './market'
 import type { Services } from './procurement'
 import { prioritizedReport } from './sourcePriority'
+import { statementDelta, statementKey, statementSnapshot } from './statementHistory'
+import { StatementMap } from './statementMap'
+import type { Report } from './market'
 import { changes, metrics, monitor } from './thesisMonitor'
 import { editSection, outline, sectionText } from './thesisLabFields'
 import { savedScenarios } from './valuationPaths'
@@ -33,6 +36,7 @@ import './thesisLab.css'
 type Props = {
   book: Book
   expanded?: boolean
+  onRecord?: (reports: Statements | undefined) => void
   s: Position
   thesis: Thesis
   apply: (next: Thesis) => void
@@ -304,8 +308,16 @@ export function ThesisLab(props: Props) {
   return <Session key={key} {...props} />
 }
 
-function Session({ book, s, thesis, apply, services, expanded }: Props) {
+function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props) {
   const [reports, setReports] = useState<Statements>()
+  const [originals, setOriginals] = useState<Report[]>([])
+  const history = book.statementHistory?.[statementKey(s)] ?? []
+  const snapshot = reports && statementSnapshot(s, reports, thesis.invalid)
+  const latest = snapshot ?? history[0]
+  const [when, select] = useState('')
+  const older = history.filter((x) => x !== latest)
+  const baseline = older.find((x) => x.captured === when) ?? older[0]
+  const deltas = latest && baseline ? statementDelta(baseline, latest) : []
   const [choices, setChoices] = useState<Choices>(defaults)
   const [consent, setConsent] = useState('')
   const [answer, setAnswer] = useState<Answer>()
@@ -365,13 +377,20 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
     if (running.current || !code || book.demo || !(services.market || services.eulerpool)) return
     const controller = start('report')
     setReports(undefined)
+    setOriginals([])
+    onRecord?.(undefined)
     try {
       const result = await prioritizedReport(
         code,
         services,
         AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
       )
-      if (!controller.signal.aborted) setReports(checkStatements(s, result, marketDate(code, Date.now())))
+      if (!controller.signal.aborted) {
+        const verified = checkStatements(s, result, marketDate(code, Date.now()))
+        setReports(verified)
+        setOriginals(result.pair ? [result.pair.base, result.pair.other] : [result.report])
+        if (statementSnapshot(s, verified, thesis.invalid)) onRecord?.(verified)
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setMessage(error instanceof Error ? error.message : 'Bilancio non disponibile.')
@@ -516,6 +535,57 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
           </>
         )}
         {reports && <Figures reports={reports} />}
+        {originals.length > 0 && <StatementMap reports={originals} isin={s.isin} />}
+        {latest && (
+          <details className="filing-dossier">
+            <summary>
+              Evoluzione dei fondamentali · {latest.source} · {latest.captured}
+            </summary>
+            {snapshot && (
+              <small>
+                Salva la tesi per conservare questa verifica. Una per giorno, ultime 12. Nessun invio
+                automatico all’AI.
+              </small>
+            )}
+            {reports && !snapshot && (
+              <small>Ultima verifica salvata. I nuovi dati non sono archiviabili.</small>
+            )}
+            {latest.rules.map((r) => (
+              <small key={r.line}>
+                {r.line} ·{' '}
+                {r.breached === null ? 'non verificabile' : r.breached ? 'soglia violata' : 'nei limiti'}
+              </small>
+            ))}
+            {baseline ? (
+              <>
+                <select
+                  aria-label="Verifica di riferimento"
+                  value={baseline.captured}
+                  onChange={(e) => select(e.target.value)}
+                >
+                  {older.map((x) => (
+                    <option key={x.captured} value={x.captured}>
+                      {x.captured} · {x.source}
+                    </option>
+                  ))}
+                </select>
+                {deltas.length === 0 ? (
+                  <small>Fonte diversa o periodi non confrontabili.</small>
+                ) : (
+                  deltas.map((d) => (
+                    <small key={d.period + d.metric}>
+                      {d.period === 'annual' ? 'Anno' : 'Trimestre'} · {d.metric} ·{' '}
+                      {d.from === d.to ? 'revisione ' + d.from : `${d.from} → ${d.to}`} · {fmt(d.delta)} punti
+                      %
+                    </small>
+                  ))
+                )}
+              </>
+            ) : (
+              <small>Occorrono due verifiche per misurare una variazione.</small>
+            )}
+          </details>
+        )}
         {gaps.length > 0 && (
           <div className="tl-gaps">
             <b>Analisi parziale</b>

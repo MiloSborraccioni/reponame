@@ -15,6 +15,7 @@ import { Instrument } from './panels'
 import { AnalystNote } from './analystNote'
 import { valuationAmount as amount, valuationNote } from './portfolioNotes'
 import { impliedGrowth, savedScenarios, sensitivity, valuationPaths } from './valuationPaths'
+import { DcfDesk } from './dcfDesk'
 import './trajectory.css'
 import './valuationPaths.css'
 
@@ -442,7 +443,17 @@ function Sensitivity({
   )
 }
 
-function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assumptions) => void }) {
+function Estimate({
+  book,
+  s,
+  save,
+  commit,
+}: {
+  book: Book
+  s: Position
+  save: (a: Assumptions) => void
+  commit: (b: Book) => void
+}) {
   const saved = book.models?.[s.id]
   const [form, setForm] = useState<Record<string, string>>({
     eps: saved ? String(saved.eps) : '',
@@ -544,6 +555,7 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
           Salva valutazione
         </button>
       </div>
+      <DcfDesk key={s.isin} {...{ book, s, commit }} />
       <Sensitivity
         key={`${a.growth}:${a.multiple}`}
         s={s}
@@ -615,6 +627,7 @@ export function Research({
         key={chosen.id}
         s={chosen}
         book={book}
+        commit={commit}
         save={(model) => commit({ ...book, models: { ...book.models, [chosen.id]: model } })}
       />
     </div>

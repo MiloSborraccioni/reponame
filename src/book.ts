@@ -60,6 +60,8 @@ type ArchivedResearch = {
 export type Book = {
   demo: boolean
   accounting?: AccountingData
+  statementHistory?: import('./statementHistory.ts').StatementHistory
+  dcf?: Record<string, import('./dcf.ts').Dcf>
   evidence?: Record<string, string>
   fromPhoto?: boolean
   activity?: Activity

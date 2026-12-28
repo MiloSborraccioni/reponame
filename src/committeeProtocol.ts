@@ -5,11 +5,11 @@ export const mandates = {
   growth: ['Growth', 'Confronta crescita organica, margini e diluizione con la crescita EPS richiesta.'],
   forensic: [
     'Forense',
-    'Cerca anomalie tra utile, cassa e ricavi, basi non comparabili e rettifiche non documentate.',
+    'Cerca anomalie tra utile, cassa e ricavi. Distingui rettifiche dello stesso periodo, variazioni fra periodi e soglie violate. Non trattare dati parziali come prova di deterioramento.',
   ],
   valuation: [
     'Valutazione',
-    'Isola le aspettative implicite e la fragilità al multiplo nello scenario prudente.',
+    'Isola aspettative implicite e fragilità al multiplo nello scenario prudente. Confronta EPS e DCF FCFE se forniti, evidenzia dipendenza dal terminale e dissensi fra modelli. Non inventare flussi o tassi.',
   ],
   macro: ['Macro', 'Distingui rischio operativo, conversione valutaria e impatto dello sconto.'],
   risk: ['Rischio', 'Valuta concentrazione, sovrapposizioni, stress e condizioni di perdita permanente.'],
@@ -20,7 +20,7 @@ export const mandates = {
   contrarian: ['Contrarian', 'Costruisci la più forte controtesi e il test che potrebbe smentirla.'],
   cio: [
     'CIO',
-    'Pondera le otto analisi per solidità delle fonti, non a maggioranza. Ordina le verifiche per impatto.',
+    'Pondera le otto analisi per solidità e data delle fonti, non a maggioranza. Ordina le verifiche per impatto. Separa volatilità, possibili rotture della tesi e dati insufficienti. Indica quale evidenza cambierebbe il giudizio.',
   ],
   synthesis: [
     'Comitato',

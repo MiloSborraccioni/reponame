@@ -2,6 +2,33 @@ import { dateLabel, fmt, pct, total, type Book } from './book.ts'
 import { analystContext, contextLimit, impact, percent, type Brief, type Markets } from './brief.ts'
 import { desks, type Desk } from './analystModel.ts'
 import { impliedGrowth } from './valuationPaths.ts'
+import { statementKey, statementDelta } from './statementHistory.ts'
+import { dcf } from './dcf.ts'
+import { sectorModel } from './opportunityReview.ts'
+
+function supportingFacts(book: Book, s: Holding['s']) {
+  const key = statementKey(s)
+  const m = key && !sectorModel(s.sector) && book.dcf?.[key]
+  const valuation = m && dcf(m, s.price)
+  const [last, prior] = book.statementHistory?.[key] ?? []
+  const changes = last && prior ? statementDelta(prior, last) : []
+  return [
+    ...(valuation
+      ? [
+          `DCF FCFE locale, fonte del ${m.date}: scarto ${pct(valuation.gap)}, peso terminale ${fmt(valuation.terminalWeight)}%, crescita implicita ${valuation.implied === null ? 'fuori intervallo' : pct(valuation.implied)}. Non è un dato di mercato.`,
+        ]
+      : []),
+    ...(last
+      ? [
+          `Ultimo controllo salvato ${last.captured}, ${last.source} al ${last.asOf}${last.partial ? ', parziale' : ''}: ${last.rules.filter((r) => r.breached).length} soglie violate su ${last.rules.filter((r) => r.breached !== null).length} verificabili. Non inferire lo stato attuale.`,
+        ]
+      : []),
+    ...changes.map(
+      (d) =>
+        `${d.period === 'annual' ? 'Anno' : 'Trimestre'} ${d.from} → ${d.to}, ${d.metric}: ${fmt(d.delta)} punti percentuali${d.from === d.to ? ' (rettifica, non crescita)' : ''}.`,
+    ),
+  ]
+}
 
 type Holding = Brief['holdings'][number]
 const weight = (items: Holding[]) => total(items.map(({ s }) => s.weight))
@@ -36,6 +63,7 @@ export function committeeEvidence(book: Book, b: Brief) {
     modeled: weight(growth.filter((h) => h.estimates.length)),
     vulnerable: total(vulnerable.map((m) => m.weight)),
     models,
+    supporting: new Map(holdings.map(({ s }) => [s.id, supportingFacts(book, s)])),
     lead: models.at(0),
     evenOptimistic: total(evenOptimistic.map((m) => m.weight)),
     optimisticExample: evenOptimistic.at(0),
@@ -93,7 +121,8 @@ export function committeeContext(
         `[T] Approfondisci la singola posizione ${symbols ? item.s.id : 'senza identificarla'}: peso ${percent(item.s.weight)}, quotazione ${item.s.currency}. Prezzo locale −10% a cambio fisso: ${impact(item.s.weight, -10)} sul totale.`,
         model
           ? `Scarti prudente/base/espansivo: ${model.gaps.map(pct).join(' / ')}. Crescita EPS annua implicita a sconto invariato ${pct(model.required)}, con P/E finale ridotto del 20% ${pct(model.compressed)}. Ipotesi locali, non consenso.`
-          : 'Modello non disponibile. Non stimare un valore.',
+          : 'Modello EPS non disponibile. Non stimare un valore da multipli.',
+        ...(e.supporting.get(item.s.id) ?? []),
       ]
     : []
   return [

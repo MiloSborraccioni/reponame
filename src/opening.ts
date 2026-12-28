@@ -2,6 +2,8 @@ import { calendarDate, makeBook, readCSV, stockKey, validFx, type Book, type The
 import { attachActivity, parseActivity } from './activity.ts'
 import { withArchiveLock } from './archiveWrite.ts'
 import { validAccounting } from './accounting.ts'
+import { validStatementHistory } from './statementHistory.ts'
+import { validDcf } from './dcf.ts'
 
 export const storageKey = 'meridian.v1'
 
@@ -18,6 +20,8 @@ export function readArchive(raw: string): Book {
   if (
     typeof b?.demo !== 'boolean' ||
     (b.accounting !== undefined && !validAccounting(b.accounting)) ||
+    (b.statementHistory !== undefined && !validStatementHistory(b.statementHistory)) ||
+    (b.dcf !== undefined && (!record(b.dcf) || !Object.values(b.dcf).every(validDcf))) ||
     (b.evidence !== undefined && (!record(b.evidence) || !Object.values(b.evidence).every(text))) ||
     !validFx(b.fx) ||
     !dated(b.fxDate) ||
