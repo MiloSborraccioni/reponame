@@ -26,6 +26,8 @@ export type Exchange = keyof typeof exchanges
 export function isExchange(value: unknown): value is Exchange {
   return typeof value === 'string' && Object.hasOwn(exchanges, value)
 }
+export const europeanVenues = Object.keys(exchanges) as Exchange[]
+export type ReferenceSource = 'EODHD' | 'Eulerpool' | 'SIX' | 'Asta Xetra' | 'NextHistory'
 export type EuropeanRow = {
   code: string
   name: string
@@ -33,6 +35,10 @@ export type EuropeanRow = {
   currency: string
   trade?: { price: number; timestamp: number }
   priorTrade?: { price: number; timestamp: number }
+  book?: { bid: number; ask: number; timestamp: number }
+  reference?: ReferenceSource
+  localOnly?: boolean
+  conflict?: boolean
   close: number | null
   previous: number | null
   volume: number | null
@@ -47,4 +53,5 @@ export type EuropeanBoard = {
   requested: string
   rows: EuropeanRow[]
   issues: string[]
+  limited?: boolean
 }
