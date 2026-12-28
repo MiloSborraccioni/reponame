@@ -1,22 +1,22 @@
-import { randomUUID } from "node:crypto";
-import { sql } from "./db.ts";
-import { readArchive } from "../src/opening.ts";
+import { randomUUID } from 'node:crypto'
+import { sql } from './db.ts'
+import { readArchive } from '../src/opening.ts'
 
-const keep = 30;
+const keep = 30
 export type Stamp = {
-  revision: number;
-  vault: string;
-  saved: Date;
-  positions: number;
-  transactions: number;
-};
+  revision: number
+  vault: string
+  saved: Date
+  positions: number
+  transactions: number
+}
 
 export function revisions(owner: string) {
   return sql<Stamp>(
     `select revision, vault, saved, positions, transactions from meridian_archive
     where owner=$1 order by revision desc limit $2`,
     [owner, keep],
-  );
+  )
 }
 
 export async function snapshot(owner: string, vault: string, revision: number) {
@@ -24,24 +24,19 @@ export async function snapshot(owner: string, vault: string, revision: number) {
     `select document from meridian_archive
     where owner=$1 and vault=$2 and revision=$3`,
     [owner, vault, revision],
-  );
-  return row?.document;
+  )
+  return row?.document
 }
 
 export class InvalidArchive extends Error {}
-export async function append(
-  owner: string,
-  vault: string | null,
-  revision: number,
-  document: string,
-) {
-  let book;
+export async function append(owner: string, vault: string | null, revision: number, document: string) {
+  let book
   try {
-    book = readArchive(document);
+    book = readArchive(document)
   } catch {
-    throw new InvalidArchive();
+    throw new InvalidArchive()
   }
-  if (book.demo || !!revision !== !!vault) throw new InvalidArchive();
+  if (book.demo || !!revision !== !!vault) throw new InvalidArchive()
   // Two simultaneous saves based on the same revision compete for the same
   // primary key. A missing, stale, or different account's base cannot win.
   const [row] = await sql<Stamp>(
@@ -56,15 +51,7 @@ export async function append(
     ), expired as (
       delete from meridian_archive where owner=$1 and revision <= (select revision from added) - $7::integer
     ) select * from added`,
-    [
-      owner,
-      revision,
-      vault ?? randomUUID(),
-      book.stocks.length,
-      book.trades.length,
-      document,
-      keep,
-    ],
-  );
-  return row;
+    [owner, revision, vault ?? randomUUID(), book.stocks.length, book.trades.length, document, keep],
+  )
+  return row
 }
