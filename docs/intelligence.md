@@ -16,11 +16,15 @@ Il server richiede una notifica generica se il prezzo si muove di almeno il 3% f
 
 Vendere o cancellare il portafoglio non revoca il monitor. **Disattiva e cancella** azzera codici, controlli, edizioni e marcatori; rimane il limite di frequenza associato all’utente. Non annulla richieste già partite. **Rileggi stato** per confermare se la connessione cade.
 
+## Controlli in primo piano
+
+**Autorizza in questa scheda** avvia i controlli anche senza Mac mentre Meridian è visibile e online, in tutte le sezioni. La cadenza minima è 15 minuti (fino a 9 richieste EODHD per gruppo). Il consenso non è persistente: chiudi, ricarica o premi **Interrompi** nella barra in alto. Passando in background non partono nuove richieste; al rientro si fa al massimo un controllo, senza recuperare quelli saltati. La lista deve corrispondere a quella già autorizzata sul server. Tentativi concorrenti, anche da Mac o da un altro dispositivo, condividono il limite: in caso di rifiuto la scheda sospende la sessione. Interrompere non annulla costi già maturati e non disattiva il runner indipendente.
+
 ## Edizioni programmate
 
 In **Configura fino a 50 codici → Edizioni automatiche** scegliere **Salva senza push** oppure **Salva e invia push generici**, poi autorizzare. Di base le edizioni sono disattivate. La modifica della configurazione sostituisce lo storico e le edizioni, mantenendo i marcatori delle notifiche già tentate per le fasce e i codici confermati. Gli avvisi di prezzo e utili restano separati dalla scelta delle edizioni.
 
-Solo il runner può generare un’edizione. Dal lunedì al venerdì il server salva la prima verifica completata con almeno un prezzo valido, una notizia o un evento utili nelle fasce di Roma **07:00–10:00** (apertura) e **17:00–22:00** (chiusura), ora finale esclusa. Nessun recupero automatico delle fasce perse. Non sono prezzi ufficiali di apertura o chiusura. Le fonti possono includere eventi passati: i conteggi si riferiscono alle finestre del monitor, non alle sole novità di oggi.
+I controlli automatici della scheda e il runner possono generare un’edizione. Dal lunedì al venerdì il server salva la prima verifica completata con almeno un prezzo valido, una notizia o un evento utili nelle fasce di Roma **07:00–10:00** (apertura) e **17:00–22:00** (chiusura), ora finale esclusa. Nessun recupero automatico delle fasce perse. Non sono prezzi ufficiali di apertura o chiusura. Le fonti possono includere eventi passati: i conteggi si riferiscono alle finestre del monitor, non alle sole novità di oggi.
 
 **Rileggi stato** mostra l’ultima sintesi datata per ciascuna fascia, due in tutto. Aprire l’edizione per vedere i segnali per codice e le variazioni dal controllo immediatamente precedente, anche se manuale. Non vengono inviati altri dati né eseguite chiamate aggiuntive ai fornitori. Con il consenso ai push delle edizioni e l’iscrizione del dispositivo, viene tentato un avviso generico per fascia (massimo due al giorno), aggregato con eventuali altri avvisi dello stesso controllo. **Controlla ora** aggiorna il radar, non crea né sostituisce edizioni.
 

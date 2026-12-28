@@ -4,6 +4,14 @@ import type { Identity } from '../cursor/identity.ts'
 import { advance, runnerOwner, personOwner, alerts, supported, briefingSlot } from '../server/intelligence.ts'
 import { changes, type Reading } from '../src/intelligenceData.ts'
 import { POST } from '../api/intelligence.ts'
+import { nextCheck, interval } from '../src/foreground.ts'
+
+test('il radar al rientro attende la finestra residua senza recuperare gli avvii persi', () => {
+  const now = Date.parse('2026-12-28T08:00Z')
+  assert.equal(nextCheck(now), now)
+  assert.equal(nextCheck(now, now - 1000), now + interval - 1000)
+  assert.equal(nextCheck(now, now - 10 * interval), now)
+})
 
 test('only private production personal keys map to their own subject', () => {
   const key = {
@@ -198,8 +206,10 @@ test('opt-in, database lease and erasure; no provider calls from status or on be
   assert.equal((await call('refresh')).status, 429)
   assert.deepEqual(await (await call('enable', { codes })).json(), { codes })
   assert.deepEqual(await (await call('status')).json(), { codes })
+  assert.equal((await call('foreground', { codes: ['DIFFERENT.US'] })).status, 429)
+  assert.equal((await call('foreground')).status, 400)
   assert.equal(mock.mock.callCount(), 0)
-  const pair = await Promise.all([call('refresh'), call('refresh')])
+  const pair = await Promise.all([call('foreground', { codes }), call('refresh')])
   assert.deepEqual(pair.map((r) => r.status).sort(), [200, 429])
   assert.equal(mock.mock.callCount(), 3)
   assert.equal((await pair.find((r) => r.ok)!.json()).latest.readings[0].quote.price, 101)

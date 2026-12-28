@@ -15,6 +15,7 @@ import {
 } from './intelligenceData.ts'
 import { performanceOf } from './accounting.ts'
 import { statementKey } from './statementHistory.ts'
+import type { Foreground } from './foreground'
 import './intelligence.css'
 
 const rome = { timeZone: 'Europe/Rome' }
@@ -31,9 +32,10 @@ type Props = {
   go: (page: number) => void
   online?: boolean
   children?: ReactNode
+  radar?: Foreground
 }
 
-export function Intelligence({ book, stats = analyze(book), open, go, online, children }: Props) {
+export function Intelligence({ book, stats = analyze(book), open, go, online, children, radar }: Props) {
   const [evening, setEvening] = useState(
     () =>
       Number(
@@ -196,7 +198,7 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
           {children}
         </div>
         {online && !book.demo ? (
-          <Watch rows={stats.rows} open={open} evening={evening} />
+          <Watch rows={stats.rows} open={open} evening={evening} radar={radar} />
         ) : (
           <div className="intel-box" id="intel-monitor">
             <h2>Radar · EODHD</h2>
@@ -365,7 +367,17 @@ function DailyBriefings({ monitor, evening }: { monitor: Monitor; evening: boole
   )
 }
 
-function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open']; evening: boolean }) {
+function Watch({
+  rows,
+  open,
+  evening,
+  radar,
+}: {
+  rows: Position[]
+  open: Props['open']
+  evening: boolean
+  radar?: Foreground
+}) {
   const [state, setState] = useState<Monitor>()
   const [codes, setCodes] = useState<string[]>([])
   const [mode, setMode] = useState<BriefingMode>('off')
@@ -373,6 +385,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   async function request(action: string, selection?: string[], signal?: AbortSignal) {
+    if (action === 'disable' || action === 'enable') radar?.stop()
     setBusy(true)
     setIssue('')
     try {
@@ -394,6 +407,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
         setIssue(data.error || 'Monitor non disponibile.')
         return
       }
+      if (radar?.selection && JSON.stringify(data.codes) !== JSON.stringify(radar.selection)) radar.stop()
       setState(data)
       setCodes(data.codes)
       setMode(data.briefing ?? 'off')
@@ -409,6 +423,17 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
     void request('status', undefined, abort.signal)
     return () => abort.abort()
   }, [])
+  const received = radar?.latest
+  useEffect(() => {
+    if (!received?.latest) return
+    setState((old) =>
+      old &&
+      JSON.stringify(old.codes) === JSON.stringify(received.codes) &&
+      (old.latest?.at ?? 0) < received.latest!.at
+        ? received
+        : old,
+    )
+  }, [received, state?.latest?.at, state?.codes])
   const options = [
     ...new Set([
       ...(state?.codes ?? []),
@@ -421,11 +446,35 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       <h2>Radar · EODHD</h2>
       <p>
         {state?.codes.length
-          ? 'Monitor attivo: ' + state.codes.join(', ')
+          ? 'Lista autorizzata: ' + state.codes.join(', ')
           : state
             ? 'Monitor disattivato'
             : 'Stato da verificare'}
       </p>
+      {radar && state && !!state.codes.length && (
+        <div className="radar-auto">
+          <b>Controlli in primo piano</b>
+          <small>
+            Finché questa scheda è visibile, in tutte le sezioni. Un gruppo di tre codici ogni 15 minuti, fino
+            a 9 richieste EODHD per gruppo con possibili costi. Ricaricare o chiudere interrompe la sessione.
+          </small>
+          {radar.selection ? (
+            <>
+              <small>
+                {radar.running
+                  ? 'Verifica in corso…'
+                  : `Prossimo controllo non prima del ${stamp(radar.due)} · Roma`}
+              </small>
+              <button onClick={radar.stop}>Interrompi controlli automatici</button>
+            </>
+          ) : (
+            <button disabled={busy || codes.join() !== state.codes.join()} onClick={() => radar.start(state)}>
+              Autorizza in questa scheda
+            </button>
+          )}
+          {radar.message && <small>{radar.message}</small>}
+        </div>
+      )}
       {state?.briefing && state.briefing !== 'off' && <DailyBriefings monitor={state} evening={evening} />}
       {state?.latest && (
         <>
@@ -460,7 +509,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
         {!!state?.codes.length && (
           <>
             <small>Prossimo gruppo · {nextCodes(state).join(', ')}</small>
-            <button disabled={busy} onClick={() => request('refresh')}>
+            <button disabled={busy || !!radar?.selection} onClick={() => request('refresh')}>
               Controlla ora
             </button>
             <button disabled={busy} onClick={() => request('disable')}>
@@ -483,9 +532,9 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
           <small>
             Verifica ticker e listino. Il server salva la selezione e due controlli. Autorizzi l’invio dei
             soli codici a EODHD anche ad app chiusa, fino alla disattivazione. Massimo 3 richieste per codice
-            ogni 15 minuti, possibili costi. Il controllo automatico richiede il Mac configurato; vendere non
-            cancella la selezione. Push separati per movimenti di almeno ±3% tra due controlli nella stessa
-            seduta o utili del giorno.
+            ogni 15 minuti, possibili costi. A scheda chiusa serve un Mac configurato; vendere non cancella la
+            selezione. Push separati per movimenti di almeno ±3% tra due controlli nella stessa seduta o utili
+            del giorno.
           </small>
           <div className="intel-options">
             {options.map((code) => (
@@ -519,9 +568,9 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
             </select>
           </label>
           <small>
-            Il Mac deve avviare i controlli tra le 07:00 e le 10:00 e tra le 17:00 e le 22:00 di Roma. Il
-            server conserva l’ultima sintesi per fascia. Fino a due notifiche al giorno sui dispositivi
-            iscritti, oltre agli avvisi del monitor.
+            Serve un controllo automatico in primo piano o dal Mac tra le 07:00 e le 10:00 e tra le 17:00 e le
+            22:00 di Roma. Il server conserva l’ultima sintesi per fascia. Fino a due notifiche al giorno sui
+            dispositivi iscritti, oltre agli avvisi del monitor.
           </small>
           <button
             disabled={

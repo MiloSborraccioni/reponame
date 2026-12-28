@@ -85,6 +85,7 @@ import { RiskProfiles } from './riskProfiles'
 import { ControlDeck } from './controlDeck'
 import { Bridge } from './bridge'
 import { DeskLinks } from './deskLinks'
+import { useForeground } from './foreground'
 import './meridian.css'
 
 const sections = [
@@ -333,6 +334,9 @@ function App({ first }: { first: Book }) {
     return () => controller.abort()
   }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
+  const radar = useForeground(
+    privateOpening && !accessIssue && access.market && !device && !localSource && !book.demo,
+  )
   const vault = useVault(
     book,
     !device && !localSource && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
@@ -431,6 +435,7 @@ function App({ first }: { first: Book }) {
     }
     dirtyThesis.current = false
     if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) {
+      radar.stop()
       feed.configure()
       if (vault.linked) vault.pause()
     }
@@ -719,6 +724,19 @@ function App({ first }: { first: Book }) {
           </button>
         </div>
       )}
+      {(radar.selection || radar.message) && (
+        <div className="wrap radar-status" role="status">
+          <button onClick={() => go(9)}>
+            <RadioTower size={16} />
+            {radar.selection
+              ? radar.running
+                ? 'Radar · verifica in corso'
+                : `Radar · ${radar.selection.length} titoli · in primo piano`
+              : radar.message}
+          </button>
+          <button onClick={radar.stop}>{radar.selection ? 'Interrompi' : 'Chiudi'}</button>
+        </div>
+      )}
       {privateOpening && !device && !localSource && (
         <div className="wrap" hidden={accessIssue}>
           <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
@@ -999,7 +1017,12 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
         {page === 9 && (
-          <Intelligence {...view} go={go} online={vault.available}>
+          <Intelligence
+            {...view}
+            go={go}
+            online={vault.available}
+            radar={privateOpening && access.market ? radar : undefined}
+          >
             {vault.available && !book.demo && <PushDesk />}
           </Intelligence>
         )}
