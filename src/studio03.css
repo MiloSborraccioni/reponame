@@ -616,9 +616,14 @@
     display: none;
   }
   :root:has(.studio[data-desk='1']),
+  body:has(.studio[data-desk='1']),
   .studio[data-desk='1'] {
     color-scheme: light;
     background: white;
+    color: #15263b;
+    --mint: #046646;
+    --red: #a1252a;
+    --cyan: #105e78;
   }
   .studio[data-desk='1'] main :not(.logo, .logo *) {
     color: #15263b;
@@ -627,11 +632,19 @@
     box-shadow: none;
     text-shadow: none;
   }
-  .studio[data-desk='1'] main .green {
-    color: #046646;
+  .studio[data-desk='1'] main .amber {
+    color: #804700 !important;
   }
-  .studio[data-desk='1'] main .red {
-    color: #a1252a;
+  .studio[data-desk='1'] main button[aria-pressed] {
+    background: white;
+    color: #15263b;
+  }
+  .studio[data-desk='1'] main button[aria-pressed='true'] {
+    border: 1px solid #105e78;
+    background: #e2f2f8;
+  }
+  .studio[data-desk='1'] .positions table {
+    font-size: 10px;
   }
   .studio[data-desk='1'] tr {
     break-inside: avoid;
