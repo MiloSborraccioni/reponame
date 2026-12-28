@@ -11,8 +11,9 @@ import {
   type Report,
 } from '../src/market.ts'
 import { eulerDirectory, type Equity } from './directory.ts'
-import { recoverObservation, ProviderError } from './eod.ts'
+import { estimated, historicalRow, recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
+import { eodToken, eulerToken } from './credentials.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -21,7 +22,6 @@ const row = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
 const million = (v: unknown) => (number(v) === null ? null : number(Number(v) * 1e6))
-const eulerToken = () => process.env.EULERPOOL_API_TOKEN?.trim() || process.env.EULERPOOL_API_KEY?.trim()
 export const eulerConfigured = () => !!eulerToken()
 
 export class EulerError extends Error {
@@ -45,9 +45,9 @@ const errors: Record<number, string> = {
 
 // Some plans signal exhausted credits in a 403 or in a JSON error envelope.
 // Classify the failure locally; never forward provider text or the request URL.
-function blockingStatus(detail: string) {
+export function blockingStatus(detail: string) {
   if (/quota|credits?|rate[\s_-]*limit|too many requests|limit exceeded|\b429\b/i.test(detail)) return 429
-  if (/unauthori[sz]ed|\b401\b/i.test(detail)) return 401
+  if (/unauthori[sz]ed|invalid[_ -]?(?:api[_ -]?)?key|\b401\b/i.test(detail)) return 401
   if (/payment required|\b402\b/i.test(detail)) return 402
 }
 
@@ -279,12 +279,26 @@ export async function eulerClose(code: string): Promise<{ price: number; date: s
 function metricsFor(item: Equity, raw: unknown) {
   const metrics = row(raw)
   verifyIdentity(metrics, item)
-  if (metrics.isin !== item.isin || metrics.currency !== item.currency) return null
+  if (metrics.isin !== item.isin || metrics.currency !== item.currency || estimated(metrics)) return null
+  const valuation = historicalRow(metrics.valuation)
+  const perShare = historicalRow(metrics.perShare)
   return {
-    pe: number(row(metrics.valuation).pe),
-    cap: million(row(metrics.valuation).marketCap),
-    eps: number(row(metrics.perShare).eps),
-    yieldPct: number(row(metrics.perShare).dividendYield),
+    pe: number(valuation.pe),
+    cap: million(valuation.marketCap),
+    eps: number(perShare.eps),
+    yieldPct: number(perShare.dividendYield),
+  }
+}
+
+// Use a public reference instrument, independent of the viewer's holdings.
+export function eulerProbe() {
+  const item = listing('PRY.MI')
+  return {
+    url: `https://api.eulerpool.com/api/1/equity/metrics/${item.isin}`,
+    valid(data: unknown) {
+      const metrics = metricsFor(item, data)
+      return metrics?.cap != null && metrics.cap > 0
+    },
   }
 }
 
@@ -301,15 +315,18 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   const last = sessions[0]
   if (
     sessions.length !== 6 ||
-    sessions.some((r) => r.final !== true || r.currency !== 'EUR' || !positive(r.adjusted_close)) ||
+    sessions.some(
+      (r) => estimated(r) || r.final !== true || r.currency !== 'EUR' || !positive(r.adjusted_close),
+    ) ||
     (start === 1 && sorted[0].date === last.date) ||
     new Set(sessions.map((r) => r.date)).size !== 6 ||
     sorted[start + 6]?.date === sessions[5].date ||
     Date.parse(last.date) - Date.parse(sessions[5].date) > 10 * dayMs
   )
     throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR sul listino.')
-  const price = number(last.close === undefined ? last.adjusted_close : last.close)
-  if (!price || price < 0) throw new EulerError('Prezzo di chiusura non valido.')
+  // Only the manual close diagnostic uses the unadjusted price.
+  if (last.close != null && !positive(last.close)) throw new EulerError('Prezzo di chiusura non valido.')
+  const price = Number(last.adjusted_close)
   return {
     code: directoryCode(item),
     isin: item.isin,
@@ -320,28 +337,8 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
     cap,
     eps,
     yieldPct,
-    week: (Number(last.adjusted_close) / Number(sessions[5].adjusted_close) - 1) * 100,
+    week: (price / Number(sessions[5].adjusted_close) - 1) * 100,
   }
-}
-
-function estimated(r: Row) {
-  const flags = [
-    r.estimated,
-    r.estimate,
-    r.isEstimate,
-    r.isEstimated,
-    r.forecast,
-    r.isForecast,
-    r.is_estimate,
-    r.is_estimated,
-    r.is_forecast,
-  ]
-  return (
-    flags.some((v) => v === true || v === 1 || (typeof v === 'string' && /^(true|1|yes)$/i.test(v))) ||
-    [r.type, r.status, r.periodType].some(
-      (v) => typeof v === 'string' && /estimate|forecast|projection/i.test(v),
-    )
-  )
 }
 
 type Statement = Row & { period: string }
@@ -493,7 +490,7 @@ export async function eulerQuery(input: unknown) {
       if (!(e instanceof EulerError) || e instanceof IdentityMismatch || e.status !== 422) throw e
       failure = e
     }
-    if (process.env.EODHD_API_TOKEN?.trim()) {
+    if (eodToken()) {
       try {
         const observation = await recoverObservation(code)
         if (observation) return observation

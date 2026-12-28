@@ -48,12 +48,13 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
-import { addPhotoHistory, startPortfolio, storageKey as webKey } from './opening'
+import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { SubscriptionMonitor } from './subscriptionMonitor'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart, Spark } from './visuals'
-import { Modal, TradeForm, Dossier, DataForm } from './forms'
+import { Modal, TradeForm, Dossier, DataForm, saveFile } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
 import './cockpit.css'
 import { Desk } from './desk'
@@ -86,20 +87,15 @@ type Dialog =
   'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | 'Qualità dei dati' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : webKey
-let failed = false
 let uninitialized = false
 function initial(): Book {
-  try {
-    if (window.meridianArchive)
-      return JSON.parse(
-        new TextDecoder().decode(Uint8Array.from(atob(window.meridianArchive), (c) => c.charCodeAt(0))),
-      )
-    const raw = localStorage.getItem(storageKey)
-    if (raw) return JSON.parse(raw)
-    uninitialized = true
-  } catch {
-    failed = true
-  }
+  if (window.meridianArchive !== undefined)
+    return readArchive(
+      new TextDecoder().decode(Uint8Array.from(atob(window.meridianArchive), (c) => c.charCodeAt(0))),
+    )
+  const raw = localStorage.getItem(storageKey)
+  if (raw !== null) return readArchive(raw)
+  uninitialized = true
   if (localSource) {
     const text = new TextDecoder().decode(Uint8Array.from(atob(localSource), (c) => c.charCodeAt(0)))
     return makeBook(readCSV(text), exchange.value, exchange.date)
@@ -146,10 +142,10 @@ function Tape({ series, go }: { series: typeof ecb; go: (key?: string) => void }
   )
 }
 function Launch() {
-  const [book, ready] = useState<Book | undefined>(() =>
-    device || localSource || location.protocol === 'file:' ? initial() : undefined,
-  )
+  const local = !!device || !!localSource || location.protocol === 'file:'
+  const [book, ready] = useState<Book>()
   const [error, fail] = useState('')
+  const [damaged, preserve] = useState<string>()
   const [attempt, retry] = useState(0)
   const [importing, edit] = useState(false)
   useEffect(() => {
@@ -158,13 +154,21 @@ function Launch() {
     const timer = setTimeout(() => controller.abort(), 15000)
     let active = true
     fail('')
+    preserve(undefined)
     void Promise.resolve()
-      .then(() => startPortfolio(localStorage, controller.signal))
+      .then(() => (local ? initial() : startPortfolio(localStorage, controller.signal)))
       .then((next) => {
         if (active) ready(next ?? initial())
       })
       .catch((e) => {
-        if (active)
+        if (active) {
+          let raw: string | null = null
+          try {
+            raw = localStorage.getItem(storageKey)
+            if (raw !== null) readArchive(raw)
+          } catch {
+            if (raw !== null) preserve(raw)
+          }
           fail(
             e instanceof SyntaxError || (e instanceof DOMException && !controller.signal.aborted)
               ? 'Archivio non leggibile o memoria piena. Non cancellare i dati del dispositivo.'
@@ -172,6 +176,7 @@ function Launch() {
                 ? 'Connessione non disponibile. Riapri Meridian online e riprova.'
                 : e.message,
           )
+        }
       })
       .finally(() => clearTimeout(timer))
     return () => {
@@ -179,7 +184,7 @@ function Launch() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [attempt, book])
+  }, [attempt, book, local])
   if (book) return <App first={book} />
   return (
     <main className="wrap launch">
@@ -191,9 +196,17 @@ function Launch() {
           <button className="primary" onClick={() => retry(attempt + 1)}>
             Riprova
           </button>
-          <button className="secondary" onClick={() => edit(true)}>
-            Importa CSV
-          </button>
+          {damaged !== undefined ? (
+            <button className="secondary" onClick={() => saveFile('meridian-recupero.json', damaged)}>
+              Esporta copia per il recupero
+            </button>
+          ) : (
+            !local && (
+              <button className="secondary" onClick={() => edit(true)}>
+                Importa CSV
+              </button>
+            )
+          )}
           {importing && (
             <Modal title="Importa CSV" onClose={() => edit(false)}>
               <DataForm
@@ -204,8 +217,8 @@ function Launch() {
                   if (next.demo || !next.stocks.length) return
                   try {
                     const raw = localStorage.getItem(webKey)
-                    if (raw) {
-                      if (JSON.parse(raw)?.demo !== true) throw Error()
+                    if (raw !== null) {
+                      if (!readArchive(raw).demo) throw Error()
                       localStorage.setItem('meridian.demo.backup', raw)
                     }
                     localStorage.setItem(webKey, JSON.stringify(next))
@@ -234,9 +247,7 @@ function App({ first }: { first: Book }) {
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
     [link, setLink] = useState<string>()
   const [hidden, setHidden] = useState(false)
-  const [problem, setProblem] = useState(
-    failed ? 'Archivio locale non leggibile. I dati originali non sono stati sostituiti.' : '',
-  )
+  const [problem, setProblem] = useState('')
   const saving = useRef(false)
   const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
@@ -254,6 +265,8 @@ function App({ first }: { first: Book }) {
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
   const [privateOpening, allowOpening] = useState(false)
+  const [accessIssue, setAccessIssue] = useState(false)
+  const [accessAttempt, retryAccess] = useState(0)
   const [historyFailed, setHistoryFailed] = useState(false)
   const [historyAttempt, retryHistory] = useState(0)
   useEffect(() => {
@@ -273,17 +286,16 @@ function App({ first }: { first: Book }) {
   const feed = useQuotes(book, access.market)
   const visibleBook = useMemo(() => {
     if (feed.marked) return feed.marked
-    if (!feed.active) return book
+    if (!feed.requested) return book
     // The archive is still useful without any recent trades, but its daily
     // change is not a measurement of the current session.
     return { ...book, stocks: book.stocks.map((s) => ({ ...s, change: undefined, dayEUR: undefined })) }
-  }, [feed.marked, feed.active, book])
+  }, [feed.marked, feed.requested, book])
   const stats = useMemo(
-    () => analyze(visibleBook, feed.marked?.marks ?? (feed.active ? new Map() : undefined)),
-    [visibleBook, feed.active],
+    () => analyze(visibleBook, feed.marked?.marks ?? (feed.requested ? new Map() : undefined)),
+    [visibleBook, feed.requested],
   )
-  const freshRows = stats.rows.filter((row) => row.marketMark)
-  const partial = !!feed.active && freshRows.length < stats.rows.length
+  const partial = feed.requested && feed.freshCount < stats.rows.length
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
@@ -366,19 +378,26 @@ function App({ first }: { first: Book }) {
         : await fetch('/api/macro', {
             signal: AbortSignal.timeout(25000),
           }).then((res) => res.json())
-      const valid =
-        Array.isArray(data.series) &&
-        ecb.every((s, i) => s.key === data.series[i]?.key && data.series[i].points?.length > 1)
-      if (valid) setSeries(data.series)
-      if (data.news?.length) setNews(data.news)
+      const incoming: typeof ecb = Array.isArray(data.series) ? data.series : []
+      const headlines: typeof releases = Array.isArray(data.news) ? data.news : []
+      const updates = new Map(
+        incoming.filter((item) => item?.points?.length > 1).map((item) => [item.key, item]),
+      )
+      const next = series.map((s) => updates.get(s.key) ?? s)
+      const sources = new Set(headlines.map((n) => n.source))
+      const nextNews = [...headlines, ...news.filter((n) => !sources.has(n.source))].sort((a, b) =>
+        b.date.localeCompare(a.date),
+      )
+      const valid = series.every((s) => updates.has(s.key)) && sources.has('BCE') && sources.has('Fed')
+      if (incoming.length) setSeries(next)
+      if (headlines.length) setNews(nextNews)
       const time = new Date().toLocaleTimeString('it-IT', {
         timeZone: 'Europe/Rome',
       })
       const changed =
-        JSON.stringify(series) !== JSON.stringify(data.series) ||
-        JSON.stringify(news) !== JSON.stringify(data.news)
+        JSON.stringify(series) !== JSON.stringify(next) || JSON.stringify(news) !== JSON.stringify(nextNews)
       setStatus(
-        valid && data.news?.length
+        valid
           ? `Controllo ${time} (Roma) · ${changed ? 'dati aggiornati' : 'nessuna variazione'}${device ? '' : ' · cache 15 min'}`
           : 'Aggiornamento parziale · verifica le date',
       )
@@ -392,14 +411,34 @@ function App({ first }: { first: Book }) {
   useEffect(() => {
     if (location.protocol === 'file:') return
     let checked = 0
+    let current: AbortController | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
     const update = () => {
-      if (document.hidden || !navigator.onLine) return
-      void fetch('/api/market', { cache: 'no-store' })
+      if (document.hidden || !navigator.onLine || current) return
+      clearTimeout(retry)
+      const controller = (current = new AbortController())
+      void fetch('/api/market', {
+        cache: 'no-store',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
+      })
         .then((r) => {
+          if (controller.signal.aborted) return
+          if (r.status >= 400 && r.status < 500 && r.status !== 408) failures = 3
+          if ([401, 403].includes(r.status) || r.redirected) {
+            allowOpening(false)
+            setAccess(offline)
+            failures = 3
+            throw Error()
+          }
           if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error()
           return r.json()
         })
         .then((a) => {
+          if (controller.signal.aborted) return
+          if (typeof a?.market !== 'boolean') throw Error()
+          failures = 0
+          setAccessIssue(false)
           allowOpening(a.privateOpening === true && a.preview !== true)
           setAccess({
             market: a.market === true,
@@ -411,8 +450,14 @@ function App({ first }: { first: Book }) {
           })
         })
         .catch(() => {
-          allowOpening(false)
-          setAccess(offline)
+          if (controller.signal.aborted) return
+          // A failed status refresh is not evidence of credential revocation.
+          // Do not tear down working price streams during a transient outage.
+          setAccessIssue(true)
+          if (failures < 3) retry = setTimeout(update, [3000, 10000, 30000][failures++])
+        })
+        .finally(() => {
+          current = undefined
         })
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
@@ -424,11 +469,13 @@ function App({ first }: { first: Book }) {
     window.addEventListener('online', update)
     document.addEventListener('visibilitychange', update)
     return () => {
+      current?.abort()
+      clearTimeout(retry)
       clearInterval(timer)
       window.removeEventListener('online', update)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [])
+  }, [accessAttempt])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -544,6 +591,19 @@ function App({ first }: { first: Book }) {
           setMacroKey(key)
         }}
       />
+      {accessIssue && (
+        <div className="wrap sub-error" role="status">
+          Stato dei servizi non verificato. Controlla rete e accesso all’app.
+          <button className="text-button" onClick={() => retryAccess((n) => n + 1)}>
+            Riprova
+          </button>
+        </div>
+      )}
+      {privateOpening && !device && !localSource && (
+        <div className="wrap" hidden={accessIssue}>
+          <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
+        </div>
+      )}
       <main className="wrap" key={page} data-section={page}>
         <div className="page-heading">
           <div className="title">
@@ -630,7 +690,7 @@ function App({ first }: { first: Book }) {
           <section className="panel pad fresh-summary">
             <div>
               <b>
-                Solo prezzi entro 15 minuti · {freshRows.length}/{stats.rows.length}
+                Solo prezzi entro 15 minuti · {feed.freshCount}/{stats.rows.length}
               </b>
               <small>
                 Controvalore parziale.{' '}
@@ -639,13 +699,7 @@ function App({ first }: { first: Book }) {
                   : 'I valori sotto sono di archivio, non intraday.'}
               </small>
             </div>
-            <strong>
-              {hidden
-                ? '••••'
-                : freshRows.length
-                  ? eur(freshRows.reduce((sum, row) => sum + row.value, 0))
-                  : '—'}
-            </strong>
+            <strong>{hidden ? '••••' : feed.subtotal !== null ? eur(feed.subtotal) : '—'}</strong>
           </section>
         )}
         {page === 0 && (
@@ -675,6 +729,7 @@ function App({ first }: { first: Book }) {
             />
             {!charts && (
               <Desk
+                book={book}
                 stats={stats}
                 hidden={hidden}
                 toggle={() => setHidden(!hidden)}

@@ -13,6 +13,7 @@ import {
 } from '../src/market.ts'
 import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
+import { eodToken } from './credentials.ts'
 import { validIsin } from '../src/isin.ts'
 import type { Coverage } from '../src/coverage.ts'
 import { milanBoard, milanListing } from './milan.ts'
@@ -29,6 +30,41 @@ const percent = (v: unknown) => {
   return n === null ? null : n * 100
 }
 const day = (v: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(text(v)) ? text(v).slice(0, 10) : '')
+
+// Both providers can return estimates for periods that have already ended.
+export function estimated(r: Row) {
+  const flags = [
+    r.estimated,
+    r.estimate,
+    r.isEstimate,
+    r.isEstimated,
+    r.forecast,
+    r.isForecast,
+    r.projected,
+    r.isProjected,
+    r.is_estimate,
+    r.is_estimated,
+    r.is_forecast,
+    r.is_projected,
+  ]
+  return (
+    flags.some((v) => v === true || v === 1 || (typeof v === 'string' && /^(true|1|yes)$/i.test(v.trim()))) ||
+    [r.type, r.status, r.periodType, r.period_type].some(
+      (v) => typeof v === 'string' && /estimate|forecast|projection|projected/i.test(v),
+    )
+  )
+}
+
+export function historicalRow(value: unknown): Row {
+  const r = row(value)
+  return estimated(r) ? {} : r
+}
+
+function statementDate(value: unknown) {
+  const date = sessionDate(value)
+  if (!date || typeof value !== 'string') return ''
+  return value === date || (/^[\d-]{10}[T ]/.test(value) && Number.isFinite(Date.parse(value))) ? date : ''
+}
 
 export function parseQuotes(data: unknown, codes: string[]): Quote[] {
   const quotes: Quote[] = []
@@ -47,14 +83,26 @@ export function parseQuotes(data: unknown, codes: string[]): Quote[] {
 export function parseReport(data: unknown, code: string): Report {
   const { General, Highlights, Financials } = row(data)
   const g = row(General),
-    h = row(Highlights),
+    h = historicalRow(Highlights),
     f = row(Financials)
+  // MostRecentQuarter is a fiscal end, not the publication or update date.
+  const asOf = statementDate(g.UpdatedAt)
+  const warnings = new Set<string>()
+  if (!asOf) warnings.add('Data di aggiornamento EODHD non verificabile.')
   const exchange = text(g.Exchange).trim().toUpperCase()
   const usListing =
     code.endsWith('.US') && ['NASDAQ', 'NYSE', 'NYSE MKT', 'NYSE ARCA', 'AMEX'].includes(exchange)
   if (g.Code !== code.split('.')[0] || !g.Name || !f.Income_Statement) throw Error()
   function periods(kind: 'quarterly' | 'yearly'): Period[] {
-    const items = (name: string) => Object.values(row(row(f[name])[kind])).map(row)
+    const items = (name: string) => {
+      const statement = row(f[name])
+      if (estimated(f) || estimated(statement)) return []
+      const series = row(statement[kind])
+      if (estimated(series)) return []
+      return Object.values(series)
+        .map(row)
+        .filter((r) => !estimated(r))
+    }
     const balances = items('Balance_Sheet'),
       flows = items('Cash_Flow')
     return items('Income_Statement')
@@ -62,23 +110,45 @@ export function parseReport(data: unknown, code: string): Report {
       .sort((a, b) => day(b.date).localeCompare(day(a.date)))
       .slice(0, 8)
       .map((i) => {
+        const date = day(i.date)
         const currency = text(i.currency_symbol) || text(row(f.Income_Statement).currency_symbol)
-        const matching = (entries: Row[], name: string) =>
-          entries.find(
+        const filing = (v: Row) =>
+          v.filing_date == null || v.filing_date === '' ? null : statementDate(v.filing_date)
+        const validFiling = (d: string | null) => d === null || (d >= date && (!asOf || d <= asOf))
+        const filed = filing(i)
+        // Keep the period in place: skipping an invalid latest filing would promote an older one.
+        const usable = statementDate(i.date) === date && validFiling(filed) && (!asOf || date <= asOf)
+        if (!usable) warnings.add('Periodi con date di chiusura o deposito incoerenti esclusi.')
+        const income = usable ? i : {}
+        const matching = (entries: Row[], name: string): Row => {
+          if (!usable || !currency) return {}
+          const matches = entries.filter(
             (v) =>
-              v.date === i.date &&
-              currency &&
+              statementDate(v.date) === date &&
               (v.currency_symbol || row(f[name]).currency_symbol) === currency,
-          ) ?? {}
-        const b = matching(balances, 'Balance_Sheet'),
+          )
+          if (!matches.length) return {}
+          const other = filing(matches[0])
+          if (matches.length !== 1 || !validFiling(other) || (filed && other && filed !== other)) {
+            warnings.add('Prospetti patrimoniali o flussi duplicati o con depositi incoerenti esclusi.')
+            return {}
+          }
+          return matches[0]
+        }
+        let b = matching(balances, 'Balance_Sheet'),
           c = matching(flows, 'Cash_Flow')
+        if (!filed && filing(b) && filing(c) && filing(b) !== filing(c)) {
+          warnings.add('Date di deposito discordanti tra stato patrimoniale e flussi di cassa.')
+          b = {}
+          c = {}
+        }
         return {
-          date: day(i.date),
+          date,
           currency: currency || 'n.d.',
-          filed: day(i.filing_date) || null,
-          revenue: num(i.totalRevenue),
-          income: num(i.netIncome),
-          operating: num(i.operatingIncome),
+          filed: filed || null,
+          revenue: num(income.totalRevenue),
+          income: num(income.netIncome),
+          operating: num(income.operatingIncome),
           assets: num(b.totalAssets),
           equity: num(b.totalStockholderEquity),
           netDebt: num(b.netDebt),
@@ -87,18 +157,21 @@ export function parseReport(data: unknown, code: string): Report {
         }
       })
   }
+  const yearly = periods('yearly')
+  const quarterly = periods('quarterly')
   return {
     code,
     name: text(g.Name),
     isin: text(g.ISIN).trim().toUpperCase(),
     exchange: usListing ? 'US' : exchange,
-    asOf: day(g.UpdatedAt) || day(h.MostRecentQuarter),
+    asOf,
     pe: num(h.PERatio),
     growth: percent(h.QuarterlyRevenueGrowthYOY),
     roe: percent(h.ReturnOnEquityTTM),
     margin: percent(h.OperatingMarginTTM),
-    yearly: periods('yearly'),
-    quarterly: periods('quarterly'),
+    yearly,
+    quarterly,
+    ...(warnings.size && { warnings: [...warnings] }),
   }
 }
 export function parseScreen(data: unknown, venue: string): Candidate[] {
@@ -132,7 +205,17 @@ function parseScreenCoverage(data: unknown, venue: string) {
     const price = num(r.adjusted_close),
       cap = num(r.market_capitalization),
       date = day(r.last_day_data_date)
-    if (!exchange || !currency || !validCode(code) || !price || price < 0 || !cap || cap < 0 || !date) {
+    if (
+      estimated(r) ||
+      !exchange ||
+      !currency ||
+      !validCode(code) ||
+      !price ||
+      price < 0 ||
+      !cap ||
+      cap < 0 ||
+      !date
+    ) {
       if (exchange === venue && validCode(code)) recoverable.add(code)
       invalid++
       continue
@@ -241,12 +324,14 @@ async function load<T>(
   ttl: number,
   parse: (data: unknown) => T,
 ) {
+  const token = eodToken()
+  if (!token) throw new ProviderError(401)
   const query = new URLSearchParams({ ...params, fmt: 'json' })
   const key = `${path}?${query}`
   const entry = cache.get(key)
   if (ttl && entry && entry.expires > Date.now()) return entry.result as Promise<T>
   const result = fetch(`https://eodhd.com/api/${path}?${query}`, {
-    headers: { Authorization: `Bearer ${process.env.EODHD_API_TOKEN!.trim()}` },
+    headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(15000),
     redirect: 'error',
     cache: 'no-store',
@@ -442,7 +527,7 @@ async function inspect(code: string): Promise<Coverage> {
 function fundamentals(code: string) {
   return load(`fundamentals/${code}`, {}, 3600000, (data) => {
     const general = row(row(data).General)
-    const highlights = row(row(data).Highlights)
+    const highlights = historicalRow(row(data).Highlights)
     return {
       report: parseReport(data, code),
       currency: text(general.CurrencyCode),
@@ -486,7 +571,7 @@ export async function recoverObservation(code: string): Promise<Candidate | null
       if (!Array.isArray(data)) return []
       return data
         .map(row)
-        .map((r) => ({ date: sessionDate(r.date), price: num(r.adjusted_close) }))
+        .map((r) => ({ date: sessionDate(r.date), price: estimated(r) ? null : num(r.adjusted_close) }))
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, 7)
     },

@@ -1,9 +1,8 @@
 import { stress, total, type Position } from './book.ts'
 
-// Use the same summation order as the per-position table, including at rounding boundaries.
+// Preserve the portfolio order used by the risk totals before display sorting.
 export function stressImpact(rows: Position[], sector: string, shock: number, usd: number) {
-  const positions = stress(rows, sector, shock, usd).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
-  return total(positions.map((s) => s.impact))
+  return total(stress(rows, sector, shock, usd).map((s) => s.impact))
 }
 
 // Screen coordinates are percentages of the plot, with a stronger dollar at the top.

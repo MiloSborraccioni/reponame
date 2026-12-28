@@ -1,10 +1,10 @@
-import { total, type Analysis, type Position } from './book.ts'
+import { stress, total, type Analysis, type Position } from './book.ts'
 
 // Revalue the selected position or its entire sector in EUR, holding FX and quantities fixed.
 export function scenario(stats: Analysis, selected: Position, move: number, sector: boolean) {
   const affected = sector ? stats.rows.filter((s) => s.sector === selected.sector) : [selected]
   const exposure = total(affected.map((s) => s.value))
-  const impact = (exposure * move) / 100
+  const impact = total(stress(affected, 'Tutti', move, 0).map((s) => s.impact))
   const nav = stats.nav + impact
   return {
     impact,

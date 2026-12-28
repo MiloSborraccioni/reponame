@@ -1,3 +1,4 @@
+import { validFx } from './book.ts'
 import { intradayLimit, maxTickers, quoteDate, validCode, type Quote } from './market.ts'
 
 export type Region = 'eu' | 'us'
@@ -25,8 +26,7 @@ export function allowedCodes(codes: unknown, live = false): codes is string[] {
 
 export function freshFx(tick: FxTick, now: number) {
   return (
-    Number.isFinite(tick.rate) &&
-    tick.rate > 0 &&
+    validFx(tick.rate) &&
     Number.isSafeInteger(tick.timestamp) &&
     tick.timestamp <= now + 3000 &&
     now - tick.timestamp <= intradayLimit

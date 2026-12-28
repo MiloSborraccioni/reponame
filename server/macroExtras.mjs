@@ -4,8 +4,8 @@ const ecb2y = 'YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y'
 const ecbAgenda = 'https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html'
 const fedAgenda = 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'
 
-async function text(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
+async function text(url, timeout = 8000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeout) })
   if (!res.ok) throw Error(`HTTP ${res.status}`)
   return res.text()
 }
@@ -21,6 +21,7 @@ const sortDates = (a, b) => a.date.localeCompare(b.date)
 async function euro() {
   const body = await text(
     `https://data-api.ecb.europa.eu/service/data/${ecb2y}?lastNObservations=60&format=csvdata`,
+    35000,
   )
   return csv(body)
     .filter((r) => r.KEY === ecb2y.replace('/', '.') && number(r.OBS_VALUE) && validDate(r.TIME_PERIOD))
@@ -103,8 +104,17 @@ let pending,
   until = 0
 export function readExtras() {
   if (Date.now() >= until) {
-    until = Date.now() + 900_000
+    until = Infinity
     pending = load()
+      .then(({ us, tips, eur2, events }) => {
+        const complete = us.length && tips.length && eur2.length && events.length
+        until = Date.now() + (complete ? 900_000 : 60_000)
+        return { us, tips, eur2, events }
+      })
+      .catch((error) => {
+        until = 0
+        throw error
+      })
   }
   return pending
 }

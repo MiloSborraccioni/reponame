@@ -6,7 +6,7 @@ import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
 import { calendarConfigured } from '../server/calendar.ts'
-import { openAIKey } from '../server/openai.ts'
+import { eodToken, openAIKey } from '../server/credentials.ts'
 
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
@@ -20,10 +20,7 @@ export async function GET(req: Request) {
     viewer.appVisibility === 'private'
       ? { privateOpening: true }
       : {}),
-    market:
-      active &&
-      (viewer.simulated || viewer.appVisibility === 'private') &&
-      !!process.env.EODHD_API_TOKEN?.trim(),
+    market: active && (viewer.simulated || viewer.appVisibility === 'private') && !!eodToken(),
     eulerpool: active && (viewer.simulated || viewer.appVisibility === 'private') && eulerConfigured(),
     ai: active && !!openAIKey(),
     institutional: active && configured(),
@@ -64,7 +61,7 @@ export async function POST(req: Request) {
       return error('Eulerpool non disponibile.', 502)
     }
   }
-  if (!process.env.EODHD_API_TOKEN?.trim() && !(input?.action === 'milan' && eulerConfigured()))
+  if (!eodToken() && !(input?.action === 'milan' && eulerConfigured()))
     return error('Configura EODHD per interrogare il mercato.', 503)
   try {
     const pending = marketQuery(input)

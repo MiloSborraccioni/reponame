@@ -92,7 +92,7 @@ test('la diagnosi non legge né aggiorna la cache dello screener, anche con adju
   const query = { action: 'eulerScreen', code: 'SAP.XETRA' }
   const candidate = await eulerQuery(query)
   assert.ok('price' in candidate)
-  assert.equal(candidate.price, close.close)
+  assert.equal(candidate.price, candles[5].adjusted_close)
   assert.equal(candidate.week, (85 / 80 - 1) * 100)
   assert.equal(calls.length, 2)
   data = [{ ...close, close: 101, adjusted_close: 77 }]

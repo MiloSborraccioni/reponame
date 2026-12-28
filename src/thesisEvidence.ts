@@ -2,6 +2,7 @@ import { calendarDate, fmt, pct, today, type Book, type Position, type Thesis } 
 import { financialSeries, priorYear, type FinancialMetric } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import { listing, listingVenue, type Period, type Report } from './market.ts'
+import { validPeriodDates } from './opportunityReview.ts'
 import { reasons } from './priorities.ts'
 import { conflict } from './reconciliation.ts'
 import type { prioritizedReport } from './sourcePriority.ts'
@@ -37,8 +38,7 @@ function periodEvidence(report: Report, annual: boolean, currency: string, day: 
   const invalid = (p: Period) => {
     if (p.currency !== currency) return `valuta diversa o assente, attesa ${currency}`
     if (p.date > report.asOf) return 'chiusura successiva alla data della fonte'
-    if (p.filed !== null && (!calendarDate(p.filed) || p.filed < p.date || p.filed > day))
-      return 'deposito non verificabile'
+    if (!validPeriodDates(p, report.asOf)) return 'deposito non verificabile alla data della fonte'
   }
   const reason = invalid(current)
   if (reason || sorted[1]?.date === current.date || age(current.date, day) > (annual ? 550 : 210)) {
