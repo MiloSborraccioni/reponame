@@ -169,17 +169,18 @@ function savedCodes(key: string): string[] {
 }
 const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
 type MarketProps = ExploreProps & {
+  initialTab: string
   services: Services
   book: Book
   feed: Quotes
   commit: (book: Book) => void
 }
-function Explorer({ services, book, feed, commit, focus, search: find, clear }: MarketProps) {
+function Explorer({ services, book, feed, commit, focus, search: find, clear, initialTab }: MarketProps) {
   const { market: enabled, institutional, lseg } = services
-  const [tab, setTab] = useState('Titoli')
+  const [tab, setTab] = useState(initialTab)
   useEffect(() => {
-    if (focus) setTab('Titoli')
-  }, [focus])
+    setTab(initialTab)
+  }, [initialTab, focus])
   const [venue, setVenue] = useState('MI')
   const examples = !enabled && book.demo
   const [rows, setRows] = useState<Candidate[]>(examples ? demo : [])

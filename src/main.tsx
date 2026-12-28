@@ -51,6 +51,7 @@ import { Allocation, PortfolioChart } from './visuals'
 import { Modal, TradeForm, Dossier, DataForm } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Alerts, Metric, flag } from './panels'
 import './cockpit.css'
+import { Desk } from './desk'
 
 const pages = [
   'Panoramica',
@@ -218,6 +219,8 @@ function App({ first }: { first: Book }) {
   const [hidden, setHidden] = useState(false),
     [problem, setProblem] = useState(failed)
   const [period, setPeriod] = useState('6M')
+  const [charts, setCharts] = useState(false)
+  const [marketTab, setMarketTab] = useState('Titoli')
   const [series, setSeries] = useState(ecb),
     [status, setStatus] = useState('Archivio locale')
   const [news, setNews] = useState(releases)
@@ -227,8 +230,9 @@ function App({ first }: { first: Book }) {
   const visibleBook = feed.marked ?? book
   const stats = useMemo(() => analyze(visibleBook), [visibleBook])
   const chosen = stats.rows.find((s) => s.id === symbol)
-  function go(i: number) {
+  function go(i: number, tab = 'Titoli') {
     setPage(i)
+    if (i === 7) setMarketTab(tab)
     show(null)
     // Wait for the dialog to restore focus before positioning the new page on iOS.
     requestAnimationFrame(() => window.scrollTo(0, 0))
@@ -420,7 +424,7 @@ function App({ first }: { first: Book }) {
           </details>
         )}
         {feed.active && (
-          <button className="feed-note" onClick={() => go(7)}>
+          <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
             {feed.label}
             {!feed.marked && !feed.busy
@@ -430,23 +434,47 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
-            <div className="dashboard">
-              <PortfolioChart
-                key={book.demo ? 'demo' : 'own'}
-                book={book}
-                stats={stats}
-                period={period}
-                setPeriod={setPeriod}
-                hidden={hidden}
-                open={open}
-                toggle={() => setHidden(!hidden)}
-              />
-              <Allocation rows={stats.rows} open={open} />
+            <Desk
+              stats={stats}
+              hidden={hidden}
+              toggle={() => setHidden(!hidden)}
+              open={open}
+              trade={(s) => {
+                setSymbol(s.id)
+                show('Operazione')
+              }}
+            />
+            <div className="desk-nav">
+              <button className="secondary" aria-expanded={charts} onClick={() => setCharts(!charts)}>
+                <ChartNoAxesCombined size={16} />
+                {charts ? 'Chiudi grafici' : 'Grafici e pesi'}
+              </button>
+              <button className="secondary" onClick={() => go(7, 'Fonti')}>
+                <Database size={16} />
+                Dati Premium
+              </button>
             </div>
-            <div className="dashboard lower">
-              <Positions {...view} more={() => go(1)} />
-              <Drivers {...view} />
-            </div>
+            {charts && (
+              <div className="dashboard">
+                <PortfolioChart
+                  key={book.demo ? 'demo' : 'own'}
+                  book={book}
+                  stats={stats}
+                  period={period}
+                  setPeriod={setPeriod}
+                  hidden={hidden}
+                  open={open}
+                  toggle={() => setHidden(!hidden)}
+                />
+                <Allocation rows={stats.rows} open={open} />
+              </div>
+            )}
+            {!hidden && (
+              <div className="dashboard lower">
+                <Positions {...view} more={() => go(1)} />
+                <Drivers {...view} />
+              </div>
+            )}
           </>
         )}
         {page === 1 && (
@@ -481,6 +509,7 @@ function App({ first }: { first: Book }) {
         {page === 6 && <Research {...props} rows={stats.rows} />}
         {page === 7 && (
           <Markets
+            initialTab={marketTab}
             book={book}
             feed={feed}
             services={access}
@@ -597,6 +626,9 @@ function App({ first }: { first: Book }) {
                     <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app
                     web. Safari e l’app possono avere archivi separati. Le modifiche restano sul dispositivo.
                   </p>
+                  <button className="secondary" onClick={() => go(7, 'Fonti')}>
+                    Dati Premium
+                  </button>
                   <button className="secondary" onClick={() => location.reload()}>
                     Ricarica l’app
                   </button>
