@@ -116,6 +116,9 @@ export type Candidate = {
   yieldPct: number | null
   week: number | null
 }
+// Both providers deliver complete statements in one response. Bound the
+// normalized archive independently of the number of visible chart columns.
+export const statementLimits = { yearly: 60, quarterly: 240 } as const
 export type Period = {
   date: string
   currency: string

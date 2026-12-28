@@ -3,6 +3,7 @@ import { validIsin } from '../src/isin.ts'
 import { directoryCode } from '../src/listingSearch.ts'
 import {
   marketDate,
+  statementLimits,
   validCode,
   venues,
   type Candidate,
@@ -14,6 +15,7 @@ import { eulerDirectory, type Equity } from './directory.ts'
 import { estimated, historicalRow, recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
 import { eodToken, eulerToken } from './credentials.ts'
+import { groupByClose } from './statementArchive.ts'
 import { regularTime } from '../src/marketHours.ts'
 import { monthsBefore, type Bar } from '../src/priceHistory.ts'
 
@@ -511,11 +513,11 @@ function annualPeriods(bundle: unknown, item: Equity, today: string) {
   const data = row(bundle)
   verifyIdentity(data, item)
   if (data.isin !== item.isin) throw new EulerError('ISIN del bilancio non verificato.')
-  const history = estimated(data) ? [] : periods(data.kpi, item, today)
+  const history = estimated(data) || data.final === false ? [] : periods(data.kpi, item, today)
   if (!history.length) throw new EulerError('Nessun esercizio storico disponibile.')
   const annual = history.filter((r) => r.currency === item.currency || data.currency === item.currency)
   if (!annual.length) throw new EulerError('Valuta di bilancio non verificabile.')
-  return annual.slice(0, 8)
+  return annual
 }
 
 // Reconcile the cash fields directly when available. The opening profit
@@ -563,9 +565,21 @@ function buildReport(
   quarters: Statement[],
   today: string,
 ): Report {
-  const yearly = annual.map((r): Period => {
+  const warnings: string[] = []
+  // Keep an ambiguous date as a gap, never promote the preceding year or
+  // accept just one side of a duplicate at the archive boundary.
+  function observations(rows: Statement[], limit: number) {
+    return [...groupByClose(rows, (r) => r.period)].slice(0, limit).map(([period, matches]): Statement => {
+      if (matches.length === 1) return matches[0]
+      const warning = 'Chiusure duplicate: importi non utilizzabili.'
+      if (!warnings.includes(warning)) warnings.push(warning)
+      return { period }
+    })
+  }
+  const cashByDate = groupByClose(flows, (r) => r.period)
+  const yearly = observations(annual, statementLimits.yearly).map((r): Period => {
     const income = number(r.netIncome)
-    const matches = flows.filter((f) => f.period === r.period)
+    const matches = cashByDate.get(r.period) ?? []
     const flow = matches.length === 1 ? matches[0] : undefined
     const scale = cashScale(r, flow)
     const amount = (v: unknown) => (scale && number(v) !== null ? number(Number(v) * scale) : null)
@@ -585,7 +599,7 @@ function buildReport(
       fcf: amount(flow?.fcf),
     }
   })
-  const quarterly = quarters.slice(0, 8).map((r): Period => ({
+  const quarterly = observations(quarters, statementLimits.quarterly).map((r): Period => ({
     date: r.period,
     currency: item.currency,
     filed: null,
@@ -598,7 +612,6 @@ function buildReport(
     operatingCash: null,
     fcf: null,
   }))
-  const warnings: string[] = []
   if (yearly.length === 1) warnings.push('Un solo esercizio storico: confronto annuale non disponibile.')
   if (pe === null) warnings.push('P/E non disponibile o non verificabile.')
   if (yearly.some((p) => p.operatingCash === null || p.fcf === null))
