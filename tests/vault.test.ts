@@ -4,9 +4,25 @@ import { POST } from '../api/vault.ts'
 import { append, revisions, snapshot } from '../server/vault.ts'
 import { digest, direction } from '../src/vault.ts'
 import { sample } from '../src/sample.ts'
+import { publicKey, register, remove, validDevice } from '../server/push.ts'
 
 // Never direct a fixture at the hosted database.
 delete process.env.DATABASE_URL
+test('web push: consenso per singolo utente, iscrizione idempotente e revoca', async () => {
+  const endpoint = 'https://web.push.apple.com/test'
+  const keys = { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) }
+  assert.equal(validDevice({ endpoint: 'https://example.org/test', keys }), false)
+  assert.equal(validDevice({ endpoint, keys }), true)
+  assert.equal(await publicKey(), await publicKey())
+  assert.ok(await register('first', { endpoint, keys }))
+  assert.ok(await register('first', { endpoint, keys }))
+  assert.equal(await register('second', { endpoint, keys }), false)
+  await remove('second', endpoint)
+  assert.equal(await register('second', { endpoint, keys }), false)
+  await remove('first', endpoint)
+  assert.ok(await register('second', { endpoint, keys }))
+  await remove('second', endpoint)
+})
 const send = (data: object, site = 'same-origin') =>
   POST(
     new Request('http://localhost/api/vault', {
