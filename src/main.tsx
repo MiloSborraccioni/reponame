@@ -1272,6 +1272,14 @@ function App({ first }: { first: Book }) {
                   </span>
                 </button>
               ))}
+              <button onClick={() => go(7, 'Fonti')}>
+                <Database size={21} />
+                Fonti di mercato
+              </button>
+              <button onClick={() => show('Dati')}>
+                <BriefcaseBusiness size={21} />
+                Gestione archivio
+              </button>
             </div>
           )}
           {dialog === 'Cerca' && (

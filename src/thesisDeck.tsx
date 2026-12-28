@@ -184,18 +184,20 @@ export function ThesisDeck({
           (rows.length > 2 ? [1, -1] : [1]).map((direction) => {
             const next = adjacent(direction)
             return (
-              <button
-                type="button"
-                key={direction}
-                className={`td-back ${direction > 0 ? 'td-next' : 'td-prev'}`}
-                aria-label={`Mostra ${next.name} · ${next.exchange}`}
-                onClick={() => move(direction)}
-              >
-                <b>{next.symbol}</b>
-                <small>
-                  {next.exchange} · {percent(next.weight)}
-                </small>
-              </button>
+              <div key={direction} className={direction > 0 ? 'td-next' : 'td-prev'}>
+                <div className="td-back" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="td-preview"
+                  aria-label={`Mostra ${next.name} · ${next.exchange}`}
+                  onClick={() => move(direction)}
+                >
+                  <b>{next.symbol}</b>
+                  <small>
+                    {next.exchange} · {percent(next.weight)}
+                  </small>
+                </button>
+              </div>
             )
           })}
         <DossierCard key={s.id} s={s} book={book} alert={flag(s, book.theses[s.id])} />
