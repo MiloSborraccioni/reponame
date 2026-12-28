@@ -33,6 +33,7 @@ test('foto: file mancante, formato non valido e cambio impossibile non diventano
     new Response(null, { status: 404 }),
     Response.json({ ...row, csv: 'xx' }),
     Response.json({ ...row, fx: 0 }),
+    Response.json({ ...row, fxDate: '2026-02-30' }),
     Response.json({}),
   ]
   t.mock.method(globalThis, 'fetch', async (url: string) =>
@@ -51,6 +52,32 @@ function storage() {
     },
   }
 }
+test('avvio: archivio danneggiato, anche se JSON valido, non viene sovrascritto né inviato', async (t) => {
+  const db = storage()
+  const get = t.mock.method(globalThis, 'fetch', async () => Response.json({}))
+  const b = makeBook(readCSV(row.csv), row.fx, row.fxDate)
+  for (const raw of [
+    '',
+    '{',
+    ...[
+      { stocks: [], demo: false },
+      { ...b, stocks: [null] },
+      { ...b, fx: 0 },
+      { ...b, stocks: [...b.stocks, ...b.stocks] },
+      { ...b, trades: [null] },
+      { ...b, snapshots: [{ date: '2026-02-30', value: 1 }] },
+      { ...b, theses: [] },
+      { ...b, demo: true, models: { XYZ: null } },
+    ].map((v) => JSON.stringify(v)),
+  ]) {
+    db.setItem(storageKey, raw)
+    await assert.rejects(startPortfolio(db, new AbortController().signal))
+    assert.equal(db.getItem(storageKey), raw)
+    assert.equal(db.getItem('meridian.demo.backup'), null)
+  }
+  assert.equal(get.mock.callCount(), 0)
+})
+
 test('avvio: importa sopra la demo con backup, poi riapre offline senza scaricare', async (t) => {
   const db = storage()
   const get = t.mock.method(globalThis, 'fetch', async (url: string) =>

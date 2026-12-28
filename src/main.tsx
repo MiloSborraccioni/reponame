@@ -48,12 +48,12 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
-import { addPhotoHistory, startPortfolio, storageKey as webKey } from './opening'
+import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart, Spark } from './visuals'
-import { Modal, TradeForm, Dossier, DataForm } from './forms'
+import { Modal, TradeForm, Dossier, DataForm, saveFile } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
 import './cockpit.css'
 import { Desk } from './desk'
@@ -86,20 +86,15 @@ type Dialog =
   'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | 'Qualità dei dati' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : webKey
-let failed = false
 let uninitialized = false
 function initial(): Book {
-  try {
-    if (window.meridianArchive)
-      return JSON.parse(
-        new TextDecoder().decode(Uint8Array.from(atob(window.meridianArchive), (c) => c.charCodeAt(0))),
-      )
-    const raw = localStorage.getItem(storageKey)
-    if (raw) return JSON.parse(raw)
-    uninitialized = true
-  } catch {
-    failed = true
-  }
+  if (window.meridianArchive !== undefined)
+    return readArchive(
+      new TextDecoder().decode(Uint8Array.from(atob(window.meridianArchive), (c) => c.charCodeAt(0))),
+    )
+  const raw = localStorage.getItem(storageKey)
+  if (raw !== null) return readArchive(raw)
+  uninitialized = true
   if (localSource) {
     const text = new TextDecoder().decode(Uint8Array.from(atob(localSource), (c) => c.charCodeAt(0)))
     return makeBook(readCSV(text), exchange.value, exchange.date)
@@ -146,10 +141,10 @@ function Tape({ series, go }: { series: typeof ecb; go: (key?: string) => void }
   )
 }
 function Launch() {
-  const [book, ready] = useState<Book | undefined>(() =>
-    device || localSource || location.protocol === 'file:' ? initial() : undefined,
-  )
+  const local = !!device || !!localSource || location.protocol === 'file:'
+  const [book, ready] = useState<Book>()
   const [error, fail] = useState('')
+  const [damaged, preserve] = useState<string>()
   const [attempt, retry] = useState(0)
   const [importing, edit] = useState(false)
   useEffect(() => {
@@ -158,13 +153,21 @@ function Launch() {
     const timer = setTimeout(() => controller.abort(), 15000)
     let active = true
     fail('')
+    preserve(undefined)
     void Promise.resolve()
-      .then(() => startPortfolio(localStorage, controller.signal))
+      .then(() => (local ? initial() : startPortfolio(localStorage, controller.signal)))
       .then((next) => {
         if (active) ready(next ?? initial())
       })
       .catch((e) => {
-        if (active)
+        if (active) {
+          let raw: string | null = null
+          try {
+            raw = localStorage.getItem(storageKey)
+            if (raw !== null) readArchive(raw)
+          } catch {
+            if (raw !== null) preserve(raw)
+          }
           fail(
             e instanceof SyntaxError || (e instanceof DOMException && !controller.signal.aborted)
               ? 'Archivio non leggibile o memoria piena. Non cancellare i dati del dispositivo.'
@@ -172,6 +175,7 @@ function Launch() {
                 ? 'Connessione non disponibile. Riapri Meridian online e riprova.'
                 : e.message,
           )
+        }
       })
       .finally(() => clearTimeout(timer))
     return () => {
@@ -179,7 +183,7 @@ function Launch() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [attempt, book])
+  }, [attempt, book, local])
   if (book) return <App first={book} />
   return (
     <main className="wrap launch">
@@ -191,9 +195,17 @@ function Launch() {
           <button className="primary" onClick={() => retry(attempt + 1)}>
             Riprova
           </button>
-          <button className="secondary" onClick={() => edit(true)}>
-            Importa CSV
-          </button>
+          {damaged !== undefined ? (
+            <button className="secondary" onClick={() => saveFile('meridian-recupero.json', damaged)}>
+              Esporta copia per il recupero
+            </button>
+          ) : (
+            !local && (
+              <button className="secondary" onClick={() => edit(true)}>
+                Importa CSV
+              </button>
+            )
+          )}
           {importing && (
             <Modal title="Importa CSV" onClose={() => edit(false)}>
               <DataForm
@@ -204,8 +216,8 @@ function Launch() {
                   if (next.demo || !next.stocks.length) return
                   try {
                     const raw = localStorage.getItem(webKey)
-                    if (raw) {
-                      if (JSON.parse(raw)?.demo !== true) throw Error()
+                    if (raw !== null) {
+                      if (!readArchive(raw).demo) throw Error()
                       localStorage.setItem('meridian.demo.backup', raw)
                     }
                     localStorage.setItem(webKey, JSON.stringify(next))
@@ -234,9 +246,7 @@ function App({ first }: { first: Book }) {
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
     [link, setLink] = useState<string>()
   const [hidden, setHidden] = useState(false)
-  const [problem, setProblem] = useState(
-    failed ? 'Archivio locale non leggibile. I dati originali non sono stati sostituiti.' : '',
-  )
+  const [problem, setProblem] = useState('')
   const saving = useRef(false)
   const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
