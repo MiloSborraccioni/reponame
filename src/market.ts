@@ -268,7 +268,13 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
     const code = mapping[stockKey(s)]
     const q = code ? byCode.get(code) : undefined
     const date = q && quoteDate(q, now)
-    if (!q || !date || !matchesPosition(q, s) || date < priceFloor(book, s)) {
+    if (
+      !q ||
+      !date ||
+      (q.source === 'Cboe' && q.session !== 'open') ||
+      !matchesPosition(q, s) ||
+      date < priceFloor(book, s)
+    ) {
       local.push(code ?? stockKey(s))
       return { ...s, change: undefined, dayEUR: undefined }
     }

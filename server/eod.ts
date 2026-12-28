@@ -49,6 +49,9 @@ export function parseReport(data: unknown, code: string): Report {
   const g = row(General),
     h = row(Highlights),
     f = row(Financials)
+  const exchange = text(g.Exchange).trim().toUpperCase()
+  const usListing =
+    code.endsWith('.US') && ['NASDAQ', 'NYSE', 'NYSE MKT', 'NYSE ARCA', 'AMEX'].includes(exchange)
   if (g.Code !== code.split('.')[0] || !g.Name || !f.Income_Statement) throw Error()
   function periods(kind: 'quarterly' | 'yearly'): Period[] {
     const items = (name: string) => Object.values(row(row(f[name])[kind])).map(row)
@@ -88,7 +91,7 @@ export function parseReport(data: unknown, code: string): Report {
     code,
     name: text(g.Name),
     isin: text(g.ISIN).trim().toUpperCase(),
-    exchange: text(g.Exchange).trim().toUpperCase(),
+    exchange: usListing ? 'US' : exchange,
     asOf: day(g.UpdatedAt) || day(h.MostRecentQuarter),
     pe: num(h.PERatio),
     growth: percent(h.QuarterlyRevenueGrowthYOY),
@@ -241,7 +244,7 @@ async function load<T>(
   const query = new URLSearchParams({ ...params, fmt: 'json' })
   const key = `${path}?${query}`
   const entry = cache.get(key)
-  if (entry && entry.expires > Date.now()) return entry.result as Promise<T>
+  if (ttl && entry && entry.expires > Date.now()) return entry.result as Promise<T>
   const result = fetch(`https://eodhd.com/api/${path}?${query}`, {
     headers: { Authorization: `Bearer ${process.env.EODHD_API_TOKEN!.trim()}` },
     signal: AbortSignal.timeout(15000),
@@ -253,10 +256,11 @@ async function load<T>(
       return parse(await res.json())
     })
     .catch((e) => {
-      cache.delete(key)
+      if (ttl) cache.delete(key)
       if (e instanceof ProviderError) throw e
       throw Error()
     })
+  if (!ttl) return result
   if (cache.size >= 128) cache.delete(cache.keys().next().value!)
   cache.set(key, { expires: Date.now() + ttl, result })
   return result
@@ -293,7 +297,8 @@ function daily(code: string, full: boolean) {
   })
 }
 
-const fatal = (e: unknown) => e instanceof ProviderError && [401, 402, 429].includes(e.status)
+const fatal = (e: unknown): e is ProviderError =>
+  e instanceof ProviderError && [401, 402, 429].includes(e.status)
 function fresh(quote: Quote | null | undefined) {
   return quote && quoteDate(quote, Date.now()) ? quote : null
 }
@@ -301,6 +306,7 @@ function fresh(quote: Quote | null | undefined) {
 async function eodPrices(codes: string[]) {
   const quotes = new Map<string, Quote>()
   const received = new Set<string>()
+  let failure: ProviderError | undefined
   try {
     for (const q of await delayed(codes)) {
       received.add(q.code)
@@ -309,13 +315,14 @@ async function eodPrices(codes: string[]) {
   } catch (e) {
     // Some exchanges reject the entire request when the first symbol is unknown.
     if (!(e instanceof ProviderError) || ![400, 403, 404, 422].includes(e.status)) throw e
+    if (e.status === 403) failure = e
   }
   const pending = codes.filter((code) => !quotes.has(code))
   async function recover() {
     while (pending.length) {
       const code = pending.shift()!
       try {
-        if (codes.length > 1 && !received.has(code)) {
+        if (!failure && codes.length > 1 && !received.has(code)) {
           const q = fresh(
             (
               await delayed([code]).catch((e) => {
@@ -329,17 +336,21 @@ async function eodPrices(codes: string[]) {
             continue
           }
         }
+        if (fatal(failure)) return
         const close = fresh((await daily(code, false)).close)
         if (close) quotes.set(code, close)
       } catch (e) {
         if (fatal(e)) {
           pending.length = 0
-          throw e
+          failure = e
+        } else if (!failure && e instanceof ProviderError && e.status === 403) {
+          failure = e
         }
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(3, pending.length) }, recover))
+  if (!quotes.size && failure) throw failure
   return codes.flatMap((code) => quotes.get(code) ?? [])
 }
 
@@ -348,20 +359,27 @@ async function prices(codes: string[]) {
   if (!milan.length) return eodPrices(codes)
   // A rejected .MI symbol must not invalidate the batch for other exchanges.
   const others = codes.filter((code) => !code.endsWith('.MI'))
+  let failure: unknown
   const [listings, regular] = await Promise.all([
-    Promise.all(milan.map(milanListing)),
-    others.length ? eodPrices(others) : [],
+    Promise.all(milan.map((code) => milanListing(code).catch(() => null))),
+    others.length
+      ? eodPrices(others).catch((e) => {
+          failure = e
+          return []
+        })
+      : [],
   ])
   const result = new Map(regular.map((q) => [q.code, q]))
   for (const item of listings) if (item?.quote) result.set(item.code, item.quote)
   const missing = milan.filter((code) => !result.has(code))
-  if (missing.length) {
+  if (missing.length && !fatal(failure)) {
     try {
       for (const quote of await eodPrices(missing)) result.set(quote.code, quote)
     } catch (error) {
-      if (fatal(error) || !result.size) throw error
+      failure ??= error
     }
   }
+  if (!result.size && failure) throw failure
   return codes.flatMap((code) => result.get(code) ?? [])
 }
 
@@ -511,6 +529,8 @@ export function marketQuery(input: unknown) {
   const { action, codes, code, venue, country, query, prices: withPrices } = row(input)
   if (action === 'milan' && typeof withPrices === 'boolean') return milanBoard(withPrices)
   if (action === 'usage') return load('user', {}, 10000, parseUsage)
+  if (action === 'probeEod' && validCode(code))
+    return load(`real-time/${code}`, {}, 0, (data) => parseQuotes(data, [code])[0] ?? null)
   if (action === 'coverage' && validCode(code)) return inspect(code)
   if (action === 'lookup' && validLookup(query))
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)

@@ -586,16 +586,30 @@ function App({ first }: { first: Book }) {
             {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
           </details>
         )}
-        {!book.demo && access.market && !feed.active && (page === 0 || feed.changed) && (
+        {!book.demo && access.market && !feed.active && (page === 0 || page === 1 || feed.changed) && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
-            {feed.changed ? 'Codici aggiornati · Riconferma le quotazioni' : 'Verifica copertura EODHD'}
+            {feed.changed
+              ? 'Codici aggiornati · Riconferma le quotazioni'
+              : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
           </button>
         )}
         {feed.active && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
             {feed.label}
+            {feed.live.running
+              ? feed.live.error
+                ? ' · Diretta sospesa'
+                : Object.values(feed.live.status).some((status) => status !== 'Connesso')
+                  ? ' · Verifica canali'
+                  : !feed.live.ticks.length
+                    ? ' · In attesa di scambi'
+                    : feed.live.ticks.every((q) => q.session !== 'open')
+                      ? ' · Scambi fuori seduta'
+                      : ''
+              : ' · Avvia tempo reale'}
+            {feed.message ? ' · Verifica fonte' : ''}
             {!feed.marked && !feed.busy
               ? ' · Feed incompleto o non valido: controlla Mercati → Quotazioni'
               : ''}

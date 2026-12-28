@@ -13,6 +13,7 @@ import { dateLabel, fmt } from './book'
 import { marketData } from './marketData'
 import type { Usage } from './priceHistory'
 import { saveFile } from './forms'
+import { ProviderCheck } from './providerCheck'
 import './sources.css'
 
 const products = [
@@ -200,6 +201,7 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
   const request = letters[key]
   return (
     <>
+      <ProviderCheck book={book} services={services} />
       <div className="source-desk">
         <small>Web privata · Chiave e quota non confermano la copertura dei singoli titoli.</small>
         <section className="panel pad source-plan" aria-label="EODHD">
@@ -231,7 +233,8 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
               </p>
               <p>
                 Licenza personale per investimenti propri. Per la holding chiedi Commercial Internal Use con
-                Live (Delayed), Fundamentals e Screener. Verifica ritardi e supplemento server.
+                WebSocket per Europa e USA, Live (Delayed), Fundamentals e Screener. Verifica ritardi e
+                supplemento server.
               </p>
               <a
                 className="vendor-link"
@@ -252,7 +255,8 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
           </div>
           <p>
             Prima scelta in Opportunità sugli otto listini europei in euro. In Bilanci interviene anche negli
-            Stati Uniti se EODHD è incompleto. Non aggiorna i prezzi del portafoglio.
+            Stati Uniti se EODHD è incompleto. In Quotazioni può recuperare una chiusura mancante su
+            richiesta.
           </p>
           <small>
             {services.eulerpool

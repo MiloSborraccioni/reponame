@@ -18,6 +18,8 @@ import {
 } from './market'
 import { CoveragePanel } from './coveragePanel'
 import { marketData } from './marketData'
+import { useLive } from './useLive'
+import { regionOf } from './liveData'
 
 const sessionKey = 'meridian.feed.v1'
 function savedFeed() {
@@ -28,7 +30,11 @@ function savedFeed() {
   }
 }
 const clock = (value: number) =>
-  new Date(value).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' })
+  new Date(value).toLocaleString('it-IT', {
+    timeZone: 'Europe/Rome',
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  })
 export function useQuotes(book: Book, enabled: boolean) {
   const [session, setSession] = useState(() => ({ book, feed: savedFeed() }))
   const [batch, setBatch] = useState<{ quotes: Quote[]; at: number }>()
@@ -40,6 +46,8 @@ export function useQuotes(book: Book, enabled: boolean) {
   const feed = useMemo(() => reconcileFeed(session.book, book, session.feed), [session, book])
   const changed = !book.demo && !!feed?.suspended
   const active = enabled && !book.demo && !changed ? feed : null
+  const live = useLive(active)
+  const [recovered, recover] = useState<{ feed: Feed; quote: Quote; at: number }[]>([])
   // Radar still needs suggestions for every holding. Only active.mapping may be sent automatically.
   const mapping = feedMapping(book, active?.mapping)
   useEffect(() => {
@@ -132,7 +140,7 @@ export function useQuotes(book: Book, enabled: boolean) {
       } catch (e) {
         if (!controller.signal.aborted) {
           setMessage((e as Error).message)
-          setBatch(undefined)
+          // Keep the last successful batch until its normal expiry.
         }
       } finally {
         loading = false
@@ -150,18 +158,49 @@ export function useQuotes(book: Book, enabled: boolean) {
   }, [active, nonce])
   // Keep fresh survivor prices during the post-sale refresh, never those of removed listings.
   const codes = new Set(Object.values(active?.mapping ?? {}))
-  const quotes =
+  const now = live.running ? Date.now() : timestamp
+  const delayed =
     active && batch && timestamp - batch.at < 1800000 ? batch.quotes.filter((q) => codes.has(q.code)) : []
-  const marked = active ? markedBook(book, active.mapping, quotes, timestamp, active.allowLocal) : null
+  const observations = new Map(delayed.map((q) => [q.code, q]))
+  for (const entry of recovered) {
+    if (entry.feed !== active || now - entry.at >= 1800000) continue
+    const old = observations.get(entry.quote.code)
+    if (!old || quoteDate(old, now) < quoteDate(entry.quote, now))
+      observations.set(entry.quote.code, entry.quote)
+  }
+  for (const tick of live.ticks) {
+    const old = observations.get(tick.code)
+    if (
+      tick.session === 'open' &&
+      quoteDate(tick, now) &&
+      (!old || old.timestamp <= tick.timestamp) &&
+      !old?.isin
+    )
+      observations.set(tick.code, tick)
+    else if (
+      tick.session === 'open' &&
+      old?.isin &&
+      old.timestamp <= tick.timestamp &&
+      quoteDate(tick, now)
+    ) {
+      const position = book.stocks.find((s) => active?.mapping[stockKey(s)] === tick.code)
+      if (position && matchesPosition(old, position)) observations.set(tick.code, tick)
+    }
+  }
+  const quotes = [...observations.values()]
+  const marked = active ? markedBook(book, active.mapping, quotes, now, active.allowLocal) : null
   const used = quotes.filter((q) => !marked?.local.includes(q.code))
   const closing = used.filter((q) => q.closeDate)
-  const oldest = Math.min(...used.filter((q) => !q.closeDate).map((q) => q.timestamp))
+  const prints = used.filter((q) => q.source === 'Cboe')
+  const oldest = Math.min(...used.filter((q) => !q.closeDate && q.source !== 'Cboe').map((q) => q.timestamp))
   const sources = [...new Set(used.map((q) => q.source ?? 'EODHD'))].join(' + ')
   const label = marked
     ? [
         marked.local.length &&
           `Totale misto · locali: ${marked.local.length > 15 ? marked.local.length : marked.local.join(', ')}`,
         sources,
+        prints.length > 0 &&
+          `Diretta ${prints.length}/${book.stocks.length} · da ${clock(Math.min(...prints.map((q) => q.timestamp)))} (Roma)`,
         Number.isFinite(oldest) && `differiti da ${clock(oldest)} (Roma)`,
         closing.length > 0 &&
           `${closing.length} chiusure da ${dateLabel(closing.map((q) => q.closeDate!).sort()[0])}`,
@@ -175,6 +214,14 @@ export function useQuotes(book: Book, enabled: boolean) {
   return {
     marked,
     active,
+    live,
+    recover: (quote: Quote) => {
+      if (active)
+        recover((prev) => [
+          ...prev.filter((entry) => entry.feed === active && entry.quote.code !== quote.code),
+          { feed: active, quote, at: Date.now() },
+        ])
+    },
     mapping,
     changed,
     label,
@@ -189,13 +236,32 @@ export function useQuotes(book: Book, enabled: boolean) {
 }
 export type Quotes = ReturnType<typeof useQuotes>
 
-type FeedProps = { book: Book; feed: Quotes; enabled: boolean }
+type FeedProps = { book: Book; feed: Quotes; enabled: boolean; eulerpool?: boolean }
 
 export function FeedPanel(props: FeedProps) {
   return <FeedEditor key={feedIdentity(props.book.stocks)} {...props} />
 }
 
-function FeedEditor({ book, feed, enabled }: FeedProps) {
+function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
+  const { live } = feed
+  const [pending, wait] = useState('')
+  const [notices, note] = useState<Record<string, string>>({})
+  async function fill(code: string, s: Book['stocks'][number]) {
+    wait(code)
+    try {
+      const q = await marketData<Quote>({ action: 'probeEuler', code })
+      if (q.code !== code || !matchesPosition(q, s))
+        throw Error('Identità non verificata. Controlla il codice e l’ISIN.')
+      if (!quoteDate(q, Date.now()) || quoteDate(q, Date.now()) < priceFloor(book, s))
+        throw Error('Chiusura datata: non applicata.')
+      feed.recover(q)
+      note((prev) => ({ ...prev, [code]: '' }))
+    } catch (e) {
+      note((prev) => ({ ...prev, [code]: (e as Error).message }))
+    } finally {
+      wait('')
+    }
+  }
   const [draft, setDraft] = useState(() => feed.mapping)
   const [confirm, check] = useState(false)
   const [allowLocal, mix] = useState(feed.active?.allowLocal ?? false)
@@ -226,6 +292,69 @@ function FeedEditor({ book, feed, enabled }: FeedProps) {
         </h2>
         <small>{feed.active ? 'Attivo' : feed.changed ? 'Sospeso' : 'Non attivo'}</small>
       </div>
+      {enabled && !book.demo && (
+        <div className="live-deck">
+          <div className="statusrow">
+            <b>Tempo reale · EODHD</b>
+            <button
+              className={live.running ? 'secondary' : 'primary'}
+              type="button"
+              disabled={!feed.active}
+              onClick={live.toggle}
+            >
+              <Radio size={16} />
+              {live.running ? 'Ferma diretta' : 'Avvia tempo reale'}
+            </button>
+          </div>
+          <p>
+            {!feed.active && 'Prima conferma e attiva le quotazioni qui sotto. '}Solo i ticker autorizzati, in
+            questa scheda visibile. Richiede il piano WebSocket. Scambi Cboe Europe e EDGX USA, non il listino
+            ufficiale né un prezzo eseguibile. Dopo 60 secondi senza scambi recenti torna il dato di riserva.
+            Fuori seduta: sola lettura.
+          </p>
+          {live.running &&
+            (live.error ? (
+              <p className="amber" role="status">
+                {live.error}
+              </p>
+            ) : (
+              <>
+                {[...new Set(Object.values(feed.active!.mapping).map(regionOf))].map((region) => (
+                  <small key={region}>
+                    {region === 'eu' ? 'Europa' : 'USA'} · {live.status[region] ?? 'Connessione…'}
+                  </small>
+                ))}
+                <div className="print-grid">
+                  {Object.values(feed.active!.mapping).map((code) => {
+                    const tick = live.ticks.find((q) => q.code === code)
+                    return (
+                      <div key={code} data-print={!!tick}>
+                        <b>{code}</b>
+                        {tick ? (
+                          <>
+                            <strong>
+                              {fmt(tick.price, 3)} {regionOf(code) === 'eu' ? 'EUR' : 'USD'}
+                            </strong>
+                            <small>
+                              {tick.session === 'open' ? 'Diretta' : 'Fuori seduta'} · {clock(tick.timestamp)}{' '}
+                              Roma
+                            </small>
+                          </>
+                        ) : (
+                          <small>Nessuno scambio recente</small>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+                <small>
+                  La connessione non conferma la copertura. Se non arrivano scambi verifica orari, codice e
+                  piano in Fonti.
+                </small>
+              </>
+            ))}
+        </div>
+      )}
       <p>
         Conferma codice, mercato e valuta prima di attivare. Ogni 15 minuti con l’app visibile inviamo a EODHD
         solo i ticker selezionati, fino a 15. Se il prezzo differito manca o è scaduto, cerchiamo la chiusura
@@ -278,6 +407,12 @@ function FeedEditor({ book, feed, enabled }: FeedProps) {
         <p>
           Importa le tue posizioni da Dati per attivare il flusso. La demo non usa il tuo abbonamento per
           aggiornare le posizioni.
+        </p>
+      )}
+      {feed.active && eulerpool && (
+        <p>
+          Prezzo mancante? «Recupera con Eulerpool» invia il singolo codice (fino a una richiesta a consumo) e
+          usa la chiusura rettificata per frazionamenti per 30 minuti, senza salvarla.
         </p>
       )}
       <div className="table-wrap">
@@ -353,12 +488,24 @@ function FeedEditor({ book, feed, enabled }: FeedProps) {
                             ? 'ISIN diverso'
                             : !usable
                               ? 'Locale'
-                              : quote?.source === 'Euronext'
-                                ? `Euronext · ${quote.segment}`
-                                : quote?.closeDate
-                                  ? 'Chiusura'
-                                  : 'Differito'}
+                              : quote?.source === 'Cboe'
+                                ? 'Cboe · diretta'
+                                : quote?.source === 'Eulerpool'
+                                  ? 'Eulerpool · chiusura'
+                                  : quote?.source === 'Euronext'
+                                    ? `Euronext · differito · ${quote.segment}`
+                                    : quote?.closeDate
+                                      ? 'EODHD · chiusura'
+                                      : 'EODHD · differito'}
                     </small>
+                    {feed.active && eulerpool && selected && !usable && !mismatch && !feed.busy && (
+                      <>
+                        <button className="text-button" disabled={!!pending} onClick={() => fill(code, s)}>
+                          {pending === code ? 'Ricerca…' : 'Recupera con Eulerpool'}
+                        </button>
+                        {notices[code] && <small className="amber">{notices[code]}</small>}
+                      </>
+                    )}
                   </td>
                   <td>
                     {quote ? (quote.closeDate ? dateLabel(quote.closeDate) : clock(quote.timestamp)) : '—'}

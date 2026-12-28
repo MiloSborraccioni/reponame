@@ -108,6 +108,50 @@
   line-height: 1.5;
   text-align: left;
 }
+.live-deck {
+  background: linear-gradient(115deg, #102d35, var(--chrome) 70%);
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #24505b;
+  border-radius: 16px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.live-deck .statusrow {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.live-deck > small {
+  display: block;
+  line-height: 1.7;
+}
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.print-grid > div {
+  display: grid;
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.print-grid [data-print='true'] strong {
+  color: var(--mint);
+  font-size: 18px;
+}
+.print-grid [data-print='true'] b:before {
+  content: '●';
+  color: var(--mint);
+  margin-right: 7px;
+}
+.market-feed td small.amber {
+  white-space: normal;
+  max-width: 18rem;
+}
 @media (max-width: 720px) {
   .market-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));

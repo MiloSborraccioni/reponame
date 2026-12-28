@@ -146,6 +146,11 @@ function Statements({
           </div>
         ))}
       </div>
+      {data.warnings?.length ? (
+        <p className="amber" role="status">
+          Analisi parziale · {data.warnings.join(' ')}
+        </p>
+      ) : null}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
       <div className="statusrow">
         <div className="tabs">
@@ -842,7 +847,7 @@ function Explorer({
           )}
         </>
       )}
-      {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled }} />}
+      {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled, eulerpool }} />}
     </>
   )
 }

@@ -1,6 +1,7 @@
 import { authorize, error, json, payload } from '../server/access.ts'
 import { marketQuery, ProviderError } from '../server/eod.ts'
-import { eulerConfigured, EulerError, eulerQuery } from '../server/eulerpool.ts'
+import { eulerConfigured, EulerError, eulerQuery, eulerClose } from '../server/eulerpool.ts'
+import { validCode } from '../src/market.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
@@ -35,11 +36,26 @@ export async function POST(req: Request) {
   if (denied) return denied
   const input = await payload(req, 2048)
   if (
+    input?.action === 'probeEuler' ||
     input?.action === 'eulerScreen' ||
     input?.action === 'eulerReport' ||
     input?.action === 'eulerCatalog'
   ) {
     try {
+      if (input.action === 'probeEuler') {
+        if (!validCode(input.code) || Object.keys(input).length !== 2)
+          return error('Codice o listino non valido.', 400)
+        const { price, date, isin } = await eulerClose(input.code)
+        return json({
+          code: input.code,
+          source: 'Eulerpool',
+          price,
+          closeDate: date,
+          isin,
+          timestamp: 0,
+          previous: null,
+        })
+      }
       return json(await eulerQuery(input))
     } catch (e) {
       if (e instanceof EulerError) return error(e.message, e.status)
