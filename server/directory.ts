@@ -1,6 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 import snapshot from './equities.json' with { type: 'json' }
 import { validIsin } from '../src/isin.ts'
+import { inArea } from '../src/geography.ts'
 
 const fold = (s: string) =>
   s
@@ -88,15 +89,22 @@ let index: Index | undefined
 
 // Rank exact symbols before prefixes, and prefixes before words within a company name.
 // Keep each listing distinct: identical names do not guarantee an identical share class.
-export function searchDirectory(term: string, offset = 0) {
+export function searchDirectory(term: string, offset = 0, scope?: string, mic?: string) {
   const raw = fold(term)
+  const allowed = scope ? new Set(inArea(scope).flatMap((p) => p.mics)) : undefined
+  const exchanges = new Map<string, string>()
   const query = brands.get(raw) ?? raw
   const words = query.split(' ')
   const groups: Equity[][] = Array.from({ length: 6 }, () => [])
   index ??= build()
   for (const row of index) {
     const { code, title, ticker, item } = row
-    if (code === raw || item.isin === raw) groups[0].push(item)
+    if (allowed) {
+      if (!allowed.has(item.mic)) continue
+      if (!exchanges.has(item.mic)) exchanges.set(item.mic, item.market)
+      if (mic && mic !== item.mic) continue
+    }
+    if (!raw || code === raw || item.isin === raw) groups[0].push(item)
     else if (ticker === raw || title === query) groups[1].push(item)
     else if (query.length > 1) {
       if (title.startsWith(query)) groups[2].push(item)
@@ -111,5 +119,13 @@ export function searchDirectory(term: string, offset = 0) {
     }
   }
   const matches = groups.flat()
-  return { items: matches.slice(offset, offset + 24), total: matches.length, size: index.length }
+  return {
+    items: matches.slice(offset, offset + 24),
+    total: matches.length,
+    size: index.length,
+    exchanges: Array.from(exchanges, ([code, name]) => ({
+      code,
+      name: code === 'XNAS' ? 'Nasdaq' : code === 'XLON' ? 'London Stock Exchange' : name,
+    })),
+  }
 }

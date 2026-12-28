@@ -7,7 +7,12 @@ export const error = (message: string, status: number) => json({ error: message 
 const windows = new Map<string, { until: number; count: number }>()
 export async function authorize(request: Request, service: string, limit: number) {
   const viewer = await getIdentity(request)
-  if (!viewer.verified || viewer.kind !== 'person' || viewer.stage !== 'production')
+  // Only the bundled, public exchange directory can be explored in a signed-in preview.
+  if (
+    !viewer.verified ||
+    viewer.kind !== 'person' ||
+    (viewer.stage !== 'production' && service !== 'directory')
+  )
     return error('Accedi alla versione privata di Meridian.', 401)
   const site = request.headers.get('sec-fetch-site')
   const origin = request.headers.get('origin')

@@ -12,6 +12,14 @@ export default {
     viteSingleFile(),
     {
       name: 'meridian-api',
+      // Keep the atlas notices in the single-file build, including offline copies.
+      transformIndexHtml(html) {
+        const licenses = ['world-atlas', 'd3-geo', 'd3-array', 'internmap', 'topojson-client'].map(
+          (name) =>
+            `${name}\n${readFileSync(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), 'utf8')}`,
+        )
+        return html.replace('</body>', `<!--\n${licenses.join('\n')}\n-->\n</body>`)
+      },
       generateBundle() {
         for (const fileName of [
           'apple-touch-icon.png',

@@ -13,6 +13,9 @@ import {
 import { FeedPanel, marketData, type Quotes } from './quotes'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
+import { Atlas } from './atlas'
+import { Modal } from './forms'
+import type { Equity } from '../server/directory'
 import type { Services } from './procurement'
 import './markets.css'
 
@@ -178,6 +181,7 @@ type MarketProps = ExploreProps & {
 function Explorer({ services, book, feed, commit, focus, search: find, clear, initialTab }: MarketProps) {
   const { market: enabled, institutional, lseg } = services
   const [tab, setTab] = useState(initialTab)
+  const [listingDetail, inspect] = useState<Equity>()
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab, focus])
@@ -255,7 +259,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
     <>
       <div className="statusrow market-nav">
         <div className="tabs">
-          {['Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
+          {['Mondo', 'Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
             <button
               key={k}
               disabled={busy}
@@ -270,17 +274,37 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
           ))}
         </div>
         <small>
-          {tab === 'Fonti'
-            ? 'Piano dati'
-            : tab === 'Titoli'
-              ? 'GLEIF · CONSOB · LSEG · FactSet'
-              : enabled
-                ? 'EODHD · richieste a consumo'
-                : examples
-                  ? 'Esempi simulati · nessun dato di mercato'
-                  : 'EODHD non configurato'}
+          {tab === 'Mondo'
+            ? 'Atlante dei listini'
+            : tab === 'Fonti'
+              ? 'Piano dati'
+              : tab === 'Titoli'
+                ? 'GLEIF · CONSOB · LSEG · FactSet'
+                : enabled
+                  ? 'EODHD · richieste a consumo'
+                  : examples
+                    ? 'Esempi simulati · nessun dato di mercato'
+                    : 'EODHD non configurato'}
         </small>
       </div>
+      {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
+      {listingDetail && (
+        <Modal title="Scheda del listino" onClose={() => inspect(undefined)}>
+          <Instruments
+            book={book}
+            enabled={institutional}
+            lseg={lseg}
+            commit={commit}
+            focus={{ item: listingDetail }}
+            search={() => {
+              inspect(undefined)
+              find()
+            }}
+            clear={() => inspect(undefined)}
+            returnLabel="Torna al listino"
+          />
+        </Modal>
+      )}
       {tab === 'Titoli' && (
         <Instruments
           book={book}
@@ -310,7 +334,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
           </button>
         </section>
       )}
-      {examples && tab !== 'Titoli' && tab !== 'Fonti' && (
+      {examples && tab !== 'Titoli' && tab !== 'Fonti' && tab !== 'Mondo' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
