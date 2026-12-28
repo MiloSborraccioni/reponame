@@ -5,7 +5,9 @@ export const limit = 3
 export const rules = {
   days: 5,
   minPE: 4,
-  maxPE: 16,
+  valuePE: 16,
+  maxPE: 35,
+  minPeers: 5,
   minWeek: -2,
   momentum: 2,
   maxWeek: 8,
@@ -13,16 +15,41 @@ export const rules = {
   maxYield: 8,
 }
 
-export type Idea = Candidate & {
-  pe: number
-  week: number
+type Observation = Candidate & { pe: number; week: number }
+export type Idea = Observation & {
   momentum: boolean
   income: boolean
+  benchmark: { median: number; peers: number } | null
+}
+
+function sectorBenchmark(stock: Observation, sample: Observation[]) {
+  const sector = stock.sector.trim().toLowerCase()
+  if (!sector || ['-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(sector)) return null
+  const values = sample
+    .filter((s) => s !== stock && s.date === stock.date && s.sector.trim().toLowerCase() === sector)
+    .map((s) => s.pe)
+    .sort((a, b) => a - b)
+  const peers = values.length
+  if (peers < rules.minPeers) return null
+  const mid = Math.floor(peers / 2)
+  const median = peers % 2 ? values[mid] : values[mid - 1] / 2 + values[mid] / 2
+  return { median, peers }
 }
 
 // One exclusion per row, in the order checked. Never choose between conflicting quotes.
 export function opportunities(rows: Candidate[], venue: string, asOf: string) {
-  const excluded = { invalid: 0, duplicate: 0, stale: 0, missing: 0, valuation: 0, extremes: 0, weak: 0 }
+  const excluded = {
+    invalid: 0,
+    duplicate: 0,
+    stale: 0,
+    missing: 0,
+    valuation: 0,
+    extremes: 0,
+    weak: 0,
+    peers: 0,
+    expensive: 0,
+  }
+  const sample: Observation[] = []
   const ideas: Idea[] = []
   const counts = new Map<string, number>()
   for (const row of rows) {
@@ -69,7 +96,16 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       continue
     }
     const pe = row.price / eps
-    if (eps <= 0 || pe < rules.minPE || pe > rules.maxPE) {
+    if (eps <= 0 || !Number.isFinite(pe) || pe <= 0) {
+      excluded.valuation++
+      continue
+    }
+    sample.push({ ...row, pe, week })
+  }
+  // Benchmark against the validated sample, not just winners or the user's filtered subset.
+  for (const stock of sample) {
+    const { pe, week, yieldPct } = stock
+    if (pe < rules.minPE || pe > rules.maxPE) {
       excluded.valuation++
       continue
     }
@@ -79,11 +115,21 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
     }
     const momentum = week >= rules.momentum
     const income = yieldPct !== null && yieldPct >= rules.income
-    if (!momentum && !income) {
+    const relative = pe > rules.valuePE
+    if (!momentum && (!income || relative)) {
       excluded.weak++
       continue
     }
-    ideas.push({ ...row, pe, week, momentum, income })
+    const benchmark = relative ? sectorBenchmark(stock, sample) : null
+    if (relative && !benchmark) {
+      excluded.peers++
+      continue
+    }
+    if (benchmark && pe > benchmark.median) {
+      excluded.expensive++
+      continue
+    }
+    ideas.push({ ...stock, momentum, income, benchmark })
   }
   ideas.sort(
     (a, b) =>

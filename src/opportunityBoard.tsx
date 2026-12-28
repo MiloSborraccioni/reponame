@@ -24,14 +24,18 @@ const reasons = {
   missing: 'Metriche mancanti o non valide',
   valuation: 'Utile non positivo o P/E fuori soglia',
   extremes: 'Variazione o dividendo fuori soglia',
-  weak: 'Nessuna conferma',
+  weak: 'Conferma richiesta assente',
+  peers: `Meno di ${rules.minPeers} confronti di settore validi`,
+  expensive: 'P/E sopra la mediana del settore',
 }
 
 function risk(idea: Idea) {
+  if (idea.benchmark)
+    return 'Anche il settore può essere caro. Il rialzo non dimostra una crescita degli utili.'
   if (idea.pe < 8) return 'Un multiplo così basso può riflettere utili eccezionali. Confronta più esercizi.'
   if (idea.week < 0) return 'Prezzo in calo: il rendimento può salire anche a dividendo invariato.'
   if (idea.income)
-    return 'La cedola può essere ridotta. Verifica se la cassa generata copre le distribuzioni.'
+    return 'Il dividendo può essere ridotto. Verifica se la cassa generata copre le distribuzioni.'
   return 'Il rialzo può essere temporaneo. Confronta volumi e andamento a sei mesi nel Radar.'
 }
 
@@ -60,12 +64,19 @@ function Card({
       </div>
       <div>
         <strong>
-          {momentum && income
-            ? 'P/E contenuto, rialzo e dividendo'
-            : momentum
-              ? 'P/E contenuto e prezzo in rialzo'
-              : 'P/E contenuto e rendimento da dividendo'}
+          {idea.benchmark
+            ? 'P/E entro la mediana e prezzo in rialzo'
+            : momentum && income
+              ? 'P/E contenuto, rialzo e dividendo'
+              : momentum
+                ? 'P/E contenuto e prezzo in rialzo'
+                : 'P/E contenuto e rendimento da dividendo'}
         </strong>
+        {idea.benchmark && (
+          <small>
+            Mediana P/E {fmt(idea.benchmark.median)}× · {idea.benchmark.peers} altri titoli del settore
+          </small>
+        )}
         <dl>
           <div>
             <dt>P/E indic.</dt>
@@ -122,6 +133,17 @@ export function Opportunities({ rows, venue, demo, children, ...actions }: Props
   const { picks, matched, invalid } = shortlist(ideas, filters)
   const filtered = Object.values(filters).some(Boolean)
   const total = rows?.length ?? 0
+  function status() {
+    if (actions.busy) return 'Analisi in corso…'
+    if (!rows) return 'Seleziona un listino e tocca Analizza.'
+    if (!total) return 'Nessun dato disponibile per questo listino. Non è possibile valutare i titoli.'
+    if (excluded.stale === total)
+      return 'Tutte le chiusure sono datate. Aggiorna i dati prima di valutare nuove idee.'
+    if (!ideas.length) return 'Nessuna idea supera i controlli. Apri Metodo per vedere le esclusioni.'
+    if (invalid) return 'Inserisci un P/E positivo e un dividendo non negativo.'
+    if (!matched) return 'Nessuna idea corrisponde ai filtri.'
+    return `${picks.length} in evidenza · ${filtered ? 'Dopo i filtri' : 'Idonei'}: ${matched} su ${total}`
+  }
   return (
     <div className="opportunities">
       <div className="panel-title">
@@ -129,8 +151,8 @@ export function Opportunities({ rows, venue, demo, children, ...actions }: Props
         {demo && <small>Simulazione al {dateLabel(asOf)}</small>}
       </div>
       <p>
-        Al massimo {limit} idee: P/E tra {rules.minPE} e {rules.maxPE}× e almeno una conferma tra rialzo in 5
-        sedute (da +{rules.momentum}%) e rendimento da dividendo (da {rules.income}%).
+        Al massimo {limit} idee: P/E contenuto o competitivo nel settore, con una conferma dal prezzo o dal
+        dividendo.
       </p>
       {children}
       {!demo && (
@@ -142,15 +164,23 @@ export function Opportunities({ rows, venue, demo, children, ...actions }: Props
       <details>
         <summary>Metodo{total > 0 && ` · ${total - ideas.length} esclusi su ${total}`}</summary>
         <p>
-          Chiusura rettificata di non oltre {rules.days} giorni di calendario, divisa per l’utile per azione
-          positivo. Escludiamo variazioni a 5 sedute fuori da {rules.minWeek}% / +{rules.maxWeek}% e dividendi
-          oltre l’{rules.maxYield}%. Se manca il dividendo, serve il rialzo. Senza variazione o utile non si
-          entra.
+          <b>Multiplo contenuto.</b> P/E da {rules.minPE} a {rules.valuePE}× con rialzo di almeno +
+          {rules.momentum}% in 5 sedute o rendimento da dividendo da {rules.income}%.
+        </p>
+        <p>
+          <b>Confronto settoriale.</b> P/E oltre {rules.valuePE} e fino a {rules.maxPE}×, non superiore alla
+          mediana di almeno {rules.minPeers} altri titoli con utili positivi dello stesso settore, listino e
+          data nel campione. Serve il rialzo di almeno +{rules.momentum}% in 5 sedute.
+        </p>
+        <p>
+          P/E = chiusura rettificata di non oltre {rules.days} giorni di calendario / utile per azione
+          positivo. Variazione a 5 sedute obbligatoria tra {rules.minWeek}% e +{rules.maxWeek}%. Esclusi i
+          rendimenti da dividendo oltre l’{rules.maxYield}%. Se il dato manca, serve il rialzo.
         </p>
         <p>
           Prima i titoli con entrambe le conferme, poi quelli con una. A parità, P/E più basso, data più
-          recente e ticker. Soglie indicative, senza confronto settoriale. Verifica valuta, ADR e periodo
-          degli utili: la data riguarda solo il prezzo. Non è una raccomandazione.
+          recente e ticker. Soglie indicative. Verifica valuta, ADR e periodo degli utili: la data riguarda
+          solo il prezzo. Non è una raccomandazione.
         </p>
         {total > ideas.length && (
           <>
@@ -201,23 +231,7 @@ export function Opportunities({ rows, venue, demo, children, ...actions }: Props
         </details>
       )}
       <div className="idea-status" role="status">
-        <p>
-          {actions.busy
-            ? 'Analisi in corso…'
-            : !rows
-              ? ''
-              : !total
-                ? 'Nessun dato disponibile per questo listino. Non è possibile valutare i titoli.'
-                : excluded.stale === total
-                  ? 'Tutte le chiusure sono datate. Aggiorna i dati prima di valutare nuove idee.'
-                  : !ideas.length
-                    ? 'Nessuna idea supera i controlli. Apri Metodo per vedere le esclusioni.'
-                    : invalid
-                      ? 'Inserisci un P/E positivo e un dividendo non negativo.'
-                      : !matched
-                        ? 'Nessuna idea corrisponde ai filtri.'
-                        : `${picks.length} in evidenza · ${matched} ${filtered ? 'nei filtri' : 'idonei'} su ${total}`}
-        </p>
+        <p>{status()}</p>
         {filtered && ideas.length > 0 && (
           <button className="text-button" onClick={() => setFilters(noFilters)}>
             Azzera filtri
