@@ -4,6 +4,7 @@ import { withArchiveLock } from './archiveWrite.ts'
 import { validAccounting } from './accounting.ts'
 import { validStatementHistory } from './statementHistory.ts'
 import { validDcf } from './dcf.ts'
+import { validRiskHypotheses } from './riskLabFactors.ts'
 
 export const storageKey = 'meridian.v1'
 
@@ -20,6 +21,7 @@ export function readArchive(raw: string): Book {
   if (
     typeof b?.demo !== 'boolean' ||
     (b.accounting !== undefined && !validAccounting(b.accounting)) ||
+    (b.riskHypotheses !== undefined && !validRiskHypotheses(b.riskHypotheses)) ||
     (b.statementHistory !== undefined && !validStatementHistory(b.statementHistory)) ||
     (b.dcf !== undefined && (!record(b.dcf) || !Object.values(b.dcf).every(validDcf))) ||
     (b.evidence !== undefined && (!record(b.evidence) || !Object.values(b.evidence).every(text))) ||

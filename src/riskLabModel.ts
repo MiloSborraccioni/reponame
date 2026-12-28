@@ -86,6 +86,27 @@ export function correlations(returns: number[][]) {
   )
 }
 
+// Connected components: two members may be linked through a third holding.
+export function clusters(matrix: (number | null)[][], threshold: number) {
+  const seen = new Set<number>()
+  const groups: number[][] = []
+  matrix.forEach((_, i) => {
+    if (seen.has(i)) return
+    const group = [i]
+    seen.add(i)
+    for (const member of group) {
+      matrix[member].forEach((rho, j) => {
+        if (rho !== null && rho >= threshold && !seen.has(j)) {
+          seen.add(j)
+          group.push(j)
+        }
+      })
+    }
+    if (group.length > 1) groups.push(group)
+  })
+  return groups
+}
+
 export function risk(returns: number[][], values: number[], confidence: number) {
   const nav = total(values)
   const weights = values.map((v) => v / nav)
@@ -103,6 +124,17 @@ export function risk(returns: number[][], values: number[], confidence: number) 
   const whole = Math.floor(mass)
   const es = (total(losses.slice(0, whole)) + (mass - whole) * losses[whole]) / mass
   const varLoss = losses[whole]
+  // Split fractional tail mass equally over ties at the cutoff; using the
+  // portfolio's tail dates makes the security-level ES contributions additive.
+  const worse = losses.filter((x) => x > varLoss).length
+  const tie = (mass - worse) / losses.filter((x) => x === varLoss).length
+  const tail = daily.map((r) => (-r > varLoss ? 1 : -r === varLoss ? tie : 0))
+  const contributions = returns.map((asset, i) => ({
+    volatility: volatility
+      ? (weights[i] * dot(centered(asset), residuals) * 252) / ((daily.length - 1) * volatility)
+      : null,
+    es: (-values[i] * dot(asset, tail)) / mass,
+  }))
 
   let peak = 0,
     from = 0,
@@ -121,7 +153,7 @@ export function risk(returns: number[][], values: number[], confidence: number) 
     }
   }
   const recovery = log.findIndex((x, i) => i > low && x >= log[from] - 1e-12)
-  return { nav, daily, volatility, varLoss, es, mass, drawdown, from, low, recovery }
+  return { nav, daily, volatility, varLoss, es, mass, drawdown, from, low, recovery, contributions }
 }
 
 export const percentiles = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95]

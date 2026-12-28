@@ -7,6 +7,7 @@ import {
   align,
   basketLimit,
   correlations,
+  clusters,
   factors,
   histories,
   percentiles,
@@ -344,6 +345,20 @@ function Results({
       </small>
       <details>
         <summary>Correlazioni di Pearson</summary>
+        <p>Gruppi collegati da correlazioni ≥ 0,70, anche indirette. Peso dopo l’acquisto.</p>
+        {clusters(matrix, 0.7).map((group) => (
+          <small key={group[0]}>
+            {group.map((i) => rows[i].symbol).join(' + ')} ·{' '}
+            {percent(total(group.map((i) => values[i])) / after.nav)}
+          </small>
+        ))}
+        <h3>Contributo al rischio dopo l’acquisto</h3>
+        {after.contributions.map((c, i) => (
+          <small key={rows[i].id}>
+            {rows[i].id} · volatilità {c.volatility === null ? '—' : fmt(c.volatility * 100) + ' punti %'} ·
+            ES {eur(c.es)}
+          </small>
+        ))}
         <small>Rendimenti per intervallo comune · — serie costante</small>
         <div className="rl-scroll" tabIndex={0} role="region" aria-label="Matrice di correlazione">
           <table>

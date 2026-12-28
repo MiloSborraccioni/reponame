@@ -79,6 +79,7 @@ import { FilingsDesk } from './filingsDesk'
 import { Intelligence } from './intelligence'
 import { PushDesk } from './pushDesk'
 import { RiskLab } from './riskLab'
+import { RiskProfiles } from './riskProfiles'
 import { ControlDeck } from './controlDeck'
 
 const sections = [
@@ -902,6 +903,7 @@ function App({ first }: { first: Book }) {
           <>
             <Risk {...view} initial={shock} />
             <RiskLab book={visibleBook} />
+            <RiskProfiles book={book} rows={stats.rows} commit={commit} />
           </>
         )}
         {page === 4 && (
