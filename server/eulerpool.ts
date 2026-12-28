@@ -500,7 +500,7 @@ function periods(raw: unknown, item: Equity, today: string): Statement[] {
   const history: Statement[] = []
   for (const value of Array.isArray(raw) ? raw : [raw]) {
     const r = row(value)
-    if (estimated(r)) continue
+    if (estimated(r) || r.final === false) continue
     verifyIdentity(r, item)
     if (calendarDate(r.period) && r.period <= today) history.push({ ...r, period: r.period })
   }
@@ -518,12 +518,23 @@ function annualPeriods(bundle: unknown, item: Equity, today: string) {
   return annual.slice(0, 8)
 }
 
-// KPI uses currency units, while the statement series uses millions. Reconcile
-// the starting net income before combining cash and profit from separate feeds.
-function cashScale(income: number | null, flow?: Row) {
+// Reconcile the cash fields directly when available. The opening profit
+// in a cash-flow statement can differ from profit attributable to owners.
+function cashScale(kpi: Row, flow?: Row) {
+  const scales = [1e6, 1]
+  const fields = ['netOperatingCashFlow', 'fcf']
+  const shared = fields.filter((key) => number(kpi[key]) !== null && number(flow?.[key]) !== null)
+  const consistent = (scale: number) =>
+    shared.every((key) => {
+      const a = Number(kpi[key]),
+        b = Number(flow?.[key]) * scale
+      return Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 0.000001
+    })
+  if (shared.length === 2 && shared.every((key) => kpi[key] !== 0)) return scales.find(consistent) ?? null
+  const income = number(kpi.netIncome)
   const start = number(flow?.netIncomeStartingLine)
   if (!start || !income) return null
-  return [1e6, 1].find((scale) => Math.abs((start * scale) / income - 1) <= 0.02) ?? null
+  return scales.find((scale) => consistent(scale) && Math.abs((start * scale) / income - 1) <= 0.02) ?? null
 }
 
 export function eulerReport(
@@ -556,7 +567,7 @@ function buildReport(
     const income = number(r.netIncome)
     const matches = flows.filter((f) => f.period === r.period)
     const flow = matches.length === 1 ? matches[0] : undefined
-    const scale = cashScale(income, flow)
+    const scale = cashScale(r, flow)
     const amount = (v: unknown) => (scale && number(v) !== null ? number(Number(v) * scale) : null)
     const debt = number(r.debt),
       liquid = number(r.cashShortTermInvestments)
