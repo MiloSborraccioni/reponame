@@ -2,10 +2,17 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { POST } from '../api/subscriptions.ts'
 import { GET } from '../api/market.ts'
+import { exercise } from '../server/operationalChecks.ts'
 import { analystModel } from '../src/analystModel.ts'
-import { automaticEulerCheck, saveEulerCheck, validReport, type Report } from '../src/subscriptions.ts'
+import {
+  automaticPremiumCheck,
+  savePremiumCheck,
+  validReport,
+  expiresAt,
+  type Report,
+} from '../src/subscriptions.ts'
 
-test('Eulerpool resta facoltativo anche dopo riapertura e revoca sul dispositivo', () => {
+test('prova automatica su apertura privata: rispetta revoca e preferenza precedente', () => {
   const values = new Map<string, string>()
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -13,12 +20,14 @@ test('Eulerpool resta facoltativo anche dopo riapertura e revoca sul dispositivo
       values.set(key, value)
     },
   }
-  assert.equal(automaticEulerCheck(storage), false)
-  saveEulerCheck(storage, true)
-  assert.equal(automaticEulerCheck(storage), true)
-  saveEulerCheck(storage, false)
-  assert.equal(automaticEulerCheck(storage), false)
-  assert.equal(automaticEulerCheck({ getItem: () => 'unknown' }), false)
+  assert.equal(automaticPremiumCheck(storage), true)
+  values.set('meridian.autoEulerCheck.v1', 'no')
+  assert.equal(automaticPremiumCheck(storage), false)
+  savePremiumCheck(storage, true)
+  assert.equal(automaticPremiumCheck(storage), true)
+  savePremiumCheck(storage, false)
+  assert.equal(automaticPremiumCheck(storage), false)
+  assert.equal(automaticPremiumCheck({ getItem: () => 'unknown' }), false)
 })
 
 function request(body: unknown = { eulerpool: true }, site = 'same-origin') {
@@ -171,4 +180,123 @@ test('distingue quota inclusa esaurita e rifiuti anche dopo la rotazione della c
   process.env.EODHD_API_TOKEN = 'rotated'
   const b = await (await POST(request({ eulerpool: false }))).json()
   assert.equal(b.EODHD.state, 'forbidden')
+})
+
+const noon = Date.parse('2026-12-28T11:00:00Z')
+function operationalSetup(t: TestContext, now = noon) {
+  setup(t)
+  // Isolate rate-limit windows from other tests and freeze exchange hours.
+  t.mock.method(Date, 'now', () => now)
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
+    const url = new URL(input)
+    calls.push(url.pathname)
+    assert.equal(init.cache, 'no-store')
+    assert.equal(init.redirect, 'error')
+    if (url.pathname === '/api/user') return Response.json({ apiRequests: 1, dailyRateLimit: 1000 })
+    if (url.pathname.includes('/metrics/'))
+      return Response.json({ isin: 'IT0004176001', currency: 'EUR', valuation: { marketCap: 200 } })
+    if (url.pathname.includes('/models/')) return Response.json({ object: 'model', id: analystModel.id })
+    if (url.pathname === '/history')
+      return Response.json([{ s: 'PRY.MI', i: '1m', t: now - 120000, c: 10, v: 20 }])
+    if (url.pathname.includes('/last-trade/'))
+      return Response.json({
+        ticker: url.pathname.split('/').at(-1),
+        currency: 'EUR',
+        isin: 'IT0004176001',
+        ts: now - 30000,
+        source: 'eulerpool-realtime',
+        price: 10,
+      })
+    assert.equal(url.href, 'https://api.openai.com/v1/responses')
+    assert.equal(init.method, 'POST')
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      model: analystModel.id,
+      store: false,
+      max_output_tokens: 256,
+      input: 'Reply only with OK.',
+    })
+    return Response.json({
+      model: analystModel.id,
+      status: 'completed',
+      output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }],
+    })
+  })
+  return calls
+}
+
+test('prova completa: una sola operazione per fonte, orario originale e nessun contenuto grezzo', async (t) => {
+  const calls = operationalSetup(t, noon + 365 * 86400000)
+  const [a, b] = await Promise.all([
+    POST(request({ operational: true })),
+    POST(request({ operational: true })),
+  ])
+  const report = await a.json()
+  assert.ok(validReport(report, true))
+  assert.deepEqual(report, await b.json())
+  assert.equal(new Set(calls).size, 6)
+  assert.equal(calls.length, 6)
+  assert.deepEqual(
+    Object.values(report).map((v) => v.operation),
+    ['passed', 'passed', 'passed'],
+  )
+  assert.equal(expiresAt(report), Date.now() + 780000)
+  assert.doesNotMatch(JSON.stringify(report), /marketCap|PRY|fixture|price|OK|assistant|IT000/)
+  assert.equal(validReport({ ...report, EODHD: { state: 'verified', at: Date.now() } }, true), false)
+  assert.equal(
+    validReport({ ...report, Eulerpool: { ...report.Eulerpool, observedAt: Date.now() - 901000 } }, true),
+    false,
+  )
+})
+
+test('fuori orario nessuna prova intraday, il controllo IA resta indipendente', async (t) => {
+  const calls = operationalSetup(t, noon + 365 * 86400000 + 8 * 3600000)
+  const report = await (await POST(request({ operational: true }))).json()
+  assert.ok(validReport(report, true))
+  assert.equal(report.EODHD.operation, 'outside')
+  assert.equal(report.Eulerpool.operation, 'outside')
+  assert.equal(report.OpenAI.operation, 'passed')
+  assert.equal(calls.length, 4)
+})
+
+test('non genera dopo il rifiuto, non accetta chiusure o quotazioni scadute e non espone errori', async (t) => {
+  setup(t)
+  const now = noon + 366 * 86400000
+  t.mock.method(Date, 'now', () => now)
+  const mock = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    const { pathname } = new URL(input)
+    if (pathname === '/api/user') return Response.json({ apiRequests: 1, dailyRateLimit: 1000 })
+    if (pathname.includes('/metrics/'))
+      return Response.json({ isin: 'IT0004176001', currency: 'EUR', valuation: { marketCap: 200 } })
+    if (pathname.includes('/models/')) return new Response('private', { status: 401 })
+    if (pathname === '/history')
+      return Response.json([{ s: 'PRY.MI', i: '1m', t: now - 960000, c: 10, v: 20 }])
+    return Response.json({ source: 'eulerpool-daily-close', price: 100 })
+  })
+  assert.equal((await POST(request({ operational: true, input: 'other' }))).status, 400)
+  const report = await (await POST(request({ operational: true }))).json()
+  assert.ok(validReport(report, true))
+  assert.equal(mock.mock.callCount(), 5)
+  assert.equal(report.EODHD.operation, 'stale')
+  assert.equal(report.Eulerpool.operation, 'stale')
+  assert.equal(report.OpenAI.state, 'unauthorized')
+  assert.equal(report.OpenAI.operation, undefined)
+  assert.doesNotMatch(JSON.stringify(report), /private/)
+})
+
+test('una risposta incompleta, un modello diverso o un limite non certificano la generazione', async (t) => {
+  const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }
+  const base = { status: 'completed', model: analystModel.id, output: [message] }
+  const responses = [
+    Response.json({ ...base, status: 'incomplete' }),
+    Response.json({ ...base, model: `${analystModel.id}-other` }),
+    Response.json({ ...base, output: [message, message] }),
+    new Response('private', { status: 429 }),
+    Response.json({ ...base, model: `${analystModel.id}-2026-12-01` }),
+  ]
+  const mock = t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  for (const operation of ['invalid', 'invalid', 'invalid', 'denied', 'passed']) {
+    assert.deepEqual(await exercise('OpenAI', 'fixture'), { operation })
+  }
+  assert.equal(mock.mock.callCount(), 5)
 })

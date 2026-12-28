@@ -4,8 +4,9 @@ import { parseUsage } from '../server/eod.ts'
 import { blockingStatus, eulerProbe } from '../server/eulerpool.ts'
 import { analystModel } from '../src/analystModel.ts'
 import type { Check, Provider, Report } from '../src/subscriptions.ts'
+import { exercise } from '../server/operationalChecks.ts'
 
-export const maxDuration = 15
+export const maxDuration = 35
 
 function result(state: Check['state']): Check {
   return { state, at: Date.now() }
@@ -83,16 +84,28 @@ async function probe(name: Provider, token: string): Promise<Check> {
 
 // Coalesce only simultaneous checks; do not reuse a previous success after
 // rotation or after a provider has stopped accepting requests.
-const running = new Map<Provider, { token: string; pending: Promise<Check> }>()
-function check(name: Provider, token: string | undefined, enabled = true): Promise<Check> | Check {
+const running = new Map<string, { token: string; pending: Promise<Check> }>()
+function check(
+  name: Provider,
+  token: string | undefined,
+  operational: boolean,
+  enabled = true,
+): Promise<Check> | Check {
   if (!token) return result('missing')
   if (!enabled) return result('skipped')
-  const entry = running.get(name)
+  const key = `${name}:${operational}`
+  const entry = running.get(key)
   if (entry?.token === token) return entry.pending
-  const pending = probe(name, token).finally(() => {
-    if (running.get(name)?.pending === pending) running.delete(name)
-  })
-  running.set(name, { token, pending })
+  const pending = probe(name, token)
+    .then(async (base): Promise<Check> => {
+      if (!operational || base.state !== 'verified') return base
+      const operation = await exercise(name, token)
+      return { ...base, ...operation, at: Date.now() }
+    })
+    .finally(() => {
+      if (running.get(key)?.pending === pending) running.delete(key)
+    })
+  running.set(key, { token, pending })
   return pending
 }
 
@@ -100,13 +113,14 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'subscriptions', 6)
   if (denied) return denied
   const input = await payload(req, 64)
-  if (typeof input?.eulerpool !== 'boolean' || Object.keys(input).length !== 1)
-    return error('Specifica solo se autorizzi la verifica Eulerpool.', 400)
+  const operational = input?.operational === true
+  if ((!operational && typeof input?.eulerpool !== 'boolean') || Object.keys(input).length !== 1)
+    return error('Scegli la verifica di accesso o la prova operativa.', 400)
   if (req.signal.aborted) return error('Verifica interrotta.', 408)
   const [EODHD, Eulerpool, OpenAI] = await Promise.all([
-    check('EODHD', eodToken()),
-    check('Eulerpool', eulerToken(), input.eulerpool),
-    check('OpenAI', openAIKey()),
+    check('EODHD', eodToken(), operational),
+    check('Eulerpool', eulerToken(), operational, operational || input.eulerpool),
+    check('OpenAI', openAIKey(), operational),
   ])
   return json({ EODHD, Eulerpool, OpenAI } satisfies Report)
 }

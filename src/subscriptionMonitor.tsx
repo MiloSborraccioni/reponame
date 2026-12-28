@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Radio, RefreshCw } from 'lucide-react'
 import {
-  automaticEulerCheck,
-  saveEulerCheck,
+  automaticPremiumCheck,
+  savePremiumCheck,
+  expiresAt,
+  operations,
+  results,
   checks,
   outcomes,
   providers,
@@ -14,7 +17,7 @@ import type { Quotes } from './quotes'
 const validity = 15 * 60_000
 function automatic() {
   try {
-    return automaticEulerCheck(localStorage)
+    return automaticPremiumCheck(localStorage)
   } catch {
     return false
   }
@@ -39,9 +42,9 @@ export function SubscriptionMonitor({
   const [expired, expire] = useState(false)
   const [online, connect] = useState(navigator.onLine)
   const current = useRef<AbortController | null>(null)
-  const checked = useRef(0)
+  const deadline = useRef(0)
 
-  async function run(eulerpool: boolean) {
+  async function run(operational: boolean) {
     if (current.current || !navigator.onLine) return
     const controller = new AbortController()
     current.current = controller
@@ -54,8 +57,8 @@ export function SubscriptionMonitor({
         cache: 'no-store',
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eulerpool }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(13000)]),
+        body: JSON.stringify(operational ? { operational: true } : { eulerpool: false }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(operational ? 38000 : 13000)]),
       })
       if (controller.signal.aborted) return
       if (res.status === 429) return fail('Troppe verifiche. Riprova fra un minuto.')
@@ -63,12 +66,15 @@ export function SubscriptionMonitor({
         return fail('Sessione non verificata. Riapri Meridian e accedi.')
       if (!res.ok) throw Error()
       const data = await res.json()
-      if (!validReport(data) || providers.some((name) => Math.abs(Date.now() - data[name].at) > validity))
+      if (
+        !validReport(data, operational) ||
+        providers.some((name) => Math.abs(Date.now() - data[name].at) > validity)
+      )
         throw Error()
       if (controller.signal.aborted) return
-      checked.current = Math.min(...providers.map((name) => data[name].at))
+      deadline.current = expiresAt(data)
       setReport(data)
-      expire(false)
+      expire(deadline.current <= Date.now())
     } catch {
       if (!controller.signal.aborted) fail('Controllo non riuscito. Verifica la connessione e riprova.')
     } finally {
@@ -82,8 +88,7 @@ export function SubscriptionMonitor({
     let started = false
     function update() {
       connect(navigator.onLine)
-      if (checked.current && (!navigator.onLine || Math.abs(Date.now() - checked.current) >= validity))
-        expire(true)
+      if (deadline.current && (!navigator.onLine || Date.now() >= deadline.current)) expire(true)
       if (started || document.hidden || !navigator.onLine) return
       started = true
       void run(automatic())
@@ -104,27 +109,40 @@ export function SubscriptionMonitor({
   }, [])
   useEffect(() => {
     if (!report) return
-    const timer = setTimeout(() => expire(true), Math.max(0, checked.current + validity - Date.now()))
+    const timer = setTimeout(() => expire(true), Math.max(0, deadline.current - Date.now()))
     return () => clearTimeout(timer)
   }, [report])
   const recent = !!report && !expired && online && !busy && !problem
   const verified = providers.filter((name) => report?.[name].state === 'verified')
-  const issues = providers.filter((name) => report && !['verified', 'skipped'].includes(report[name].state))
+  const passed = providers.filter((name) => report?.[name].operation === 'passed')
+  const issues = providers.filter((name) => {
+    if (!report) return false
+    const { state, operation } = report[name]
+    return (
+      !['verified', 'skipped'].includes(state) || (operation && !['passed', 'outside'].includes(operation))
+    )
+  })
+  const outside = providers.some((name) => report?.[name].operation === 'outside')
+  const counts = `${verified.length}/3 accessi · ${passed.length}/3 prove operative`
+  const detail = issues.length
+    ? ` · controlla ${issues.join(', ')}`
+    : outside
+      ? ' · fuori orario Milano'
+      : report?.Eulerpool.state === 'skipped'
+        ? ' · solo accesso'
+        : ''
   const summary = !online
     ? 'Offline · verifiche sospese'
     : busy
       ? 'Verifica in corso…'
-      : problem ||
-        (expired
-          ? 'Verifica scaduta'
-          : `${verified.length}/3 verificati${issues.length ? ` · controlla ${issues.join(', ')}` : report?.Eulerpool.state === 'skipped' ? ' · Eulerpool da verificare' : ''}`)
+      : problem || (expired ? 'Verifica scaduta' : counts + detail)
   const liveIssue = feed.live.error || Object.values(feed.live.status).some((s) => s !== 'Connesso')
   return (
     <details className="sub-monitor">
       <summary>
         <Radio size={15} />
         <b>Abbonamenti</b>
-        <span className={recent && verified.length === 3 && !liveIssue ? 'green' : 'amber'} role="status">
+        <span className={recent && passed.length === 3 && !liveIssue ? 'green' : 'amber'} role="status">
           {summary}
           {recent && feed.active && liveIssue ? ' · problema con la diretta' : ''}
         </span>
@@ -135,7 +153,7 @@ export function SubscriptionMonitor({
           {!recent && <small>Ultimo controllo · risultati precedenti, non attuali</small>}
           <div className="sub-results">
             {providers.map((name) => {
-              const { state, at, remaining, limit } = report[name]
+              const { state, at, remaining, limit, operation, observedAt } = report[name]
               return (
                 <div key={name}>
                   <b>{name}</b>
@@ -148,10 +166,25 @@ export function SubscriptionMonitor({
                   )}
                   {remaining !== undefined && (
                     <small>
-                      {name === 'EODHD' ? 'Quota giornaliera inclusa' : 'Quota della finestra'}:{' '}
-                      {remaining.toLocaleString('it-IT')}
+                      {name === 'EODHD' ? 'Quota giornaliera inclusa' : 'Quota della finestra'} al controllo
+                      di accesso: {remaining.toLocaleString('it-IT')}
                       {limit !== undefined ? ` su ${limit.toLocaleString('it-IT')}` : ''} residue
                     </small>
+                  )}
+                  {operation && (
+                    <div className="sub-operation">
+                      <small>{operations[name]}</small>
+                      <strong className={!recent ? '' : operation === 'passed' ? 'green' : 'amber'}>
+                        {results[operation]}
+                      </strong>
+                      {observedAt && (
+                        <small>
+                          Dato delle{' '}
+                          {new Date(observedAt).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} ·
+                          Roma
+                        </small>
+                      )}
+                    </div>
                   )}
                 </div>
               )
@@ -160,8 +193,8 @@ export function SubscriptionMonitor({
         </>
       )}
       <p>
-        Un controllo riuscito vale solo per la funzione indicata. Non verifica tutti i listini, lo streaming o
-        il credito per generare analisi IA.
+        Le prove riguardano Prysmian a Milano e una risposta breve del modello. Per gli altri titoli e la
+        diretta verifica la copertura del portafoglio.
       </p>
       <button className="text-button" onClick={prices}>
         {feed.active
@@ -188,7 +221,7 @@ export function SubscriptionMonitor({
           onChange={(event) => {
             try {
               const next = event.target.checked
-              saveEulerCheck(localStorage, next)
+              savePremiumCheck(localStorage, next)
               setAuto(next)
               warn(false)
               if (next && (!recent || report?.Eulerpool.state === 'skipped')) void run(true)
@@ -197,12 +230,12 @@ export function SubscriptionMonitor({
             }
           }}
         />
-        Verifica anche Eulerpool ora e a ogni apertura su questo dispositivo
+        Esegui le prove operative a ogni apertura su questo dispositivo
       </label>
       {storageIssue && <small role="alert">Preferenza non salvata. Controlla la memoria del browser.</small>}
       <small>
-        Ogni verifica con Eulerpool usa fino a una richiesta del piano, con possibili costi oltre quota.
-        Nessuna posizione inviata, nessuna generazione IA.
+        Ogni prova completa può consumare quota o credito: fino a una barra EODHD, due richieste Eulerpool e
+        una risposta OpenAI di massimo 256 token. Nessuna posizione inviata.
       </small>
       <div className="sub-actions">
         <button className="secondary" disabled={busy || !online} onClick={() => run(true)}>
@@ -210,7 +243,7 @@ export function SubscriptionMonitor({
           Verifica tutti ora
         </button>
         <button className="text-button" disabled={busy || !online} onClick={() => run(false)}>
-          Solo EODHD e OpenAI
+          Solo accesso EODHD e OpenAI
         </button>
       </div>
     </details>
