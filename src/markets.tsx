@@ -9,6 +9,7 @@ import { Sources } from './sources'
 import { MarketRadar } from './radar'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
+import { financialSeries } from './financialMetrics'
 import { AnalystNote } from './analystNote'
 import { statementNote } from './statementNote'
 import { eventNote } from './marketNotes'
@@ -16,6 +17,7 @@ import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
+import { emptyTrial, EulerTrial } from './eulerTrial'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
 import type { Services } from './procurement'
@@ -90,6 +92,27 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
   const periods = annual ? data.yearly : data.quarterly
   const selected = selection && periods.includes(selection) ? selection : periods[0]
   const note = statementNote(data, annual, selected?.date)
+  const highlights =
+    data.source === 'Eulerpool'
+      ? [
+          [
+            'Ricavi trim. a/a',
+            value(financialSeries(data.quarterly, 'revenue').points.at(-1)?.change ?? null, '%'),
+          ],
+          [
+            'Margine op. annuo',
+            value(financialSeries(data.yearly, 'operatingMargin').points.at(-1)?.value ?? null, '%'),
+          ],
+          [
+            'FCF/utile annuo',
+            value(financialSeries(data.yearly, 'conversion').points.at(-1)?.value ?? null, '%'),
+          ],
+        ]
+      : [
+          ['Ricavi trim. a/a', value(data.growth, '%')],
+          ['Margine op. TTM', value(data.margin, '%')],
+          ['ROE TTM', value(data.roe, '%')],
+        ]
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -98,16 +121,12 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
           {data.name}
         </h2>
         <small>
-          {data.code} · {dateLabel(data.asOf)}
+          {data.code} · {data.source && `${data.source} · consultato il `}
+          {dateLabel(data.asOf)}
         </small>
       </div>
       <div className="market-stats">
-        {[
-          ['Ricavi trim. a/a', value(data.growth, '%')],
-          ['Margine op. TTM', value(data.margin, '%')],
-          ['ROE TTM', value(data.roe, '%')],
-          ['P/E', value(data.pe, '×')],
-        ].map(([k, v]) => (
+        {[...highlights, ['P/E', value(data.pe, '×')]].map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>
             <strong>{v}</strong>
@@ -181,12 +200,18 @@ function Statements({ data, demo }: { data: Report; demo: boolean }) {
         </div>
       )}
       <small>
-        TTM = ultimi dodici mesi. Il trattino indica dati assenti, non zero. Verifica valuta, periodo e
-        perimetro nel bilancio dell’emittente.
+        {data.source === 'Eulerpool'
+          ? 'Indicatori sugli ultimi periodi disponibili. EBIT usato come utile operativo. Debito netto = debiti finanziari meno liquidità e investimenti a breve. La data di consultazione non indica la data di deposito.'
+          : 'TTM = ultimi dodici mesi.'}{' '}
+        Il trattino indica dati assenti, non zero. Verifica valuta, periodo e perimetro nel bilancio
+        dell’emittente.
       </small>
       {selected && (
         <div ref={reading} tabIndex={-1}>
-          <AnalystNote {...note} context={`${demo ? 'Simulazione' : 'EODHD'} · ${note.context}`} />
+          <AnalystNote
+            {...note}
+            context={`${demo ? 'Simulazione' : (data.source ?? 'EODHD')} · ${note.context}`}
+          />
         </div>
       )}
     </section>
@@ -220,8 +245,8 @@ function Explorer({
   initialTab,
   radarCodes,
 }: MarketProps) {
-  const { market: enabled, institutional, lseg } = services
-  const examples = !enabled && book.demo
+  const { market: enabled, institutional, lseg, eulerpool } = services
+  const examples = !enabled && !eulerpool && book.demo
   const [tab, setTab] = useState(initialTab)
   const [radar, selectRadar] = useState(() =>
     examples ? radarCodes?.map((_, i) => demo[i].code) : radarCodes,
@@ -233,7 +258,18 @@ function Explorer({
   const [venue, setVenue] = useState('MI')
   // Mount the catalog only on demand, then keep its page, search and prices when switching back.
   const [catalog, setCatalog] = useState<boolean>()
-  const milan = enabled && venue === 'MI'
+  const milan = (enabled || eulerpool) && venue === 'MI'
+  const [trialMode, setTrialMode] = useState(false)
+  const [trial, setTrial] = useState(emptyTrial)
+  const [trialQuery, setTrialQuery] = useState('PRY.MI')
+  const [trialReport, setTrialReport] = useState<Report>()
+  const euler = milan && !catalog && (trialMode || !enabled)
+  const [coverage, setCoverage] = useState<{
+    received: number
+    wrongVenue: number
+    wrongCurrency: number
+    invalid: number
+  }>()
   const [screenResults, setRows] = useState<Candidate[] | undefined>(examples ? demo : undefined)
   const [checks, setChecks] = useState<Record<string, Report | string>>(() =>
     examples ? Object.fromEntries(demo.map((s) => [s.code, exampleReport(s)])) : {},
@@ -241,7 +277,7 @@ function Explorer({
   const rows = screenResults ?? []
   const [busy, wait] = useState(false),
     [error, warn] = useState('')
-  const storage = enabled ? 'meridian.list' : 'meridian.list.demo'
+  const storage = enabled || eulerpool ? 'meridian.list' : 'meridian.list.demo'
   const [saved, save] = useState(() => savedCodes(storage))
   const codes = enabled
     ? [
@@ -270,9 +306,14 @@ function Explorer({
       if (action === 'screen') {
         setRows(undefined)
         setChecks({})
-        const result = await marketData<Candidate[]>({ action, venue })
-        if (!Array.isArray(result)) throw Error('Risposta dello screener non valida.')
-        setRows(result)
+        setCoverage(undefined)
+        const result = await marketData<NonNullable<typeof coverage> & { rows: Candidate[] }>({
+          action: 'screenCoverage',
+          venue,
+        })
+        if (!Array.isArray(result?.rows)) throw Error('Risposta dello screener non valida.')
+        setCoverage(result)
+        setRows(result.rows)
       } else {
         setTab('Bilanci')
         setSymbol(code)
@@ -301,6 +342,13 @@ function Explorer({
   }
   function switchMode(showCatalog?: boolean) {
     setCatalog(showCatalog)
+    setTrialMode(false)
+    warn('')
+  }
+  function openTrial(code?: string) {
+    if (code) setTrialQuery(code)
+    setCatalog((current) => (current === undefined ? undefined : false))
+    setTrialMode(true)
     warn('')
   }
   const marketSelect = (
@@ -310,6 +358,7 @@ function Explorer({
       disabled={busy}
       onChange={(e) => {
         setVenue(e.target.value)
+        setCoverage(undefined)
         setRows(undefined)
         setChecks({})
         switchMode()
@@ -339,13 +388,17 @@ function Explorer({
               ? 'Piano dati'
               : tab === 'Titoli'
                 ? 'GLEIF · CONSOB · LSEG · FactSet'
-                : catalog && tab === 'Opportunità'
-                  ? 'Milano · prezzi Euronext su richiesta'
-                  : enabled
-                    ? 'EODHD · richieste a consumo'
-                    : examples
-                      ? 'Esempi simulati · nessun dato di mercato'
-                      : 'EODHD non configurato'
+                : euler && tab === 'Opportunità'
+                  ? eulerpool
+                    ? 'Eulerpool · su richiesta'
+                    : 'Eulerpool · da configurare'
+                  : catalog && tab === 'Opportunità'
+                    ? 'Milano · prezzi Euronext su richiesta'
+                    : enabled
+                      ? 'EODHD · richieste a consumo'
+                      : examples
+                        ? 'Esempi simulati · nessun dato di mercato'
+                        : 'EODHD non configurato'
         }
       />
       {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
@@ -380,46 +433,55 @@ function Explorer({
         />
       )}
       {tab === 'Fonti' && <Sources book={book} services={services} explore={() => setTab('Radar')} />}
-      {!enabled && !examples && ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
-        <section className="panel pad source-plan">
-          <h2>{tab} · EODHD</h2>
-          <p>
-            {tab === 'Bilanci'
-              ? 'I bilanci richiedono Fundamentals.'
-              : tab === 'Radar'
-                ? 'Gli storici richiedono la chiave EODHD nella versione privata.'
-                : 'La selezione per multipli richiede Screener.'}{' '}
-            Puoi già cercare società e consultare i tuoi titoli.
-          </p>
-          <button className="secondary" onClick={() => setTab('Titoli')}>
-            I miei titoli
-          </button>
-          <button className="secondary" onClick={() => setTab('Fonti')}>
-            Dati Premium
-          </button>
-        </section>
-      )}
+      {!enabled &&
+        !examples &&
+        !(tab === 'Opportunità' && eulerpool) &&
+        ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
+          <section className="panel pad source-plan">
+            <h2>{tab} · EODHD</h2>
+            <p>
+              {tab === 'Bilanci'
+                ? 'I bilanci richiedono Fundamentals.'
+                : tab === 'Radar'
+                  ? 'Gli storici richiedono la chiave EODHD nella versione privata.'
+                  : 'La selezione per multipli richiede Screener.'}{' '}
+              Puoi già cercare società e consultare i tuoi titoli.
+            </p>
+            <button className="secondary" onClick={() => setTab('Titoli')}>
+              I miei titoli
+            </button>
+            <button className="secondary" onClick={() => setTab('Fonti')}>
+              Dati Premium
+            </button>
+          </section>
+        )}
       {examples && tab !== 'Titoli' && tab !== 'Fonti' && tab !== 'Mondo' && tab !== 'Radar' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
         </p>
       )}
-      {(enabled || examples) && ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && saved.length > 0 && (
-        <div className="watchlist">
-          <Bookmark size={15} />{' '}
-          {saved.map((c) => (
-            <span key={c}>
-              <button disabled={busy} onClick={() => (tab === 'Radar' ? selectRadar([c]) : run('report', c))}>
-                {c}
-              </button>
-              <button aria-label={'Rimuovi ' + c} onClick={() => toggle(c)}>
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      {(enabled || examples) &&
+        !(tab === 'Opportunità' && euler) &&
+        ['Opportunità', 'Bilanci', 'Radar'].includes(tab) &&
+        saved.length > 0 && (
+          <div className="watchlist">
+            <Bookmark size={15} />{' '}
+            {saved.map((c) => (
+              <span key={c}>
+                <button
+                  disabled={busy}
+                  onClick={() => (tab === 'Radar' ? selectRadar([c]) : run('report', c))}
+                >
+                  {c}
+                </button>
+                <button aria-label={'Rimuovi ' + c} onClick={() => toggle(c)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -436,17 +498,27 @@ function Explorer({
           report={(code) => void run('report', code)}
         />
       )}
-      {(enabled || examples) && tab === 'Opportunità' && (
+      {(enabled || eulerpool || examples) && tab === 'Opportunità' && (
         <section className={milan ? 'panel pad milan-panel' : 'panel pad'}>
           {milan && (
             <div className="tabs" role="group" aria-label="Ricerca a Milano">
+              {enabled && (
+                <button
+                  className={!catalog && !euler ? 'selected' : ''}
+                  aria-pressed={!catalog && !euler}
+                  disabled={busy}
+                  onClick={() => switchMode(catalog === undefined ? undefined : false)}
+                >
+                  Selezione
+                </button>
+              )}
               <button
-                className={!catalog ? 'selected' : ''}
-                aria-pressed={!catalog}
+                className={euler ? 'selected' : ''}
+                aria-pressed={euler}
                 disabled={busy}
-                onClick={() => catalog && switchMode(false)}
+                onClick={() => openTrial()}
               >
-                Selezione
+                Prova Eulerpool
               </button>
               <button
                 className={catalog ? 'selected' : ''}
@@ -459,11 +531,47 @@ function Explorer({
             </div>
           )}
           {milan && catalog !== undefined && (
-            <MilanList active={catalog} inspect={inspect}>
-              {marketSelect}
+            <MilanList active={catalog} inspect={inspect} trial={openTrial}>
+              {enabled && marketSelect}
             </MilanList>
           )}
-          {!catalog && (
+          {euler && (
+            <Opportunities
+              euler
+              rows={trial.rows.length ? trial.rows : undefined}
+              demo={false}
+              venue="MI"
+              busy={busy}
+              checking={wait}
+              checks={trial.checks}
+              record={(code, result) =>
+                setTrial((old) => ({ ...old, checks: { ...old.checks, [code]: result } }))
+              }
+              saved={saved}
+              toggle={toggle}
+              report={(code) => {
+                const result = trial.checks[code]
+                if (result && typeof result !== 'string') setTrialReport(result)
+              }}
+              radar={enabled ? (code) => analyzeListing(code, 'Radar') : undefined}
+            >
+              <EulerTrial
+                configured={eulerpool}
+                busy={busy}
+                checking={wait}
+                trial={trial}
+                update={setTrial}
+                query={trialQuery}
+                search={setTrialQuery}
+              />
+              {trialReport && (
+                <Modal title="Bilancio · Eulerpool" onClose={() => setTrialReport(undefined)}>
+                  <Statements data={trialReport} demo={false} />
+                </Modal>
+              )}
+            </Opportunities>
+          )}
+          {!catalog && !euler && (
             <Opportunities
               key={venue}
               rows={screenResults}
@@ -497,6 +605,22 @@ function Explorer({
                     <Search aria-hidden />
                     {busy ? 'Analisi…' : screenResults ? 'Aggiorna' : 'Analizza'}
                   </button>
+                </div>
+              )}
+              {coverage && (
+                <div className="screen-coverage">
+                  <small>
+                    EODHD ·{' '}
+                    {coverage.received
+                      ? `${coverage.received} ricevuti · ${rows.length} utilizzabili · ${coverage.wrongVenue} altra borsa · ${coverage.wrongCurrency} valuta errata · ${coverage.invalid} incompleti`
+                      : 'Lo screener non ha restituito titoli.'}{' '}
+                    {milan && 'Il listino è un catalogo indipendente.'}
+                  </small>
+                  {milan && (
+                    <button className="text-button" disabled={busy} onClick={() => openTrial()}>
+                      Prova Eulerpool dal listino
+                    </button>
+                  )}
                 </div>
               )}
             </Opportunities>
@@ -573,7 +697,7 @@ export function Markets(props: MarketProps) {
   return (
     <div className="markets">
       <Explorer
-        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
+        key={`${props.services.market}:${props.services.eulerpool}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
         {...props}
       />
     </div>

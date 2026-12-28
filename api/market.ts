@@ -1,5 +1,6 @@
 import { authorize, error, json, payload } from '../server/access.ts'
 import { marketQuery, ProviderError } from '../server/eod.ts'
+import { eulerConfigured, EulerError, eulerQuery } from '../server/eulerpool.ts'
 import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
       active &&
       (viewer.simulated || viewer.appVisibility === 'private') &&
       !!process.env.EODHD_API_TOKEN?.trim(),
+    eulerpool: active && (viewer.simulated || viewer.appVisibility === 'private') && eulerConfigured(),
     ai: active && !!openAIKey(),
     institutional: active && configured(),
     lseg: active && lsegConfigured(),
@@ -31,9 +33,19 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
-  if (!process.env.EODHD_API_TOKEN?.trim()) return error('Configura EODHD per interrogare il mercato.', 503)
+  const input = await payload(req, 2048)
+  if (input?.action === 'eulerScreen' || input?.action === 'eulerReport') {
+    try {
+      return json(await eulerQuery(input))
+    } catch (e) {
+      if (e instanceof EulerError) return error(e.message, e.status)
+      return error('Eulerpool non disponibile.', 502)
+    }
+  }
+  if (!process.env.EODHD_API_TOKEN?.trim() && !(input?.action === 'milan' && eulerConfigured()))
+    return error('Configura EODHD per interrogare il mercato.', 503)
   try {
-    const pending = marketQuery(await payload(req, 2048))
+    const pending = marketQuery(input)
     if (!pending) return error('Listino o richiesta non validi.', 400)
     return json(await pending)
   } catch (e) {

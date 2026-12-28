@@ -90,6 +90,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
     process.env = original
   })
   delete process.env.EODHD_API_TOKEN
+  delete process.env.EULERPOOL_API_KEY
   delete process.env.OPENAI_API_KEY
   delete process.env.OPENAI_KEY
   delete process.env.FACTSET_API_KEY
@@ -98,6 +99,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   assert.deepEqual(await (await GET(req({}))).json(), {
     preview: true,
     market: false,
+    eulerpool: false,
     ai: false,
     institutional: false,
     lseg: false,

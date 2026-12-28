@@ -152,7 +152,7 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
     operations: `Esercizio al ${dateLabel(current.date)} contro ${dateLabel(prior.date)}: ricavi ${pct(sales)}, utile ${pct(profit)}. Margine operativo ${fmt(margin)}% (${fmt(delta)} pp): ${delta < 0 ? 'la redditività delle vendite si è ridotta.' : 'la redditività delle vendite tiene.'}`,
     cash: `Cassa libera positiva in entrambi gli esercizi: nell’ultimo copre il ${fmt(conversion)}% dell’utile. ${netDebt < 0 ? 'Cassa netta' : 'Debito netto'} pari al ${fmt(Math.abs(leverage) * 100)}% del patrimonio.`,
     interim,
-    stress: `P/E dei fondamentali al ${dateLabel(report.asOf)}: ${fmt(report.pe)}×. Con EPS −10% a prezzo fermo, il maggiore dei due multipli salirebbe a ${fmt(stressed)}×. Un calo dell’utile per azione del ${fmt(cushion)}% esaurirebbe il margine rispetto alla soglia di ${fmt(ceiling)}×. Non è una previsione.`,
+    stress: `P/E dei fondamentali ${report.source ? 'consultato il' : 'al'} ${dateLabel(report.asOf)}: ${fmt(report.pe)}×. Con EPS −10% a prezzo fermo, il maggiore dei due multipli salirebbe a ${fmt(stressed)}×. Un calo dell’utile per azione del ${fmt(cushion)}% esaurirebbe il margine rispetto alla soglia di ${fmt(ceiling)}×. Non è una previsione.`,
     risk:
       delta < 0
         ? `Il margine operativo ha già perso ${fmt(-delta)} punti: un aumento dei costi può erodere l’utile.`

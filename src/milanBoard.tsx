@@ -22,10 +22,12 @@ export function MilanList({
   active,
   children,
   inspect,
+  trial,
 }: {
   active: boolean
   children: ReactNode
   inspect: (item: Equity) => void
+  trial: (code: string) => void
 }) {
   const [board, setBoard] = useState<MilanBoard>()
   const [request, setRequest] = useState({ prices: false })
@@ -166,7 +168,7 @@ export function MilanList({
           {filtered.length > 0 && (
             <ul aria-label="Titoli di Milano">
               {filtered.slice(start, start + pageSize).map(({ quote, ...item }) => (
-                <li key={item.symbol}>
+                <li className="milan-trial" key={item.symbol}>
                   <button onClick={() => inspect(item)} aria-haspopup="dialog">
                     <span>
                       <b>{item.symbol}</b> <ArrowUpRight size={13} aria-hidden />
@@ -182,6 +184,16 @@ export function MilanList({
                     ) : board.status !== 'catalog' ? (
                       <small className="milan-price">Prezzo assente</small>
                     ) : null}
+                  </button>
+                  <button
+                    className="text-button"
+                    aria-label={`Prova ${item.symbol} con Eulerpool`}
+                    onClick={() => {
+                      trial(item.symbol)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    Eulerpool
                   </button>
                 </li>
               ))}

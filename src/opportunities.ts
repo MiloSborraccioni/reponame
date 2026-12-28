@@ -51,6 +51,11 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
   }
   const sample: Observation[] = []
   const ideas: Idea[] = []
+  const rejected = new Map<string, keyof typeof excluded>()
+  function reject(stock: Candidate, reason: keyof typeof excluded) {
+    excluded[reason]++
+    if (stock?.code) rejected.set(stock.code, reason)
+  }
   const counts = new Map<string, number>()
   for (const row of rows) {
     if (validCode(row?.code)) counts.set(row.code, (counts.get(row.code) ?? 0) + 1)
@@ -72,15 +77,15 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       row.date > asOf ||
       [0, 6].includes(new Date(row.date).getUTCDay())
     ) {
-      excluded.invalid++
+      reject(row, 'invalid')
       continue
     }
     if (counts.get(row.code) !== 1) {
-      excluded.duplicate++
+      reject(row, 'duplicate')
       continue
     }
     if (Date.parse(asOf) - Date.parse(row.date) > rules.days * 86400000) {
-      excluded.stale++
+      reject(row, 'stale')
       continue
     }
     const { eps, week, yieldPct } = row
@@ -92,12 +97,12 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       week <= -100 ||
       (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
     ) {
-      excluded.missing++
+      reject(row, 'missing')
       continue
     }
     const pe = row.price / eps
     if (eps <= 0 || !Number.isFinite(pe) || pe <= 0) {
-      excluded.valuation++
+      reject(row, 'valuation')
       continue
     }
     sample.push({ ...row, pe, week })
@@ -106,27 +111,27 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
   for (const stock of sample) {
     const { pe, week, yieldPct } = stock
     if (pe < rules.minPE || pe > rules.maxPE) {
-      excluded.valuation++
+      reject(stock, 'valuation')
       continue
     }
     if (week < rules.minWeek || week > rules.maxWeek || (yieldPct !== null && yieldPct > rules.maxYield)) {
-      excluded.extremes++
+      reject(stock, 'extremes')
       continue
     }
     const momentum = week >= rules.momentum
     const income = yieldPct !== null && yieldPct >= rules.income
     const relative = pe > rules.valuePE
     if (!momentum && (!income || relative)) {
-      excluded.weak++
+      reject(stock, 'weak')
       continue
     }
     const benchmark = sectorBenchmark(stock, sample)
     if (relative && !benchmark) {
-      excluded.peers++
+      reject(stock, 'peers')
       continue
     }
     if (relative && benchmark && pe > benchmark.median) {
-      excluded.expensive++
+      reject(stock, 'expensive')
       continue
     }
     ideas.push({ ...stock, momentum, income, benchmark })
@@ -138,7 +143,7 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       b.date.localeCompare(a.date) ||
       a.code.localeCompare(b.code),
   )
-  return { ideas, excluded }
+  return { ideas, excluded, rejected }
 }
 
 export const noFilters = { search: '', maxPE: '', minYield: '' }
