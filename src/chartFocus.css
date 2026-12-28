@@ -1,0 +1,90 @@
+html:has(.chart-desk .tv-panel.expanded) {
+  overflow: hidden;
+}
+.chart-desk .tv-size {
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  color: var(--cyan);
+  background: #193747;
+  border: 1px solid #3c6572;
+  border-radius: 11px;
+}
+.chart-desk .tv-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 16px;
+}
+.studio .chart-desk .panel.tv-panel.expanded {
+  --gutter: clamp(14px, 2.4vw, 40px);
+  --vertical: clamp(12px, 2.1dvh, 28px);
+  --chart-top: max(var(--vertical), env(safe-area-inset-top));
+  padding: 0 max(var(--gutter), env(safe-area-inset-right)) max(var(--vertical), env(safe-area-inset-bottom))
+    max(var(--gutter), env(safe-area-inset-left));
+  gap: clamp(8px, 1.5dvh, 16px);
+  border: 0;
+  background: #0d1926;
+  overscroll-behavior: contain;
+  scroll-padding-top: calc(var(--chart-top) + 54px);
+}
+.chart-desk .tv-panel h2[hidden] {
+  display: none;
+}
+.chart-desk .tv-panel.expanded > :not(iframe, .tv-launch) {
+  flex-shrink: 0;
+}
+.chart-desk .tv-panel.expanded .tv-select {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: var(--chart-top) 4px;
+  gap: 12px;
+  background: #0d1926;
+}
+.chart-desk .tv-panel.expanded .tv-select select {
+  min-height: 44px;
+  font-size: 16px;
+}
+.chart-desk .tv-panel.expanded .tv-size {
+  padding-inline: 12px;
+  font-weight: 560;
+}
+.chart-desk .tv-size kbd {
+  font: 12px var(--mono);
+  color: var(--sub);
+  padding: 2px 5px;
+  border: 1px solid #476475;
+  border-radius: 5px;
+}
+.chart-desk .tv-panel.expanded :is(iframe, .tv-launch) {
+  flex: 1 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: clamp(230px, 45dvh, 340px);
+  border: 1px solid #30475c;
+  border-radius: 14px;
+}
+.chart-desk .tv-panel.expanded .tv-launch {
+  padding: 18px;
+  gap: 18px;
+}
+.chart-desk .tv-panel.expanded .tv-launch p {
+  max-width: 46ch;
+}
+.chart-desk .tv-panel.expanded .tv-caption a {
+  min-height: 36px;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .chart-desk .tv-size kbd,
+  .chart-desk .tv-panel.expanded .tv-select > svg {
+    display: none;
+  }
+  .chart-desk .tv-panel.expanded .tv-select {
+    gap: 8px;
+  }
+  .chart-desk .tv-panel.expanded .tv-size {
+    padding-inline: 9px;
+  }
+}
