@@ -294,7 +294,13 @@ function ResearchPanel({ selection }: { selection: Selection }) {
   )
 }
 
-export function EuropeResearch({ exchange, row }: { exchange: Exchange; row: EuropeanRow }) {
+export function EuropeResearch({
+  exchange,
+  row,
+}: {
+  exchange: Exchange
+  row: Pick<EuropeanRow, 'code' | 'isin' | 'currency' | 'conflict'>
+}) {
   const { code, isin, currency } = row
   if (!validIsin(isin) || !currency || row.conflict || !code.endsWith(`.${exchange}`))
     return <small className="amber">Identità o unità da verificare prima dell’approfondimento.</small>

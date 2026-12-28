@@ -23,7 +23,7 @@ import { milanPrices } from '../server/milan.ts'
 import { venueBoard } from '../server/venueBoard.ts'
 import { europeResearch } from '../server/europeResearch.ts'
 import { germanPrices } from '../server/germany.ts'
-import { europeBoard, cachedPair } from '../server/europe.ts'
+import { europeBoard, europeSymbols, cachedPair } from '../server/europe.ts'
 import { isExchange, marketMic } from '../src/europe.ts'
 
 async function officialSession(codes: unknown) {
@@ -135,13 +135,17 @@ export async function POST(req: Request) {
       return error('File di borsa non disponibili. Riprova più tardi.', 502)
     }
   }
-  if (input?.action === 'europeBoard') {
+  if (input?.action === 'europeBoard' || input?.action === 'europeCatalog') {
     if (!isExchange(input.exchange) || Object.keys(input).length !== 2)
       return error('Mercato non valido.', 400)
     if (input.exchange === 'MI')
       return error('Milano non è nel catalogo EODHD. Usa gli scambi Euronext.', 422)
     if (!eodToken()) return error('EODHD non configurato.', 503)
     try {
+      if (input.action === 'europeCatalog') {
+        const symbols = await europeSymbols(input.exchange)
+        return json({ exchange: input.exchange, rows: [...symbols.values()] })
+      }
       return json(await europeBoard(input.exchange, Date.now()))
     } catch (e) {
       if (e instanceof ProviderError && e.status !== 404) return error(e.message, e.status)

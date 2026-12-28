@@ -58,7 +58,7 @@ for (const engine of [webkit, chromium]) {
             },
           })
         }
-        if (['tradeBoard', 'europeBoard'].includes(query.action)) {
+        if (['tradeBoard', 'europeBoard', 'europeCatalog'].includes(query.action)) {
           boards.push(query)
           const row = {
             currency: 'EUR',
@@ -389,15 +389,30 @@ for (const engine of [webkit, chromium]) {
     assert.deepEqual(boards, [])
     await europe.getByText('Scambi gratuiti').click()
     await europe.getByText('1/2 scambi').waitFor()
+    await europe.getByText(/Importa riferimenti NextHistory/).click()
+    await europe.getByText(/Due CSV BRED_LST_MTA/).waitFor()
+    await page.setViewportSize({ width: 320, height: 700 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const listings = europe.locator(':scope > details')
     await europe.getByRole('searchbox').fill('pry')
-    assert.equal(await europe.locator('details').count(), 1)
-    assert.match(await europe.locator('details').innerText(), /\+12,00%/)
+    assert.equal(await listings.count(), 1)
+    assert.match(await listings.innerText(), /\+12,00%/)
     await europe.getByRole('searchbox').fill('')
     await europe.getByLabel('Vista').selectOption('missing')
-    assert.match(await europe.locator('details').innerText(), /XXX.MI/)
+    assert.match(await listings.innerText(), /XXX.MI/)
     await europe.getByLabel('Vista').selectOption('name')
     assert.equal(await europe.getByText(/Chiusure · fino/).count(), 0)
     await europe.getByRole('combobox', { name: 'Piazza' }).selectOption('AS')
+    await europe.getByText(/Solo catalogo/).click()
+    await europe.getByText(/prezzi di listino non richiesti/).waitFor()
+    await europe.getByRole('searchbox').fill('NL0010273215')
+    assert.equal(await listings.count(), 1)
+    assert.equal(
+      boards.some((b) => b.action === 'europeBoard' || b.action === 'europeResearch'),
+      false,
+    )
+    await europe.getByRole('searchbox').fill('')
     await europe.getByText(/Chiusure · fino/).click()
     await europe.getByText('1/2 chiusure').waitFor()
     await europe.getByText(/Senza due chiusure · 1/).click()
@@ -411,6 +426,7 @@ for (const engine of [webkit, chromium]) {
       boards.filter((b) => b.exchange !== 'AS' || b.action !== 'tradeBoard'),
       [
         { action: 'tradeBoard', exchange: 'MI' },
+        { action: 'europeCatalog', exchange: 'AS' },
         { action: 'europeBoard', exchange: 'AS' },
         { action: 'europeResearch', exchange: 'AS', code: 'ASML.AS', isin: 'NL0010273215', kind: 'history' },
       ],

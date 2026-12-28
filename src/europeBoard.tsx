@@ -13,6 +13,8 @@ import {
   recoveredRow,
 } from './europeCoverage'
 import { EuropeResearch } from './europeResearch'
+import { MilanReferenceUpload } from './milanReferenceUpload'
+import { saveFile } from './forms'
 import { sessionDates, type Reference } from './session'
 import { marketData } from './marketData'
 import { validCode } from './market'
@@ -23,13 +25,10 @@ const number = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 6 })
 const time = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', timeStyle: 'medium' })
 const size = 20
 function exportGaps(board: EuropeanBoard) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob(['\ufeff', missingCsv(board)], { type: 'text/csv;charset=utf-8' }))
-  link.download = `Meridian-${marketMic[board.exchange]}-${board.requested}.csv`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  saveFile(`Meridian-${marketMic[board.exchange]}-${board.requested}.csv`, missingCsv(board))
 }
 type Loaded = { data: EuropeanBoard; free: boolean; daily?: EuropeanBoard; venue?: EuropeanBoard }
+type Catalog = { exchange: Exchange; rows: Pick<EuropeanRow, 'code' | 'name' | 'isin' | 'currency'>[] }
 type Props = {
   active: boolean
   enabled: boolean
@@ -41,6 +40,7 @@ type Props = {
 export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
   const [exchange, select] = useState<Exchange>('MI')
   const [results, setResults] = useState<Partial<Record<Exchange, Loaded>>>({})
+  const [catalog, setCatalog] = useState<Catalog>()
   const [busy, wait] = useState('')
   const [error, warn] = useState('')
   const [search, filter] = useState('')
@@ -55,6 +55,30 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
   const stats = board && coverage(board)
   const gaps = board && catalogGaps(board)
   const showFile = hasVenueFile(exchange)
+  const sameDates =
+    loaded?.daily &&
+    loaded.venue &&
+    loaded.daily.date === loaded.venue.date &&
+    loaded.daily.prior === loaded.venue.prior &&
+    loaded.daily.date === loaded.daily.requested
+  const alternate = loaded && !sameDates && (free ? loaded.daily : loaded.venue)
+  async function lookup() {
+    if (pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    wait('Anagrafica EODHD')
+    warn('')
+    try {
+      const result = await marketData<Catalog>({ action: 'europeCatalog', exchange }, controller.signal)
+      if (result.exchange !== exchange || !Array.isArray(result.rows)) throw Error('Anagrafica non valida.')
+      setCatalog(result)
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      pending.current = null
+      wait('')
+    }
+  }
   function switchTo(next: Exchange) {
     select(next)
     page(0)
@@ -119,7 +143,7 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
       ) {
         wait('Confronto con la borsa')
         venue = await read('tradeBoard').catch(() => {
-          warn('File di borsa non disponibile.')
+          warn('File di borsa non disponibile. Mostro il solo catalogo EODHD.')
           return undefined
         })
       }
@@ -140,6 +164,10 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
   const rows = board?.rows ?? []
   const paired = rows.filter((r) => comparison(r).change !== null).length
   const query = search.trim().toLowerCase()
+  const standalone = !board && catalog?.exchange === exchange
+  const matches = standalone
+    ? catalog.rows.filter((r) => `${r.code} ${r.name} ${r.isin}`.toLowerCase().includes(query))
+    : []
   const filtered = rows
     .filter(
       (r) =>
@@ -185,9 +213,16 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
           </button>
         )}
         {enabled && exchange !== 'MI' && (
-          <button className="secondary" disabled={!!busy} onClick={() => load(false)}>
-            Chiusure · fino a 206 crediti
-          </button>
+          <>
+            {!board && !standalone && (
+              <button className="secondary" disabled={!!busy} onClick={lookup}>
+                Solo catalogo · 1 credito
+              </button>
+            )}
+            <button className="secondary" disabled={!!busy} onClick={() => load(false)}>
+              Chiusure · fino a 206 crediti
+            </button>
+          </>
         )}
       </div>
       <small>
@@ -227,11 +262,56 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
       )}
       {error && (
         <p className="amber" role="alert">
-          {error} {board && 'Restano visibili i dati precedenti.'}
+          {error}
         </p>
+      )}
+      {standalone && (
+        <>
+          <div className="euro-actions">
+            <label>
+              Cerca per lo storico o i bilanci
+              <input
+                type="search"
+                value={search}
+                placeholder="Titolo, ticker o ISIN"
+                onChange={(e) => filter(e.target.value)}
+              />
+            </label>
+          </div>
+          <small>
+            {fmt(matches.length, 0)} risultati · prezzi di listino non richiesti.{' '}
+            {matches.length > size && `Mostro i primi ${size}. Restringi la ricerca.`}
+          </small>
+          {matches.slice(0, size).map((row) => (
+            <details key={row.code}>
+              <summary>
+                <span>
+                  {row.code}
+                  <small>{row.name}</small>
+                </span>
+                <span>{row.isin || 'ISIN assente'}</span>
+                <b>{row.currency || '—'}</b>
+              </summary>
+              <EuropeResearch exchange={exchange} row={row} />
+            </details>
+          ))}
+        </>
       )}
       {board && stats && (
         <>
+          {alternate && (
+            <button
+              className="text-button"
+              disabled={!!busy}
+              onClick={() => {
+                setResults((old) => ({ ...old, [exchange]: { ...loaded, data: alternate, free: !free } }))
+                page(0)
+                warn('')
+              }}
+            >
+              Vedi {free ? 'chiusure' : 'file di borsa'} del {dateLabel(alternate.date)} già in memoria
+            </button>
+          )}
           <div className="euro-coverage">
             <strong>
               {fmt(free ? stats.trades : stats.closes, 0)}/{fmt(rows.length, 0)}{' '}
@@ -304,6 +384,11 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
               {issue}
             </small>
           ))}
+          {exchange === 'MI' && (
+            <div className="euro-import">
+              <MilanReferenceUpload board={board} apply={apply} />
+            </div>
+          )}
           <div className="euro-actions">
             <label>
               Cerca nel listino
@@ -382,7 +467,7 @@ export function EuropeBoard({ active, enabled, eulerpool, six, radar }: Props) {
                   <b className={tone(change ?? 0)}>{change === null ? '—' : pct(change)}</b>
                 </summary>
                 <small>
-                  {row.isin || 'ISIN assente'} · Precedente:{' '}
+                  {row.isin || 'ISIN assente'} {row.segment && `· ${row.segment}`} · Precedente:{' '}
                   {previous === null ? '—' : number.format(previous)}
                   {source === 'Scambio' && row.priorTrade && ` alle ${time.format(row.priorTrade.timestamp)}`}
                 </small>

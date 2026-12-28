@@ -123,3 +123,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.euro-import summary {
+  display: list-item;
+  color: var(--cyan);
+  min-height: 44px;
+}
+.euro-import input {
+  max-width: 100%;
+  width: 100%;
+}
