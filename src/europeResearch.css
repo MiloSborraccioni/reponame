@@ -1,0 +1,65 @@
+.euro-research,
+.er-result,
+.er-chart,
+.er-accounts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.euro-research {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.er-result {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 12px;
+  margin-top: 4px;
+}
+.er-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.er-chart button {
+  border-radius: 6px;
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--sub);
+}
+.er-chart button[aria-pressed='true'] {
+  background: #133732;
+  color: var(--mint);
+}
+.er-chart svg {
+  width: 100%;
+  height: 126px;
+  background: linear-gradient(#16373475, transparent);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.er-chart input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+.er-accounts :is(th, td) {
+  padding: 7px 8px;
+  font-size: 12px;
+}
+.er-accounts th:first-child {
+  position: sticky;
+  left: 0;
+}
+.er-accounts tr {
+  cursor: default;
+}
+.er-accounts .table-wrap:focus-visible {
+  outline: 2px solid var(--mint);
+}
