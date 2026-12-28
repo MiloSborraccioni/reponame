@@ -1,7 +1,15 @@
 import { calendarDate } from './book.ts'
 import { priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
-import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
+import {
+  marketDate,
+  reportingCurrency,
+  statementIssuer,
+  validCode,
+  type Candidate,
+  type Period,
+  type Report,
+} from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
 import { missingSector, opportunities, type Idea, type Strategy } from './opportunities.ts'
 import { modelLimit, reportIdentity, reviewOpportunity, validPeriodDates } from './opportunityReview.ts'
@@ -39,13 +47,12 @@ function previous(periods: Period[]) {
 }
 
 export function reportGap(report: Report, day: string) {
-  const venue = report.code.split('.')[1]
   if (!reportIdentity(report)) return 'identità non verificabile'
   const current = report.yearly[0]
   const quarter = report.quarterly[0]
   const prior = current && previous(report.yearly)
   if (!current || !prior) return 'esercizi insufficienti o non confrontabili'
-  const currency = venue === 'US' ? 'USD' : 'EUR'
+  const currency = reportingCurrency(report)
   const latest = quarter && quarter.date > current.date ? quarter : current
   const periods = [current, prior]
   if (latest !== current) {
@@ -69,7 +76,7 @@ export function reportGap(report: Report, day: string) {
     ![current.equity, current.netDebt, current.operatingCash, current.fcf, prior.fcf].every(
       Number.isFinite,
     ) ||
-    (current.income !== null && current.income > 0 && !Number.isFinite(report.pe))
+    (!report.statementCode && current.income !== null && current.income > 0 && !Number.isFinite(report.pe))
   )
     return 'voci di bilancio o multiplo assenti'
 }
@@ -121,6 +128,14 @@ async function loadReport(code: string, euler: boolean, signal?: AbortSignal) {
     !Array.isArray(r.quarterly)
   )
     throw new MarketError('Bilancio non riconducibile al titolo.', 422)
+  const issuer = statementIssuer(code)
+  if (
+    issuer &&
+    (r.isin !== issuer.isin ||
+      r.exchange !== code.split('.')[1] ||
+      (!euler && r.statementCode !== issuer.code))
+  )
+    throw Error('ISIN o sede dei bilanci non corrispondenti al titolo.')
   return r
 }
 
@@ -193,7 +208,7 @@ export async function prioritizedReport(
   const result = await researchReport(
     code,
     undefined,
-    services.eulerpool && (!services.market || preferEuler(code)),
+    services.eulerpool && (!services.market || (preferEuler(code) && !statementIssuer(code))),
     services.market && services.eulerpool,
     day,
     signal ?? new AbortController().signal,

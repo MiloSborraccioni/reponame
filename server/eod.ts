@@ -5,6 +5,7 @@ import {
   validLookup,
   marketDate,
   quoteDate,
+  statementIssuer,
   type ListingMatch,
   venues,
   type Quote,
@@ -268,23 +269,43 @@ function sessionDate(value: unknown) {
   return Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === date ? date : ''
 }
 
-export function parseHistory(data: unknown, from: string, to: string): Bar[] {
+export function parseHistory(data: unknown, from: string, to: string, code?: string): Bar[] {
   if (!Array.isArray(data)) throw Error()
   const sessions = new Map<string, Bar>()
+  const ambiguous = new Set<string>()
+  const listing = code && eulerDirectory(code.split('.')[1]).get(code)
   for (const raw of data) {
     const r = row(raw)
     const date = sessionDate(r.date)
     const adjusted = num(r.adjusted_close)
-    if (!date || date < from || date > to || !adjusted || adjusted < 0 || adjusted > 1e12) continue
+    if (
+      !date ||
+      date < from ||
+      date > to ||
+      !adjusted ||
+      adjusted < 0 ||
+      adjusted > 1e12 ||
+      estimated(r) ||
+      r.final === false ||
+      (code && r.code != null && r.code !== code && r.code !== code.split('.')[0]) ||
+      (code && r.currency != null && r.currency !== (code.endsWith('.US') ? 'USD' : 'EUR')) ||
+      (listing && r.isin != null && r.isin !== listing.isin)
+    )
+      continue
     const close = num(r.close)
     const volume = num(r.volume)
-    sessions.set(date, {
+    const bar = {
       date,
       adjusted,
       close: close && close > 0 && close <= 1e12 ? close : null,
       volume: volume !== null && volume >= 0 && volume <= Number.MAX_SAFE_INTEGER ? volume : null,
-    })
+    }
+    const prev = sessions.get(date)
+    if (prev && (prev.adjusted !== adjusted || prev.close !== bar.close || prev.volume !== bar.volume))
+      ambiguous.add(date)
+    sessions.set(date, bar)
   }
+  for (const date of ambiguous) sessions.delete(date)
   return [...sessions.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
 
@@ -429,7 +450,7 @@ function daily(code: string, full: boolean, ttl = 900000) {
     }
     return {
       close,
-      bars: full ? parseHistory(data, from, to) : [],
+      bars: full ? parseHistory(data, from, to, code) : [],
       references: [...references.keys()]
         .sort()
         .slice(-10)
@@ -600,7 +621,31 @@ function fundamentals(code: string) {
 }
 
 async function statements(code: string) {
-  return (await fundamentals(code)).report
+  const issuer = statementIssuer(code)
+  if (!issuer) return (await fundamentals(code)).report
+  const venue = code.split('.')[1]
+  const item = eulerDirectory(venue).get(code)
+  if (!item || item.isin !== issuer.isin || item.currency !== 'EUR') throw new ProviderError(422)
+  const { report, currency } = await fundamentals(issuer.code)
+  if (
+    report.isin !== item.isin ||
+    report.exchange !== issuer.code.split('.')[1] ||
+    currency !== issuer.unit ||
+    report.yearly[0]?.currency !== issuer.currency
+  )
+    throw new ProviderError(422)
+  // Carry both identities. No price-based ratios from the Swiss or London
+  // listing; accounts are already denominated in their own reporting units.
+  return {
+    ...report,
+    code,
+    exchange: venue,
+    statementCode: issuer.code,
+    pe: null,
+    growth: null,
+    margin: null,
+    roe: null,
+  }
 }
 
 // A missing price series must not force us to use a stale close or estimate an

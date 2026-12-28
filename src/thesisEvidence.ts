@@ -1,7 +1,7 @@
 import { calendarDate, fmt, pct, today, type Book, type Position, type Thesis } from './book.ts'
 import { financialSeries, priorYear, type FinancialMetric } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
-import { listing, listingVenue, type Period, type Report } from './market.ts'
+import { listing, listingVenue, reportingCurrency, type Period, type Report } from './market.ts'
 import { validPeriodDates } from './opportunityReview.ts'
 import { reasons } from './priorities.ts'
 import { conflict } from './reconciliation.ts'
@@ -100,8 +100,14 @@ export function checkStatements(
   }
   const discrepancy = conflict(report, pair, day)
   if (discrepancy) gaps.push(discrepancy)
-  const annual = periodEvidence(report, true, s.currency, day, gaps)
-  const quarter = periodEvidence(report, false, s.currency, day, gaps)
+  const currency = reportingCurrency(report)
+  const annual = periodEvidence(report, true, currency, day, gaps)
+  // The quarterly feed also contains six-month releases. Never run a
+  // quarterly invalidation rule on an issuer's half-year figures.
+  const quarter =
+    report.statementCode === 'RR.LSE' ? undefined : periodEvidence(report, false, currency, day, gaps)
+  if (report.statementCode === 'RR.LSE')
+    gaps.push('Periodi infrannuali consultabili in Bilanci, esclusi dai test trimestrali.')
   if (annual && !quarter && age(annual.date, day) > 210)
     gaps.push('Nessuna chiusura utilizzabile negli ultimi 210 giorni.')
   return {

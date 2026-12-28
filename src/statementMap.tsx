@@ -29,7 +29,7 @@ export function StatementMap({ reports, isin }: { reports: Report[]; isin?: stri
       <select aria-label="Periodo da verificare" value={current.id} onChange={(e) => select(e.target.value)}>
         {periods.map((p) => (
           <option key={p.id} value={p.id}>
-            {p.frequency === 'yearly' ? 'Esercizio' : 'Trimestre'} · {dateLabel(p.date)}
+            {p.frequency === 'yearly' ? 'Esercizio' : 'Infrannuale'} · {dateLabel(p.date)}
           </option>
         ))}
       </select>
@@ -40,6 +40,9 @@ export function StatementMap({ reports, isin }: { reports: Report[]; isin?: stri
           <small>
             {result.stale ? 'Storico · ' : ''}
             {reports[0].isin} · milioni di {result.currency}. Tocca una voce per controllarne la provenienza.
+            {reports.map(
+              (r) => r.statementCode && <span key={r.statementCode}> Conti EODHD: {r.statementCode}.</span>,
+            )}
           </small>
           <div className="fact-tiles">
             {result.facts?.map((f) => (

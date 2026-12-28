@@ -1,6 +1,6 @@
 import { calendarDate } from './book.ts'
 import { validIsin } from './isin.ts'
-import { validCode, type Report } from './market.ts'
+import { reportingCurrency, validCode, type Report } from './market.ts'
 import { statementFacts, tolerance } from './statementFacts.ts'
 
 // Never compare EBIT to operating income or a vendor's net debt to our proxy.
@@ -58,7 +58,7 @@ export function reconcile(a: Report, b: Report, day: string) {
   if (periods.some((list) => list.length !== 1))
     return { reason: 'Esercizio duplicato: confronto sospeso.' } as const
   const [[left], [right]] = periods
-  const currency = venue === 'US' ? 'USD' : 'EUR'
+  const currency = reportingCurrency(eod)
   if (left.currency !== currency || right.currency !== currency)
     return { reason: `Per il confronto servono due bilanci in ${currency}.` } as const
   if (

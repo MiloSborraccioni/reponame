@@ -60,6 +60,26 @@ export function priorYear(date: string, periods: readonly Period[]) {
   return periods.filter((p) => validEnd(p.date) && Math.abs(Date.parse(p.date) - +end) <= 7 * 86400000)
 }
 
+// Use consecutive, unique annual observations only. Do not interpolate a
+// missing year or compare amounts across a reporting-currency change.
+export function annualGrowth(periods: readonly Period[], key: 'revenue' | 'income' | 'fcf', years: 3 | 5) {
+  let period = periods[0]
+  if (!period || !validEnd(period.date) || periods.filter((p) => p.date === period.date).length !== 1)
+    return null
+  const currency = currencyOf(period)
+  const end = period[key]
+  if (!currency || end === null || !Number.isFinite(end) || end <= 0) return null
+  for (let i = 0; i < years; i++) {
+    const matches = priorYear(period.date, periods)
+    if (matches.length !== 1) return null
+    period = matches[0]
+    if (currencyOf(period) !== currency || !Number.isFinite(period[key])) return null
+  }
+  const start = period[key]
+  if (start === null || start <= 0) return null
+  return finite(100 * ((end / start) ** (1 / years) - 1)).value
+}
+
 /** Latest-first statements in, chronological series out. No currency conversion or gap filling. */
 export function financialSeries(periods: readonly Period[], key: FinancialMetric) {
   const currency = periods.map(currencyOf).find(Boolean) ?? null
