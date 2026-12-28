@@ -3,6 +3,30 @@ import assert from 'node:assert/strict'
 import { POST } from '../api/analyst.ts'
 import { localDestination, matchHoldings, parseDestination } from '../src/navigationIntent.ts'
 
+test('le richieste di scrittura su tutto il portafoglio sono azioni locali, non destinazioni AI', () => {
+  for (const request of [
+    'Fammi le tesi di tutti i titoli in portafogli',
+    'Comitato, puoi farmi le tesi di tutti i titoli in portafoglio?',
+    'Scrivimi una tesi d’investimento per ciascuna posizione',
+    'Prepara le tesi per tutte le mie azioni, con rischi e bilanci',
+    'Genera la tesi di ogni singolo titolo',
+    'Vorrei le tesi per tutto il portafoglio',
+    'Crea tutte le tesi senza inviare dati',
+    'Scrivi le tesi del mio portafoglio',
+  ])
+    assert.equal(localDestination(request), 'tesiPortafoglio', request)
+  for (const request of [
+    'Apri le tesi di tutti i titoli',
+    'Mostrami tutte le tesi',
+    'Vorrei vedere le tesi del portafoglio',
+    'Non fare le tesi di tutti i titoli',
+    'Fammi vedere le tesi di tutti i titoli',
+    'Scrivi la tesi di ASML',
+  ])
+    assert.equal(localDestination(request), 'tesi', request)
+  assert.equal(parseDestination('{"destination":"tesiPortafoglio"}'), 'nessuna')
+})
+
 test('destinazioni italiane senza rete, niente modifica e nessuna scelta arbitraria fra omonimi', () => {
   assert.equal(localDestination('Mostrami i grafici di Engie'), 'grafico')
   assert.equal(localDestination('Mostrami lo storico dei prezzi di ABB'), 'fondamentali')

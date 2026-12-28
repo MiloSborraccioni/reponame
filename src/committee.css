@@ -1,3 +1,28 @@
+.committee-theses {
+  scroll-margin-top: 90px;
+}
+.committee-theses details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.committee-theses details:first-of-type {
+  margin-top: 14px;
+}
+.committee-theses summary {
+  color: var(--cyan);
+  font-weight: 600;
+}
+.committee-theses summary small {
+  display: block;
+  font-weight: 400;
+}
+.committee-theses [role='status'] {
+  color: var(--mint);
+}
+.committee-theses details p {
+  font-size: 14px;
+}
+
 .cr-room,
 .tl-monitor {
   min-width: 0;

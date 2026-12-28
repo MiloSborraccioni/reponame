@@ -272,6 +272,7 @@ function App({ first }: { first: Book }) {
   const [chartId, selectChart] = useState<string>()
   const [compact, setCompact] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [thesisRequest, requestTheses] = useState(0)
   const [marketVisit, setMarketVisit] = useState(0)
   const [manualJournal, setManualJournal] = useState(false)
   const [radarCodes, setRadarCodes] = useState<string[]>()
@@ -396,6 +397,7 @@ function App({ first }: { first: Book }) {
   const chosen = stats.rows.find((s) => s.id === symbol)
   function go(i: number, tab = 'Mondo') {
     setPage(i)
+    if (i !== 8) requestTheses(0)
     setManualJournal(false)
     setShock(undefined)
     setValuation(undefined)
@@ -1075,7 +1077,12 @@ function App({ first }: { first: Book }) {
             clear={() => setFocus(undefined)}
           />
         )}
-        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
+        {page === 8 && (
+          <Analyst
+            {...{ book: visibleBook, archive: book, thesisRequest, stats, series, news, open }}
+            enabled={access.ai && !accessIssue}
+          />
+        )}
         {page === 9 && (
           <Intelligence
             {...view}
@@ -1144,7 +1151,15 @@ function App({ first }: { first: Book }) {
           }}
         >
           {dialog === 'Chiedi a Meridian' && (
-            <Navigator rows={stats.rows} ai={access.ai && !accessIssue} visit={visit} />
+            <Navigator
+              rows={stats.rows}
+              ai={access.ai && !accessIssue}
+              visit={visit}
+              onTheses={() => {
+                requestTheses((n) => n + 1)
+                go(8)
+              }}
+            />
           )}
           {dialog === 'Seduta' && (
             <SessionPanel

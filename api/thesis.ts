@@ -3,7 +3,7 @@ import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/credentials.ts'
 import { specialist } from '../server/openai.ts'
 import { analystModel } from '../src/analystModel.ts'
-import { reviewSchema, validateRequest, validReview } from '../src/thesisProtocol.ts'
+import { reviewSchema, reviewTokenCap, validateRequest, validReview } from '../src/thesisProtocol.ts'
 
 export const maxDuration = 90
 
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
         model: analystModel.id,
         store: false,
         reasoning: { effort: analystModel.effort },
-        max_output_tokens: 8192,
+        max_output_tokens: reviewTokenCap,
         instructions,
         input: body.input,
         text: { format: { type: 'json_schema', name: 'thesis_review', strict: true, schema: reviewSchema } },

@@ -38,6 +38,8 @@ import { analystModel, deskNames, type Desk } from './analystModel'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import { CommitteeRoom } from './committeeRoom'
+import { CommitteeTheses } from './committeeTheses'
+import { localDestination } from './navigationIntent'
 import { mandates, order, type Role } from './committeeProtocol'
 import { statementKey } from './statementHistory'
 import './committee.css'
@@ -286,11 +288,13 @@ function TeamStage({
   enabled,
   select,
   prepare,
+  onTheses,
 }: StockResearch & {
   book: Book
   evidence: ReturnType<typeof committeeEvidence>
   enabled: boolean
   prepare: Prepare
+  onTheses: () => void
 }) {
   const [role, choose] = useState<Role>('research')
   const [locked, warn] = useState(false)
@@ -380,6 +384,9 @@ function TeamStage({
             Apri tesi e bilanci <ArrowRight size={15} />
           </button>
         )}
+        <button className="secondary" onClick={onTheses}>
+          Prepara le tesi di tutti i titoli · Locale
+        </button>
         {enabled && s && (
           <button className="primary" onClick={() => warn(!prepare(s.id, role))}>
             Prepara domanda · {mandates[role][0]}
@@ -614,6 +621,7 @@ function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
 
 function Assistant({
   prepare,
+  onTheses,
   b,
   markets,
   evidence,
@@ -621,6 +629,7 @@ function Assistant({
   prompt,
 }: {
   prepare: Ref<Prepare>
+  onTheses: () => void
   b: Brief
   markets: Markets
   evidence: ReturnType<typeof committeeEvidence>
@@ -629,7 +638,11 @@ function Assistant({
 }) {
   const [drafts, setDrafts] = useState<Partial<Record<Desk, string>>>({})
   const question = drafts[desk] ?? prompt
-  const setQuestion = (text: string) => setDrafts({ ...drafts, [desk]: text })
+  const batch = localDestination(question) === 'tesiPortafoglio'
+  const setQuestion = (text: string) => {
+    setReview(undefined)
+    setDrafts({ ...drafts, [desk]: text })
+  }
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
   const [focus, focusOn] = useState('')
@@ -726,7 +739,7 @@ function Assistant({
           e titoli dei comunicati. Note, spunte, quantità e importi restano sul dispositivo: non inserirli
           nella domanda.
         </small>
-        {!!b.holdings.length && (
+        {!batch && !!b.holdings.length && (
           <label>
             Approfondimento facoltativo
             <select
@@ -754,7 +767,7 @@ function Assistant({
             )}
           </label>
         )}
-        {!!evidence.supporting.get(focus)?.length && (
+        {!batch && !!evidence.supporting.get(focus)?.length && (
           <label className="check">
             <input
               type="checkbox"
@@ -792,10 +805,19 @@ function Assistant({
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (batch && !busy && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                onTheses()
+              }
+            }}
           />
         </label>
         <div className="statusrow">
-          {!!b.holdings.length && (
+          {batch && (
+            <small>Il comitato usa l’archivio locale per tutte le posizioni. Nessun invio a OpenAI.</small>
+          )}
+          {!batch && !!b.holdings.length && (
             <label className="check">
               <input
                 type="checkbox"
@@ -815,6 +837,10 @@ function Assistant({
             <button className="secondary" onClick={() => request.current?.abort()}>
               Interrompi · {deskNames[pending]}
             </button>
+          ) : batch ? (
+            <button className="primary" disabled={busy} onClick={onTheses}>
+              Prepara tutte le tesi · {b.holdings.length} posizioni
+            </button>
           ) : (
             <button
               className="secondary"
@@ -826,7 +852,7 @@ function Assistant({
           )}
         </div>
         {pending && <small role="status">In attesa di OpenAI · {deskNames[pending]}…</small>}
-        {desk === 'committee' && (
+        {!batch && desk === 'committee' && (
           <CommitteeRoom
             key={JSON.stringify([question, focus, symbols, b.demo, shareChecks])}
             packet={{ scope: 'analyst', question: question.trim(), context }}
@@ -888,6 +914,8 @@ function Assistant({
 
 export function Analyst({
   book,
+  archive,
+  thesisRequest,
   stats,
   series,
   news,
@@ -895,6 +923,8 @@ export function Analyst({
   open,
 }: {
   book: Book
+  archive: Book
+  thesisRequest: number
   stats: Analysis
   series: typeof ecb
   news: typeof releases
@@ -902,6 +932,8 @@ export function Analyst({
   open: (s: Position) => void
 }) {
   const [desk, select] = useState<Desk>('committee')
+  const [localRequest, setLocalRequest] = useState(0)
+  const onTheses = () => setLocalRequest((n) => n + 1)
   const prepare = useRef<Prepare>(null)
   const [id, pick] = useState(() => stats.rows[0]?.id ?? '')
   const b = portfolioBrief(book, stats, flag)
@@ -911,9 +943,13 @@ export function Analyst({
   const report = deskBrief(desk, b, book, evidence)
   return (
     <>
+      {(thesisRequest > 0 || localRequest > 0) && (
+        <CommitteeTheses key={`${thesisRequest}:${localRequest}`} book={archive} open={open} ai={enabled} />
+      )}
       <TeamStage
         {...research}
         book={book}
+        onTheses={onTheses}
         evidence={evidence}
         enabled={enabled}
         prepare={(id, role) => {
@@ -930,7 +966,7 @@ export function Analyst({
           )}
         </CommitteePanel>
         {enabled ? (
-          <Assistant {...{ b, markets, evidence, desk, prepare }} prompt={report.prompt} />
+          <Assistant {...{ b, markets, evidence, desk, prepare, onTheses }} prompt={report.prompt} />
         ) : (
           <>
             <section className="panel pad cm-online">

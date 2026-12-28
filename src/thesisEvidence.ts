@@ -165,11 +165,27 @@ function profile(strategy: string): Profile {
   return 'Altro'
 }
 
+// A sector label suggests a question for the next filing, not a fact about
+// this issuer. Do not infer products, customers or events from its ticker.
+function sectorCheck(sector: string) {
+  if (/tecnologi|technolog|software|semicond/i.test(sector))
+    return 'Verifica se la crescita copre gli investimenti in sviluppo senza aumentare la diluizione.'
+  if (/industri|aerosp/i.test(sector))
+    return 'Confronta nuovi ordini, consegne e capitale circolante: gli ordini si traducono in cassa?'
+  if (/consum|luss[oa]|luxury|retail/i.test(sector))
+    return 'Separa prezzi e volumi e controlla se le scorte crescono più delle vendite.'
+  if (/salute|health|farmac|pharma/i.test(sector))
+    return 'Verifica concentrazione dei ricavi e spese di ricerca; quali scadenze possono comprimere i margini?'
+  if (/energ|materie prime/i.test(sector))
+    return 'Separa volumi e prezzi delle materie prime e verifica la cassa dopo gli investimenti.'
+  return ''
+}
+
 export function thesisEvidence(book: Book, s: Position, t: Thesis, reports?: Statements, day = today()) {
   const model = expectations(book, s, day)
   const style = profile(t.strategy)
   const tactical = style === 'Tattica'
-  const financial = /banc|bank|finanzi|financial|assicur|insurance/i.test(s.sector)
+  const financial = /banc|bank|finanz|financial|assicur|insurance/i.test(s.sector)
   const quote = archivedPriceDate(book, s)
   const alerts = reasons(s, t, day).map((r) => r.text)
   const gaps = [
@@ -225,19 +241,26 @@ export function thesisEvidence(book: Book, s: Position, t: Thesis, reports?: Sta
       : style === 'Growth'
         ? 'la crescita organica può sostenere l’EPS diluito se il margine operativo regge e il risultato si traduce in cassa'
         : 'la redditività può reggere a ricavi stabili se il margine operativo non cala e la cassa libera resta positiva'
-  const draft: Draft = {
-    idea: `${s.name} · Ipotesi da verificare: ${premise}. ${model ? hurdle.replace(' [V]', ` (prezzo del ${model.priceDate})`) : ''}`.trim(),
+  // The optional [D] proposal is built before adding any issuer identity
+  // or vendor ratios. Only the separate [A]/[T] permission can include those ratios.
+  const reviewDraft: Draft = {
+    idea: `Ipotesi da verificare: ${premise}. ${model ? hurdle.replace(' [V]', ` (prezzo del ${model.priceDate})`) : ''}`.trim(),
     watch: tactical
       ? 'Alla prossima pubblicazione: data e contenuto dell’evento, ricavi e margine operativo a/a, reazione e volumi rispetto alle sedute precedenti.'
       : financial
         ? 'Utile diluito, redditività del patrimonio e distanza dai requisiti di capitale nelle prossime due relazioni.'
-        : `Ogni trimestre: ricavi organici a/a, margine operativo, EPS diluito e FCF/utile se positivo.${latest && facts && !reports?.conflict ? ` Base ${reports?.source} ${latest === a ? 'annuale' : 'trimestrale'} ${latest.date}: ${facts}.` : ''}`,
+        : 'Ogni trimestre: ricavi organici a/a, margine operativo, EPS diluito e FCF/utile se positivo.',
     invalid: tactical
       ? 'Ipotesi smentita se alla prossima pubblicazione i ricavi non crescono a/a o il margine operativo scende a/a; con evento rinviato, rivedere la scadenza.'
       : financial
         ? 'Ipotesi smentita se il margine sui requisiti di capitale scende per due relazioni consecutive o l’utile annuo diminuisce.'
         : 'Ipotesi smentita se per due trimestri consecutivi calano a/a sia ricavi sia margine operativo, oppure se il FCF annuo è negativo nonostante un utile positivo.',
   }
+  const check = !tactical && !financial && sectorCheck(s.sector)
+  if (check) reviewDraft.watch += ` ${check}`
+  const draft = { ...reviewDraft, idea: `${s.name} · ${reviewDraft.idea}` }
+  if (!tactical && !financial && latest && facts && reports && !reports.conflict)
+    draft.watch += ` Base ${reports.source} ${latest === a ? 'annuale' : 'trimestrale'} ${latest.date}: ${facts}.`
   const missing = [
     !t.idea.trim() && 'tesi',
     !t.watch.trim() && 'indicatori',
@@ -268,5 +291,5 @@ export function thesisEvidence(book: Book, s: Position, t: Thesis, reports?: Sta
         : `FCF/utile: ${fmt(latest.fcfToIncome)}% ${ref}. Verifica la stagionalità.`),
     /eps|per azione/i.test(text) && 'EPS: serve il numero diluito di azioni; l’utile totale non basta.',
   ].filter((x): x is string => !!x)
-  return { style, model, hurdle, contrast, counter, next, draft, alerts, gaps, missing, checks }
+  return { style, model, hurdle, contrast, counter, next, draft, reviewDraft, alerts, gaps, missing, checks }
 }

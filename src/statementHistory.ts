@@ -1,4 +1,4 @@
-import { calendarDate, today, type Position } from './book.ts'
+import { calendarDate, today, type Book, type Position } from './book.ts'
 import { validIsin } from './isin.ts'
 import { marketDate, validCode } from './market.ts'
 import { reportCode, type Reading, type Statements } from './thesisEvidence.ts'
@@ -99,6 +99,21 @@ export function validStatementHistory(value: unknown, day = today()): value is S
       list.length <= 12 &&
       list.every((row, i) => validObservation(row, key, day) && (!i || row.captured < list[i - 1].captured)),
   )
+}
+
+// A saved observation is not a fresh lookup. Recheck each period's age as of
+// today, without substituting an older observation or joining different sources.
+export function archivedStatements(book: Book, s: Position, day = today()): Statements | undefined {
+  const key = statementKey(s)
+  const saved = key && !book.demo && book.statementHistory?.[key]?.[0]
+  if (!saved || !validObservation(saved, key, day)) return
+  const { source, asOf, captured } = saved
+  const annual = saved.annual && validReading(saved.annual, day, asOf, true) ? saved.annual : undefined
+  const quarter = saved.quarter && validReading(saved.quarter, day, asOf, false) ? saved.quarter : undefined
+  if (!annual && !quarter) return
+  const gaps = [`Verifica salvata il ${captured}, non aggiornata in questa sessione.`]
+  if (saved.partial || !annual || !quarter) gaps.push('Copertura di bilancio parziale.')
+  return { source, asOf, annual, quarter, gaps }
 }
 
 // Deliberately exclude all unstructured text (including vendor notes and thesis prose).
