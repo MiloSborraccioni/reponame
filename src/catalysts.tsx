@@ -3,6 +3,8 @@ import { ArrowUpRight, CalendarDays, Newspaper, RefreshCw } from 'lucide-react'
 import type { Catalysts } from '../server/catalysts'
 import { dateLabel, fmt, pct, tone } from './book'
 import { marketData } from './marketData'
+import { AnalystNote } from './analystNote'
+import { catalystNote } from './marketNotes'
 import './catalysts.css'
 
 const clock = new Intl.DateTimeFormat('it-IT', {
@@ -258,6 +260,7 @@ function Panel({ code, demo }: Props) {
         ) : null}
       </div>
       {data && <CatalystsResults data={data} demo={demo} />}
+      {data && !stale && !failed && <AnalystNote {...catalystNote(data)} />}
     </section>
   )
 }

@@ -5,6 +5,9 @@ import { validCode, validLookup, venues, type ListingMatch } from './market'
 import { trace, type Bar } from './priceHistory'
 import { marketData } from './marketData'
 import { CatalystsPanel } from './catalysts'
+import { TickerField } from './tickerField'
+import { AnalystNote } from './analystNote'
+import { priceNote } from './marketNotes'
 import './radar.css'
 
 type Series = { code: string; history: Bar[] }
@@ -215,6 +218,7 @@ function Plot({
       <small>
         Scorri sul grafico · {points.length} sedute{peer ? ' comuni' : ''}. Barre: volumi di {code}.
       </small>
+      <AnalystNote {...priceNote(code, points, index, peer)} />
     </>
   )
 }
@@ -294,7 +298,7 @@ function Lookup({ pick, disabled }: { pick: (code: string, peer: boolean) => voi
   }
   return (
     <details className="radar-search">
-      <summary>Cerca per nome, ticker o ISIN</summary>
+      <summary>Altra ricerca sul catalogo EODHD</summary>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -427,32 +431,21 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
   }
   function field(label: string, value: string, set: (s: string) => void, optional = false) {
     function edit(v: string) {
-      set(v.trim().toUpperCase())
+      set(v)
       setResult(undefined)
       warn('')
     }
+    if (!demo)
+      return <TickerField label={label} value={value} list="radar-symbols" disabled={busy} change={edit} />
     return (
       <label>
         {label}
-        {demo ? (
-          <select value={value} onChange={(e) => edit(e.target.value)} disabled={busy}>
-            {optional && <option value="">Nessuno</option>}
-            {codes.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        ) : (
-          <input
-            disabled={busy}
-            list="radar-symbols"
-            autoComplete="off"
-            spellCheck={false}
-            value={value}
-            maxLength={22}
-            onChange={(e) => edit(e.target.value)}
-            placeholder={optional ? 'Es. MSFT.US' : 'Es. AAPL.US'}
-          />
-        )}
+        <select value={value} onChange={(e) => edit(e.target.value)} disabled={busy}>
+          {optional && <option value="">Nessuno</option>}
+          {codes.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
       </label>
     )
   }
@@ -480,7 +473,7 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            void load()
+            if (validCode(code) && (!other || validCode(other)) && code !== other) void load()
           }}
         >
           {field('Titolo', code, setCode)}
@@ -503,8 +496,8 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
         )}
         {!demo && (
           <small>
-            Controlla ticker e listino: {Object.keys(venues).join(', ')}. Invia solo i codici scelti a EODHD,
-            una chiamata per storico. Uso personale per capitale proprio.
+            Cerca per nome, ticker o ISIN. Controlla il listino: {Object.keys(venues).join(', ')}. Analizza
+            invia solo i codici scelti a EODHD, una chiamata per storico. Uso personale per capitale proprio.
           </small>
         )}
         {error && (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, today, type Book } from './book'
 import { validCode, venues, type Candidate, type EconomicEvent, type Period, type Report } from './market'
@@ -9,6 +9,10 @@ import { Sources } from './sources'
 import { MarketRadar } from './radar'
 import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
+import { AnalystNote } from './analystNote'
+import { statementNote } from './statementNote'
+import { eventNote } from './marketNotes'
+import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
@@ -79,9 +83,13 @@ const measures: Partial<Record<keyof Period, string>> = {
   operatingCash: 'Flusso operativo',
   fcf: 'Free cash flow',
 }
-function Statements({ data }: { data: Report }) {
-  const [annual, setAnnual] = useState(false)
+function Statements({ data, demo }: { data: Report; demo: boolean }) {
+  const [annual, setAnnual] = useState(!data.quarterly.length && !!data.yearly.length)
+  const [selection, pick] = useState<Period>()
+  const reading = useRef<HTMLDivElement>(null)
   const periods = annual ? data.yearly : data.quarterly
+  const selected = selection && periods.includes(selection) ? selection : periods[0]
+  const note = statementNote(data, annual, selected?.date)
   return (
     <section className="panel pad financials">
       <div className="panel-title">
@@ -114,9 +122,28 @@ function Statements({ data }: { data: Report }) {
             </button>
           ))}
         </div>
-        <small>In milioni · valuta di bilancio</small>
+        {selected && (
+          <button
+            className="text-button"
+            onClick={() => {
+              reading.current?.focus({ preventScroll: true })
+              reading.current?.scrollIntoView({ block: 'center' })
+            }}
+          >
+            Vai alla lettura dell’analista ↓
+          </button>
+        )}
       </div>
-      {periods.length > 0 && <FinancialLens periods={periods} annual={annual} />}
+      {selected && (
+        <FinancialLens
+          key={String(annual)}
+          periods={periods}
+          annual={annual}
+          selected={selected}
+          pick={pick}
+        />
+      )}
+      <small>In milioni · valuta di bilancio</small>
       {!periods.length ? (
         <p>Nessuna rilevazione per la frequenza selezionata.</p>
       ) : (
@@ -125,8 +152,8 @@ function Statements({ data }: { data: Report }) {
             <thead>
               <tr>
                 <th>Voce</th>
-                {periods.map((p) => (
-                  <th key={p.date}>
+                {periods.map((p, i) => (
+                  <th key={i} aria-current={p === selected ? 'true' : undefined}>
                     {dateLabel(p.date)}
                     <small>{p.currency}</small>
                   </th>
@@ -137,16 +164,16 @@ function Statements({ data }: { data: Report }) {
               {Object.entries(measures).map(([k, label]) => (
                 <tr key={k}>
                   <td>{label}</td>
-                  {periods.map((p) => {
+                  {periods.map((p, i) => {
                     const n = p[k as keyof Period]
-                    return <td key={p.date}>{typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}</td>
+                    return <td key={i}>{typeof n === 'number' ? fmt(n / 1e6, 1) : '—'}</td>
                   })}
                 </tr>
               ))}
               <tr>
                 <td>Deposito</td>
-                {periods.map((p) => (
-                  <td key={p.date}>{p.filed ? dateLabel(p.filed) : '—'}</td>
+                {periods.map((p, i) => (
+                  <td key={i}>{p.filed ? dateLabel(p.filed) : '—'}</td>
                 ))}
               </tr>
             </tbody>
@@ -157,6 +184,11 @@ function Statements({ data }: { data: Report }) {
         TTM = ultimi dodici mesi. Il trattino indica dati assenti, non zero. Verifica valuta, periodo e
         perimetro nel bilancio dell’emittente.
       </small>
+      {selected && (
+        <div ref={reading} tabIndex={-1}>
+          <AnalystNote {...note} context={`${demo ? 'Simulazione' : 'EODHD'} · ${note.context}`} />
+        </div>
+      )}
     </section>
   )
 }
@@ -253,6 +285,16 @@ function Explorer({
       wait(false)
     }
   }
+  function analyzeListing(code: string, target: 'Radar' | 'Bilanci') {
+    inspect(undefined)
+    warn('')
+    if (target === 'Bilanci') void run('report', code)
+    else {
+      selectRadar([code])
+      setTab('Radar')
+    }
+    requestAnimationFrame(() => window.scrollTo(0, 0))
+  }
   function switchMode(showCatalog?: boolean) {
     setCatalog(showCatalog)
     warn('')
@@ -310,6 +352,7 @@ function Explorer({
             lseg={lseg}
             commit={commit}
             focus={{ item: listingDetail }}
+            analyzeListing={enabled ? analyzeListing : undefined}
             search={() => {
               inspect(undefined)
               find()
@@ -326,6 +369,7 @@ function Explorer({
           lseg={lseg}
           commit={commit}
           focus={focus}
+          analyzeListing={enabled ? analyzeListing : undefined}
           search={find}
           clear={clear}
         />
@@ -448,12 +492,16 @@ function Explorer({
           <div className="market-query">
             {enabled ? (
               <>
-                <input
-                  aria-label="Ticker EODHD"
+                <TickerField
+                  label="Società, ticker o ISIN"
                   list="symbols"
                   value={symbol}
-                  placeholder="Es. AAPL.US"
-                  onChange={(e) => setSymbol(e.target.value.trim().toUpperCase())}
+                  disabled={busy}
+                  change={(value) => {
+                    setSymbol(value)
+                    show(undefined)
+                    warn('')
+                  }}
                 />
                 <datalist id="symbols">
                   {codes.map((c) => (
@@ -465,7 +513,10 @@ function Explorer({
               <select
                 aria-label="Titolo di esempio"
                 value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
+                onChange={(e) => {
+                  setSymbol(e.target.value)
+                  show(exampleReport(demo.find((s) => s.code === e.target.value)!))
+                }}
               >
                 {codes.map((c) => (
                   <option key={c}>{c}</option>
@@ -493,7 +544,7 @@ function Explorer({
               >
                 Storico e notizie · {report.code} <ArrowUpRight size={16} />
               </button>
-              <Statements data={report} />
+              <Statements key={report.code} data={report} demo={examples} />
             </>
           )}
         </>
@@ -615,6 +666,7 @@ export function Events() {
           ) : (
             <p>Nessun evento disponibile.</p>
           )}
+          {!!visible?.length && <AnalystNote {...eventNote(visible, past)} />}
         </>
       )}
     </section>
