@@ -3,7 +3,23 @@ import test, { type TestContext } from 'node:test'
 import { POST } from '../api/subscriptions.ts'
 import { GET } from '../api/market.ts'
 import { analystModel } from '../src/analystModel.ts'
-import { validReport, type Report } from '../src/subscriptions.ts'
+import { automaticEulerCheck, saveEulerCheck, validReport, type Report } from '../src/subscriptions.ts'
+
+test('Eulerpool resta facoltativo anche dopo riapertura e revoca sul dispositivo', () => {
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value)
+    },
+  }
+  assert.equal(automaticEulerCheck(storage), false)
+  saveEulerCheck(storage, true)
+  assert.equal(automaticEulerCheck(storage), true)
+  saveEulerCheck(storage, false)
+  assert.equal(automaticEulerCheck(storage), false)
+  assert.equal(automaticEulerCheck({ getItem: () => 'unknown' }), false)
+})
 
 function request(body: unknown = { eulerpool: true }, site = 'same-origin') {
   return new Request('http://localhost/api/subscriptions', {

@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Radio, RefreshCw } from 'lucide-react'
-import { checks, outcomes, providers, validReport, type Report } from './subscriptions'
+import {
+  automaticEulerCheck,
+  saveEulerCheck,
+  checks,
+  outcomes,
+  providers,
+  validReport,
+  type Report,
+} from './subscriptions'
 import type { Quotes } from './quotes'
 
-const preference = 'meridian.autoEulerCheck.v1'
 const validity = 15 * 60_000
 function automatic() {
   try {
-    return localStorage.getItem(preference) === 'yes'
+    return automaticEulerCheck(localStorage)
   } catch {
     return false
   }
@@ -59,7 +66,7 @@ export function SubscriptionMonitor({
       if (!validReport(data) || providers.some((name) => Math.abs(Date.now() - data[name].at) > validity))
         throw Error()
       if (controller.signal.aborted) return
-      checked.current = Date.now()
+      checked.current = Math.min(...providers.map((name) => data[name].at))
       setReport(data)
       expire(false)
     } catch {
@@ -82,7 +89,6 @@ export function SubscriptionMonitor({
       void run(automatic())
     }
     update()
-    const timer = setInterval(update, 15000)
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     window.addEventListener('pageshow', update)
@@ -90,13 +96,17 @@ export function SubscriptionMonitor({
     return () => {
       current.current?.abort()
       current.current = null
-      clearInterval(timer)
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
       window.removeEventListener('pageshow', update)
       document.removeEventListener('visibilitychange', update)
     }
   }, [])
+  useEffect(() => {
+    if (!report) return
+    const timer = setTimeout(() => expire(true), Math.max(0, checked.current + validity - Date.now()))
+    return () => clearTimeout(timer)
+  }, [report])
   const recent = !!report && !expired && online && !busy && !problem
   const verified = providers.filter((name) => report?.[name].state === 'verified')
   const issues = providers.filter((name) => report && !['verified', 'skipped'].includes(report[name].state))
@@ -114,8 +124,9 @@ export function SubscriptionMonitor({
       <summary>
         <Radio size={15} />
         <b>Abbonamenti</b>
-        <span className={recent && verified.length === 3 ? 'green' : 'amber'} role="status">
+        <span className={recent && verified.length === 3 && !liveIssue ? 'green' : 'amber'} role="status">
           {summary}
+          {recent && feed.active && liveIssue ? ' · problema con la diretta' : ''}
         </span>
         <ChevronDown size={15} />
       </summary>
@@ -177,7 +188,7 @@ export function SubscriptionMonitor({
           onChange={(event) => {
             try {
               const next = event.target.checked
-              localStorage.setItem(preference, next ? 'no' : 'yes')
+              saveEulerCheck(localStorage, next)
               setAuto(next)
               warn(false)
               if (next && (!recent || report?.Eulerpool.state === 'skipped')) void run(true)

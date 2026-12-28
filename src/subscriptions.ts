@@ -27,6 +27,14 @@ export type Check = {
   limit?: number
 }
 export type Report = Record<Provider, Check>
+const preference = 'meridian.autoEulerCheck.v1'
+export function automaticEulerCheck(storage: Pick<Storage, 'getItem'>) {
+  return storage.getItem(preference) === 'yes'
+}
+export function saveEulerCheck(storage: Pick<Storage, 'setItem'>, enabled: boolean) {
+  storage.setItem(preference, enabled ? 'yes' : 'no')
+}
+
 export function validReport(data: unknown): data is Report {
   return providers.every((name) => {
     const item = (data as Report | null)?.[name]
