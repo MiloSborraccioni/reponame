@@ -12,7 +12,8 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
   const [issue, report] = useState('')
   const [, tick] = useState(0)
   const pending = useRef<AbortController | null>(null)
-  const mapping = feed.active?.mapping ?? feed.mapping
+  // This is a one-off, explicitly confirmed list, not the automatic feed.
+  const mapping = { ...feed.mapping, ...feed.active?.mapping }
   const codes = Object.values(mapping).filter((c) => validCode(c) && !feed.blocked.includes(c))
   const unique = codes.filter((c) => codes.indexOf(c) === codes.lastIndexOf(c))
   const identity = JSON.stringify([
@@ -58,8 +59,10 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
     const { signal } = controller
     setBusy(true)
     report('')
-    const queue = batch.slice()
+    let queue = batch.slice()
     let problem = ''
+    const hardStop = (error: unknown) =>
+      error instanceof MarketError && [401, 402, 403, 429].includes(error.status)
     async function collect() {
       while (queue.length && !signal.aborted) {
         const code = queue.shift()!
@@ -69,27 +72,34 @@ export function useSession(book: Book, stats: Analysis, feed: Quotes, enabled: b
             setSnapshot((prev) => ({ ...prev, bars: { ...prev.bars, [code]: bars } }))
         } catch (error) {
           problem = (error as Error).message
-          if (error instanceof MarketError && [401, 402, 403, 429].includes(error.status)) queue.length = 0
+          if (hardStop(error)) queue.length = 0
         }
       }
     }
     try {
       const wanted = batch.filter((code) => regularTime(code, Date.now()) && !feed.coverage?.prices.has(code))
       if (wanted.length) {
-        const latest = await minutes(wanted, signal)
-        if (signal.aborted) return
-        setSnapshot((prev) => ({
-          ...prev,
-          ticks: [
-            ...prev.ticks.filter((q) => !latest.quotes.some((n) => n.code === q.code)),
-            ...latest.quotes,
-          ],
-        }))
-        problem = latest.issue
+        try {
+          const latest = await minutes(wanted, signal)
+          if (signal.aborted) return
+          setSnapshot((prev) => ({
+            ...prev,
+            ticks: [
+              ...prev.ticks.filter((q) => !latest.quotes.some((n) => n.code === q.code)),
+              ...latest.quotes,
+            ],
+          }))
+          problem = latest.issue
+          if (latest.paused) return
+          queue = queue.filter((code) => !latest.blocked?.includes(code))
+        } catch (error) {
+          problem = (error as Error).message
+          if (hardStop(error) || signal.aborted) return
+          // A minute service outage must not hide other venues' dated closes.
+          queue = queue.filter((code) => !wanted.includes(code))
+        }
       }
       await Promise.all([collect(), collect(), collect()])
-    } catch (e) {
-      problem = (e as Error).message
     } finally {
       if (!signal.aborted) {
         pending.current = null

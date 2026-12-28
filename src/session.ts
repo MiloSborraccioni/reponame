@@ -22,7 +22,7 @@ export function lastSession(code: string, now: number) {
     hourCycle: 'h23',
   })
   let t = Date.parse(date)
-  if (clock < (us ? '16:00' : '17:30')) t -= 86400000
+  if (clock < (us ? '09:30' : '09:00') || regularTime(code, now)) t -= 86400000
   for (let i = 0; i < 10; i++, t -= 86400000) {
     if (regularTime(code, t + (us ? 15 : 10) * 3600000)) return new Date(t).toISOString().slice(0, 10)
   }
@@ -90,8 +90,8 @@ export function sessionReport(
       return hits.length === 1 ? hits[0].close : null
     }
     const price = live ? tick.price : pick(date)
-    // Noon UTC precedes the regular US close and the European close.
-    const prior = lastSession(code, Date.parse(date) + 12 * 3600000)
+    // 22:00 UTC of the preceding day is after both markets' closes.
+    const prior = lastSession(code, Date.parse(date) - 2 * 3600000)
     const previous = live && !tick.source && tick.previous != null ? tick.previous : pick(prior)
     if (!calendarDate(date) || date < priceFloor(book, s)) {
       skip('Data precedente alla posizione')

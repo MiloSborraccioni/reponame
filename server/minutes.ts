@@ -81,5 +81,5 @@ export async function minuteBatch(codes: string[], token: string, signal: AbortS
   const blocked = paused ? codes : codes.filter((code) => denied.has(regionOf(code)))
   if (!paused && denied.size)
     issue = `Accesso al minuto negato: ${[...denied].map((r) => (r === 'us' ? 'USA' : 'Europa')).join(', ')}.`
-  return { quotes, issue, blocked }
+  return { quotes, issue, blocked, ...(paused && { paused: true }) }
 }

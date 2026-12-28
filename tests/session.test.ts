@@ -32,6 +32,11 @@ const tick: Quote = {
 }
 const data = { bars, ticks: [tick] }
 const fx = { rate: 1.25, timestamp: at }
+test('le sedute abbreviate non retrocedono alla giornata precedente dopo la chiusura', () => {
+  assert.equal(lastSession('ENGI.PA', Date.parse('2026-12-24T14:30:00Z')), '2026-12-24')
+  assert.equal(lastSession('AMD.US', Date.parse('2026-12-24T19:00:00Z')), '2026-12-24')
+  assert.equal(lastSession('PRY.MI', Date.parse('2026-12-24T14:30:00Z')), '2026-12-23')
+})
 test('Roma 18:28: Parigi chiusa e USA aperti, seduta distinta dal costo e dal controvalore', () => {
   const stats = analyze(book)
   const r = sessionReport(book, stats, mapping, data, at, fx)
