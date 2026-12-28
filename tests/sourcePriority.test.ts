@@ -1,0 +1,133 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { prioritizedReport, reportGap, screenPriority } from '../src/sourcePriority.ts'
+import { conflict, reconcile } from '../src/reconciliation.ts'
+import type { Report } from '../src/market.ts'
+
+const day = '2026-05-18'
+const period = {
+  currency: 'EUR',
+  filed: null,
+  revenue: 100,
+  operating: 10,
+  income: 5,
+  equity: 10,
+  netDebt: 2,
+  assets: 15,
+  operatingCash: 8,
+  fcf: 6,
+}
+const base: Report = {
+  code: 'MC.PA',
+  exchange: 'PA',
+  name: 'Esempio',
+  isin: 'FR0000121014',
+  asOf: day,
+  yearly: ['2025-12-31', '2024-12-31'].map((date) => ({ ...period, date })),
+  quarterly: [],
+  pe: 12,
+  margin: null,
+  roe: null,
+  growth: null,
+}
+const euler: Report = { ...base, source: 'Eulerpool' }
+const row = {
+  code: base.code,
+  name: base.name,
+  sector: 'Produzione',
+  eps: 1,
+  price: 12,
+  week: 3,
+  cap: 1e9,
+  date: day,
+  yieldPct: null,
+}
+const both = { market: true, eulerpool: true }
+
+test('priorità ai buchi del listino, non a P/E elevati, perdite reali o banche', () => {
+  const bad = { ...row, eps: null }
+  assert.deepEqual(screenPriority([bad, bad], 'PA', day, {}), { empty: true, codes: ['MC.PA'] })
+  assert.deepEqual(screenPriority([], 'PA', day, {}), { empty: true, codes: [] })
+  assert.deepEqual(
+    screenPriority(
+      [
+        { ...row, eps: -1 },
+        { ...row, code: 'ABC.PA', price: 50 },
+      ],
+      'PA',
+      day,
+      {},
+    ),
+    { empty: false, codes: [] },
+  )
+  const gap = screenPriority(
+    [row, { ...row, code: 'OR.PA', date: '2024-05-10' }, { ...row, code: 'BK.PA', sector: 'Banking' }],
+    'PA',
+    day,
+    { [row.code]: { ...base, yearly: [] } },
+  )
+  assert.deepEqual(gap, { empty: false, codes: ['MC.PA', 'OR.PA'] })
+  const loss = { ...base, yearly: [{ ...base.yearly[0], income: -5 }, base.yearly[1]] }
+  assert.deepEqual(screenPriority([row], 'PA', day, { [row.code]: loss }).codes, [])
+  assert.equal(reportGap({ ...loss, pe: null }, day), undefined)
+  assert.ok(reportGap(base, '2027-05-18'))
+})
+
+test('bilanci: nessuna doppia richiesta su un dato chiaro e recupero senza mescolare le serie', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(day))
+  let first = base
+  let second = euler
+  let status = 200
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    calls.push(action)
+    if (action === 'eulerReport') return Response.json(second)
+    return Response.json(first, { status })
+  })
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, base)
+  assert.deepEqual(calls.splice(0), ['report'])
+  first = { ...base, yearly: [{ ...base.yearly[0], fcf: null }, base.yearly[1]] }
+  const result = await prioritizedReport(base.code, both)
+  assert.deepEqual(calls.splice(0), ['report', 'eulerReport'])
+  assert.deepEqual(result.report, second)
+  assert.equal(result.pair?.base.yearly[0].fcf, null)
+  assert.equal(reconcile(first, second, day).comparable, 4)
+  second = { ...euler, isin: 'IT0003128367' }
+  const clash = await prioritizedReport(base.code, both)
+  assert.match(clash.note!, /ISIN discordanti/)
+  assert.deepEqual(clash.report, first)
+  assert.match(conflict(first, clash.pair, day)!, /ISIN/)
+  second = euler
+  status = 502
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, euler)
+  calls.length = 0
+  status = 429
+  await assert.rejects(prioritizedReport(base.code, both))
+  assert.deepEqual(calls.splice(0), ['report'])
+  status = 200
+  await prioritizedReport(base.code, { ...both, market: false })
+  await prioritizedReport(base.code, { ...both, eulerpool: false })
+  assert.deepEqual(calls, ['eulerReport', 'report'])
+})
+
+test('se Eulerpool non risponde restano visibili i dati parziali; il confronto USA richiede USD', async (t) => {
+  const us: Report = {
+    ...base,
+    exchange: 'US',
+    code: 'AAPL.US',
+    isin: 'US0378331005',
+    yearly: base.yearly.map((p) => ({ ...p, currency: 'USD' })),
+  }
+  assert.equal(reconcile(us, { ...us, source: 'Eulerpool' }, day).currency, 'USD')
+  assert.match(reconcile(us, { ...us, source: 'Eulerpool', yearly: base.yearly }, day).reason!, /USD/)
+  const partial = { ...us, yearly: us.yearly.slice(0, 1) }
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) =>
+    JSON.parse(String(init.body)).action === 'report'
+      ? Response.json(partial)
+      : Response.json({ error: 'Piano non abilitato' }, { status: 502 }),
+  )
+  const result = await prioritizedReport(us.code, both)
+  assert.deepEqual(result.report, partial)
+  assert.match(result.note!, /Piano non abilitato/)
+})

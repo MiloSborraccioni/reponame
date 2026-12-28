@@ -147,9 +147,13 @@
   margin: 0;
 }
 .outcome-list li {
+  flex-wrap: wrap;
   padding-block: 10px;
   font-size: 13px;
   line-height: 1.5;
+}
+.outcome-list li > span {
+  flex: 1 1 150px;
 }
 .outcome-list li + li {
   border-top: 1px solid var(--line);

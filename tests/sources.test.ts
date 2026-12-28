@@ -47,7 +47,8 @@ test('Fonti distingue le due chiavi e non interroga il mercato alla prima visual
         Array.from(html.matchAll(/data-configured="(true|false)"/g), (m) => m[1]),
         [String(market), String(eulerpool)],
       )
-      assert.equal(html.includes('Apri prova Eulerpool'), eulerpool)
+      assert.equal(html.includes('Apri Eulerpool'), eulerpool)
+      assert.match(html, /otto listini europei/)
       assert.equal(html.includes('Verifica quota'), market)
       assert.equal(html.includes('Apri Radar'), market)
       assert.equal(html.includes('Verifica copertura'), market)
@@ -67,9 +68,9 @@ test('in demo senza navigazione restano i percorsi e Radar, non pulsanti inattiv
     }),
   )
   assert.match(html, /importa prima le posizioni/)
-  assert.match(html, /Opportunità → Prova Eulerpool/)
+  assert.match(html, /Opportunità → Eulerpool/)
   assert.match(html, /Apri Radar/)
-  assert.doesNotMatch(html, /Apri prova Eulerpool|>Quotazioni<|>Opportunità</)
+  assert.doesNotMatch(html, /Apri Eulerpool|>Quotazioni<|>Opportunità</)
 })
 
 test('quota EODHD: zero, data assente e superamento non diventano copertura o disponibilità di oggi', () => {

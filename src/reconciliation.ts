@@ -29,18 +29,13 @@ export function conflict(report: Report, pair: Pair | undefined, day: string) {
 
 export function reconcile(a: Report, b: Report, day: string) {
   const [eod, euler] = a.source === 'Eulerpool' ? [b, a] : [a, b]
-  if (
-    euler.source !== 'Eulerpool' ||
-    eod.source ||
-    !validCode(eod.code) ||
-    !eod.code.endsWith('.MI') ||
-    euler.code !== eod.code
-  )
+  if (euler.source !== 'Eulerpool' || eod.source || !validCode(eod.code) || euler.code !== eod.code)
     return { reason: 'Società, listino o fonti non confrontabili.' } as const
   if (!eod.isin || !validIsin(eod.isin) || !euler.isin || !validIsin(euler.isin))
     return { reason: 'Manca un ISIN valido per verificare l’identità su entrambe le fonti.' } as const
-  if (euler.isin !== eod.isin || eod.exchange !== 'MI' || euler.exchange !== 'MI')
-    return { reason: 'ISIN o sede di Milano discordanti o non verificabili.' } as const
+  const venue = eod.code.split('.')[1]
+  if (euler.isin !== eod.isin || eod.exchange !== venue || euler.exchange !== venue)
+    return { reason: 'ISIN o sede discordanti o non verificabili.' } as const
   if (!calendarDate(day) || [eod, euler].some((r) => !calendarDate(r.asOf) || r.asOf > day))
     return { reason: 'Data delle fonti non verificabile.' } as const
   const date = euler.yearly
@@ -53,8 +48,9 @@ export function reconcile(a: Report, b: Report, day: string) {
   if (periods.some((list) => list.length !== 1))
     return { reason: 'Esercizio duplicato: confronto sospeso.' } as const
   const [[left], [right]] = periods
-  if (left.currency !== 'EUR' || right.currency !== 'EUR')
-    return { reason: 'Per il confronto servono due bilanci in EUR.' } as const
+  const currency = venue === 'US' ? 'USD' : 'EUR'
+  if (left.currency !== currency || right.currency !== currency)
+    return { reason: `Per il confronto servono due bilanci in ${currency}.` } as const
   if (
     [eod, euler].some((r) => date > r.asOf) ||
     [left, right].some((p) => p.filed !== null && (!calendarDate(p.filed) || p.filed < date || p.filed > day))
@@ -73,6 +69,7 @@ export function reconcile(a: Report, b: Report, day: string) {
   if (!comparable) return { reason: 'Nessuna voce confrontabile nell’esercizio comune.' } as const
   return {
     date,
+    currency,
     values,
     latest: eod.yearly[0]?.date === date && euler.yearly[0]?.date === date,
     comparable,

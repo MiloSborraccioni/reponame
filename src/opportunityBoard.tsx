@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct } from './book'
-import { marketDate, type Candidate, type Report } from './market'
+import { marketDate, venues, type Candidate, type Report } from './market'
 import { marketData, MarketError } from './marketData'
 import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
@@ -12,6 +12,7 @@ import './opportunities.css'
 type Props = {
   rows?: Candidate[]
   euler?: boolean
+  retryEuler?: (code: string) => void
   venue: string
   demo: boolean
   busy: boolean
@@ -124,6 +125,7 @@ export function Opportunities({
   record,
   checking,
   euler,
+  retryEuler,
   ...actions
 }: Props) {
   const [filters, setFilters] = useState(noFilters)
@@ -237,7 +239,7 @@ export function Opportunities({
   return (
     <div className="opportunities">
       <div className="panel-title">
-        <h2>{euler ? 'Milano · Eulerpool' : 'Opportunità dai bilanci'}</h2>
+        <h2>{euler ? `${venues[venue as keyof typeof venues]} · Eulerpool` : 'Opportunità dai bilanci'}</h2>
         {demo && <small>Simulazione al {dateLabel(asOf)}</small>}
       </div>
       <p>
@@ -291,7 +293,7 @@ export function Opportunities({
           screener. Anche con EPS −10% a prezzo invariato, il più alto dei due deve restare entro 16× o 35×
           secondo la fascia e, quando disponibile, entro la mediana del settore.
         </p>
-        {venue === 'MI' && !demo && (
+        {!demo && (
           <p>
             La conferma riguarda la fonte selezionata. Se richiedi il confronto tra i bilanci, la conferma
             viene sospesa in questa sessione se non si possono verificare identità e periodo, non ci sono voci
@@ -415,6 +417,15 @@ export function Opportunities({
                         </small>
                       )}
                     </span>
+                    {retryEuler && (issue === 'incomplete' || issue === 'error') && (
+                      <button
+                        className="text-button"
+                        disabled={actions.busy}
+                        onClick={() => retryEuler(idea.code)}
+                      >
+                        Riesamina con Eulerpool
+                      </button>
+                    )}
                     {!demo && issue && issue !== 'error' && typeof checks[idea.code] === 'object' && (
                       <button
                         className="text-button"

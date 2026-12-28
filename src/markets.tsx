@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type SetStateAction } from 'react'
 import { ArrowUpRight, Bookmark, CalendarDays, ChartColumnBig, Search } from 'lucide-react'
 import { dateLabel, fmt, today, type Book } from './book'
 import { validCode, venues, type Candidate, type EconomicEvent, type Period, type Report } from './market'
@@ -19,7 +19,8 @@ import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
 import { ReportCheck } from './reportCheck'
 import type { Pair } from './reconciliation'
-import { emptyTrial, EulerTrial } from './eulerTrial'
+import { emptyTrial, EulerTrial, type Trial } from './eulerTrial'
+import { prioritizedReport, screenPriority } from './sourcePriority'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
 import type { Services } from './procurement'
@@ -133,7 +134,7 @@ function Statements({
           {data.name}
         </h2>
         <small>
-          {data.code} · {data.source && `${data.source} · consultato il `}
+          {data.code} · {data.source ? 'Eulerpool · consultato il ' : !demo && 'EODHD · '}
           {dateLabel(data.asOf)}
         </small>
       </div>
@@ -145,7 +146,7 @@ function Statements({
           </div>
         ))}
       </div>
-      {save && data.code.endsWith('.MI') && <ReportCheck base={data} pair={pair} save={save} />}
+      {save && <ReportCheck base={data} pair={pair} save={save} />}
       <div className="statusrow">
         <div className="tabs">
           {['Trimestri', 'Esercizi'].map((label, i) => (
@@ -273,14 +274,24 @@ function Explorer({
   // Mount the catalog only on demand, then keep its page, search and prices when switching back.
   const [catalog, setCatalog] = useState<boolean>()
   const milan = (enabled || eulerpool) && venue === 'MI'
-  const [trialMode, setTrialMode] = useState(initialTab === 'Eulerpool')
-  const [trial, setTrial] = useState(emptyTrial)
-  const [trialQuery, setTrialQuery] = useState('PRY.MI')
+  const europe = venue !== 'US' && (enabled || eulerpool)
+  const [trialMode, setTrialMode] = useState(eulerpool)
+  const [trials, setTrials] = useState<Record<string, Trial>>({})
+  const trial = trials[venue] ?? emptyTrial
+  function setTrial(value: SetStateAction<Trial>) {
+    setTrials((old) => ({
+      ...old,
+      [venue]: typeof value === 'function' ? value(old[venue] ?? emptyTrial) : value,
+    }))
+  }
+  const [trialQuery, setTrialQuery] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reportNote, setReportNote] = useState('')
   const [trialReport, setTrialReport] = useState<Report>()
   const [pairs, setPairs] = useState<Record<string, Pair>>({})
   const savePair =
     enabled && eulerpool ? (pair: Pair) => setPairs((old) => ({ ...old, [pair.base.code]: pair })) : undefined
-  const euler = milan && !catalog && (trialMode || !enabled)
+  const euler = europe && !catalog && (trialMode || !enabled)
   const [coverage, setCoverage] = useState<{
     received: number
     wrongVenue: number
@@ -292,19 +303,23 @@ function Explorer({
     examples ? Object.fromEntries(demo.map((s) => [s.code, exampleReport(s)])) : {},
   )
   const rows = screenResults ?? []
+  const gaps = europe && eulerpool ? screenPriority(rows, venue, today(), checks).codes : []
+  const pendingReport = useRef<AbortController | null>(null)
+  useEffect(() => () => pendingReport.current?.abort(), [])
   const [busy, wait] = useState(false),
     [error, warn] = useState('')
   const storage = enabled || eulerpool ? 'meridian.list' : 'meridian.list.demo'
   const [saved, save] = useState(() => savedCodes(storage))
-  const codes = enabled
-    ? [
-        ...new Set(
-          [...(book.demo ? [] : Object.values(feed.mapping)), ...saved, ...rows.map((r) => r?.code)].filter(
-            validCode,
+  const codes =
+    enabled || eulerpool
+      ? [
+          ...new Set(
+            [...(book.demo ? [] : Object.values(feed.mapping)), ...saved, ...rows.map((r) => r?.code)].filter(
+              validCode,
+            ),
           ),
-        ),
-      ]
-    : demo.map((r) => r.code)
+        ]
+      : demo.map((r) => r.code)
   const [symbol, setSymbol] = useState(codes[0] ?? '')
   const [report, show] = useState<Report | undefined>(examples ? exampleReport(demo[0]) : undefined)
   function toggle(code: string) {
@@ -321,6 +336,7 @@ function Explorer({
     warn('')
     try {
       if (action === 'screen') {
+        setNotice('')
         setRows(undefined)
         setChecks({})
         setCoverage(undefined)
@@ -331,18 +347,34 @@ function Explorer({
         if (!Array.isArray(result?.rows)) throw Error('Risposta dello screener non valida.')
         setCoverage(result)
         setRows(result.rows)
+        if (europe && eulerpool && screenPriority(result.rows, venue, today(), {}).empty) {
+          openTrial()
+          setNotice(
+            !result.received
+              ? 'EODHD non ha restituito titoli.'
+              : 'EODHD non ha restituito dati utilizzabili per la selezione.',
+          )
+        }
       } else {
         setTab('Bilanci')
         setSymbol(code)
         show(undefined)
-        show(
-          enabled
-            ? await marketData<Report>({ action, code })
-            : exampleReport(demo.find((s) => s.code === code)!),
-        )
+        setReportNote('')
+        if (examples) show(exampleReport(demo.find((s) => s.code === code)!))
+        else {
+          const controller = new AbortController()
+          pendingReport.current = controller
+          const result = await prioritizedReport(code, services, controller.signal)
+          if (result.pair) savePair?.(result.pair)
+          setReportNote(result.note ?? '')
+          show(result.report)
+        }
       }
     } catch (e) {
-      warn((e as Error).message)
+      if (action === 'screen' && europe && eulerpool) {
+        openTrial()
+        setNotice(`Selezione EODHD non disponibile. ${(e as Error).message}`)
+      } else warn((e as Error).message)
     } finally {
       wait(false)
     }
@@ -360,16 +392,18 @@ function Explorer({
   function switchMode(showCatalog?: boolean) {
     setCatalog(showCatalog)
     setTrialMode(false)
+    setNotice('')
     warn('')
   }
   function openTrial(code?: string) {
-    if (venue !== 'MI') {
+    if (venue === 'US') {
       setVenue('MI')
       setCoverage(undefined)
       setRows(undefined)
       setChecks({})
     }
-    if (code) setTrialQuery(code)
+    setTrialQuery(code ?? '')
+    setNotice('')
     setCatalog((current) => (current === undefined ? undefined : false))
     setTrialMode(true)
     warn('')
@@ -385,13 +419,17 @@ function Explorer({
         setRows(undefined)
         setChecks({})
         switchMode()
+        setTrialMode(eulerpool)
+        setTrialQuery('')
       }}
     >
-      {Object.entries(venues).map(([key, v]) => (
-        <option key={key} value={key}>
-          {v}
-        </option>
-      ))}
+      {Object.entries(venues)
+        .filter(([key]) => enabled || key !== 'US')
+        .map(([key, v]) => (
+          <option key={key} value={key}>
+            {v}
+          </option>
+        ))}
     </select>
   )
   return (
@@ -415,13 +453,17 @@ function Explorer({
                   ? eulerpool
                     ? 'Eulerpool · su richiesta'
                     : 'Eulerpool · da configurare'
-                  : catalog && tab === 'Opportunità'
-                    ? 'Milano · prezzi Euronext su richiesta'
-                    : enabled
-                      ? 'EODHD · richieste a consumo'
-                      : examples
-                        ? 'Esempi simulati · nessun dato di mercato'
-                        : 'EODHD non configurato'
+                  : tab === 'Bilanci' && eulerpool
+                    ? enabled
+                      ? 'EODHD · Eulerpool se necessario'
+                      : 'Eulerpool · su richiesta'
+                    : catalog && tab === 'Opportunità'
+                      ? 'Milano · prezzi Euronext su richiesta'
+                      : enabled
+                        ? 'EODHD · richieste a consumo'
+                        : examples
+                          ? 'Esempi simulati · nessun dato di mercato'
+                          : 'EODHD non configurato'
         }
       />
       {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
@@ -474,7 +516,7 @@ function Explorer({
       )}
       {!enabled &&
         !examples &&
-        !(tab === 'Opportunità' && eulerpool) &&
+        !(['Opportunità', 'Bilanci'].includes(tab) && eulerpool) &&
         ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
           <section className="panel pad source-plan">
             <h2>{tab} · EODHD</h2>
@@ -538,9 +580,17 @@ function Explorer({
         />
       )}
       {(enabled || eulerpool || examples) && tab === 'Opportunità' && (
-        <section className={milan ? 'panel pad milan-panel' : 'panel pad'}>
-          {milan && (
-            <div className="tabs" role="group" aria-label="Ricerca a Milano">
+        <section className={europe ? 'panel pad milan-panel' : 'panel pad'}>
+          {europe && (milan || eulerpool) && (
+            <div className="tabs" role="group" aria-label="Fonte della selezione">
+              <button
+                className={euler ? 'selected' : ''}
+                aria-pressed={euler}
+                disabled={busy}
+                onClick={() => openTrial()}
+              >
+                Eulerpool
+              </button>
               {enabled && (
                 <button
                   className={!catalog && !euler ? 'selected' : ''}
@@ -548,38 +598,33 @@ function Explorer({
                   disabled={busy}
                   onClick={() => switchMode(catalog === undefined ? undefined : false)}
                 >
-                  Selezione
+                  EODHD
                 </button>
               )}
-              <button
-                className={euler ? 'selected' : ''}
-                aria-pressed={euler}
-                disabled={busy}
-                onClick={() => openTrial()}
-              >
-                Prova Eulerpool
-              </button>
-              <button
-                className={catalog ? 'selected' : ''}
-                aria-pressed={catalog}
-                disabled={busy}
-                onClick={() => switchMode(true)}
-              >
-                Listino Milano
-              </button>
+              {milan && (
+                <button
+                  className={catalog ? 'selected' : ''}
+                  aria-pressed={catalog}
+                  disabled={busy}
+                  onClick={() => switchMode(true)}
+                >
+                  Listino Milano
+                </button>
+              )}
             </div>
           )}
           {milan && catalog !== undefined && (
             <MilanList active={catalog} inspect={inspect} trial={openTrial}>
-              {enabled && marketSelect}
+              {marketSelect}
             </MilanList>
           )}
           {euler && (
             <Opportunities
+              key={`euler-${venue}`}
               euler
               rows={trial.rows.length ? trial.rows : undefined}
               demo={false}
-              venue="MI"
+              venue={venue}
               busy={busy}
               checking={wait}
               checks={trial.checks}
@@ -595,7 +640,15 @@ function Explorer({
               }}
               radar={enabled ? (code) => analyzeListing(code, 'Radar') : undefined}
             >
+              {marketSelect}
+              {notice && (
+                <p role="status" className="amber">
+                  {notice} Passaggio a Eulerpool · scegli i titoli da analizzare.
+                </p>
+              )}
               <EulerTrial
+                venue={venue}
+                priority={gaps}
                 configured={eulerpool}
                 busy={busy}
                 checking={wait}
@@ -619,6 +672,7 @@ function Explorer({
           {!catalog && !euler && (
             <Opportunities
               key={venue}
+              retryEuler={europe && eulerpool ? openTrial : undefined}
               rows={screenResults}
               venue={venue}
               demo={examples}
@@ -633,6 +687,7 @@ function Explorer({
                 const result = checks[code]
                 if (!result || typeof result === 'string') return void run('report', code)
                 setSymbol(code)
+                setReportNote('')
                 show(result)
                 setTab('Bilanci')
                 warn('')
@@ -662,9 +717,9 @@ function Explorer({
                       : 'Lo screener non ha restituito titoli.'}{' '}
                     {milan && 'Il listino è un catalogo indipendente.'}
                   </small>
-                  {milan && (
+                  {europe && (eulerpool || milan) && (
                     <button className="text-button" disabled={busy} onClick={() => openTrial()}>
-                      Prova Eulerpool dal listino
+                      {gaps.length ? `Priorità Eulerpool · ${gaps.length} da chiarire` : 'Apri Eulerpool'}
                     </button>
                   )}
                 </div>
@@ -673,10 +728,10 @@ function Explorer({
           )}
         </section>
       )}
-      {(enabled || examples) && tab === 'Bilanci' && (
+      {(enabled || eulerpool || examples) && tab === 'Bilanci' && (
         <>
           <div className="market-query">
-            {enabled ? (
+            {enabled || eulerpool ? (
               <>
                 <TickerField
                   label="Società, ticker o ISIN"
@@ -685,6 +740,7 @@ function Explorer({
                   disabled={busy}
                   change={(value) => {
                     setSymbol(value)
+                    setReportNote('')
                     show(undefined)
                     warn('')
                   }}
@@ -713,23 +769,34 @@ function Explorer({
               {busy ? 'Caricamento…' : 'Apri bilancio'}
             </button>
           </div>
-          {enabled && (
+          {!examples && (
             <p>
-              Invia soltanto il codice a EODHD. Suffissi: {Object.keys(venues).join(', ')}. I dati di bilancio
-              possono essere in una valuta diversa dalla quotazione.
+              {enabled ? 'Una richiesta EODHD.' : ''}{' '}
+              {eulerpool &&
+                (enabled
+                  ? 'Se i dati sono assenti, datati o incompleti, priorità a Eulerpool: fino a 4 richieste aggiuntive.'
+                  : 'Eulerpool · fino a 4 richieste.')}{' '}
+              Solo identificativi del titolo. Suffissi: {Object.keys(venues).join(', ')}.
+            </p>
+          )}
+          {reportNote && (
+            <p className="amber" role="status">
+              {reportNote}
             </p>
           )}
           {report && (
             <>
-              <button
-                className="secondary"
-                onClick={() => {
-                  selectRadar([report.code])
-                  setTab('Radar')
-                }}
-              >
-                Storico e notizie · {report.code} <ArrowUpRight size={16} />
-              </button>
+              {enabled && (
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    selectRadar([report.code])
+                    setTab('Radar')
+                  }}
+                >
+                  Storico e notizie · {report.code} <ArrowUpRight size={16} />
+                </button>
+              )}
               <Statements
                 key={report.code}
                 data={report}

@@ -251,11 +251,12 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
             <KeyStatus configured={services.eulerpool} />
           </div>
           <p>
-            Milano · Prezzi, multipli e bilanci su richiesta, anche senza EODHD. Non aggiorna il portafoglio.
+            Prima scelta in Opportunità sugli otto listini europei in euro. In Bilanci interviene anche negli
+            Stati Uniti se EODHD è incompleto. Non aggiorna i prezzi del portafoglio.
           </p>
           <small>
             {services.eulerpool
-              ? 'Opportunità → Prova Eulerpool · cerca un titolo e avvia l’analisi per verificarne i dati.'
+              ? 'Opportunità → Eulerpool · scegli il listino e avvia l’analisi per verificare i dati.'
               : 'Verifica la chiave e l’accesso alla versione web privata per usare la prova in Opportunità.'}
           </small>
           <dl className="source-cost">
@@ -271,7 +272,7 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
           <small>Per titolo · La ricerca nel listino non consuma quota Eulerpool.</small>
           {services.eulerpool && navigate && (
             <button className="primary" onClick={() => navigate('Eulerpool')}>
-              Apri prova Eulerpool <ArrowRight aria-hidden />
+              Apri Eulerpool <ArrowRight aria-hidden />
             </button>
           )}
           <details>

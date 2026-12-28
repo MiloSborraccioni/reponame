@@ -510,7 +510,7 @@ function App({ first }: { first: Book }) {
               }}
               source={
                 access.eulerpool
-                  ? 'Milano · Eulerpool'
+                  ? 'Europa · Eulerpool'
                   : access.market
                     ? 'Listini · EODHD'
                     : book.demo
