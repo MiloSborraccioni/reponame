@@ -445,7 +445,12 @@ function App({ first }: { first: Book }) {
     }
     show(null)
     // Wait for the dialog to restore focus before positioning the new page on iOS.
-    requestAnimationFrame(() => window.scrollTo(0, 0))
+    requestAnimationFrame(() => {
+      const main = document.querySelector<HTMLElement>(`main[data-section="${i}"]`)
+      if (!main || document.querySelector('dialog[open]')) return
+      main.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    })
   }
   function open(s: Position) {
     setSymbol(s.id)
@@ -807,7 +812,7 @@ function App({ first }: { first: Book }) {
           <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
         </div>
       )}
-      <main className="wrap" key={page} data-section={page}>
+      <main className="wrap" key={page} data-section={page} tabIndex={-1} aria-label={pages[page]}>
         <div className="page-heading">
           <div className="title">
             <h1>{pages[page]}</h1>

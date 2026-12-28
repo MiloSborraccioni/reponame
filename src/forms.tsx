@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Download, FileUp, X } from 'lucide-react'
 import {
   type Book,
@@ -43,7 +43,8 @@ export function Modal({
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  // Show the native dialog before child effects try to focus their input.
+  useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
     return () => el.close()

@@ -184,15 +184,18 @@ export function Finder({ rows, pages, tools, go, open, choose, linkTo }: Props) 
               return
             }
             if (e.key !== 'Enter') return
+            e.preventDefault()
+            if (!q) return
             const page = links.find((name) => normalize(name) === normalize(q))
             const tool = commands.find((t) => normalize(t.name) === normalize(q))
-            if (q && page) go(pages.indexOf(page))
-            else if (q && tool) tool.run()
-            else if (command && q && commands.length) commands[0].run()
-            else if (command && q && links.length) go(pages.indexOf(links[0]))
+            if (page) go(pages.indexOf(page))
+            else if (tool) tool.run()
+            else if (command && commands.length) commands[0].run()
+            else if (command && links.length) go(pages.indexOf(links[0]))
+            // A portfolio match must not depend on the remote directory's latency.
+            else if (positions.length) open(positions[0])
+            else if (saved.length) choose(saved[0])
             else if (result?.items.length) choose(result.items[0])
-            else if (positions.length && q && !linkTo && (!searchable || result || error)) open(positions[0])
-            else input.current?.blur()
           }}
         />
         {text && (
