@@ -3,6 +3,7 @@ import { fmt, pct, scenarios, tone, total, type Analysis } from './book.ts'
 import { validIsin } from './isin.ts'
 import { listing } from './market.ts'
 import type { Idea } from './opportunities.ts'
+import { impliedGrowth } from './valuationPaths.ts'
 import { sectorModel } from './opportunityReview.ts'
 import { sectorProjection, sectorInputs, type SectorModel } from './opportunitySector.ts'
 
@@ -33,20 +34,19 @@ const inputs = {
   discount: 'Sconto annuo %',
 }
 
+function ideaModel(idea: Idea, form: Record<keyof typeof inputs, string>) {
+  return {
+    eps: idea.eps ?? NaN,
+    date: idea.date,
+    source: 'Screener',
+    growth: number(form.growth),
+    multiple: number(form.multiple),
+    years: number(form.years),
+    discount: number(form.discount),
+  }
+}
 export function ideaScenarios(idea: Idea, form: Record<keyof typeof inputs, string>) {
-  if (!idea.eps) return []
-  const paths = scenarios(
-    {
-      eps: idea.eps,
-      date: idea.date,
-      source: 'Screener',
-      growth: number(form.growth),
-      multiple: number(form.multiple),
-      years: number(form.years),
-      discount: number(form.discount),
-    },
-    idea.price,
-  )
+  const paths = scenarios(ideaModel(idea, form), idea.price)
   return paths.every((p) => p.value > 0 && Number.isFinite(p.gap)) ? paths : []
 }
 
@@ -81,6 +81,12 @@ export function IdeaScenarios({ idea }: { idea: Idea }) {
         dividendi. Prudente ed espansivo variano crescita di ±5 punti e P/E di ±20%.
       </small>
       <div aria-live="polite">
+        {paths.length > 0 && (
+          <small>
+            Crescita EPS annua incorporata nella chiusura con queste ipotesi:{' '}
+            {pct(impliedGrowth(ideaModel(idea, form), idea.price))}.
+          </small>
+        )}
         {paths.length ? (
           paths.map((p) => (
             <div key={p.name} className="idea-path">
@@ -281,10 +287,7 @@ export function CompareIdeas({ ideas }: { ideas: Idea[] }) {
           <tbody>
             {ideas.map((i) => {
               const paths = ideaScenarios(i, form)
-              const implied =
-                (100 + number(form.discount)) *
-                  (i.price / (i.eps! * number(form.multiple))) ** (1 / number(form.years)) -
-                100
+              const implied = impliedGrowth(ideaModel(i, form), i.price)
               return (
                 <tr key={i.code}>
                   <td>
