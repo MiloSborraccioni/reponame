@@ -121,7 +121,7 @@ export function committeeContext(
         `[T] Approfondisci la singola posizione ${symbols ? item.s.id : 'senza identificarla'}: peso ${percent(item.s.weight)}, quotazione ${item.s.currency}. Prezzo locale −10% a cambio fisso: ${impact(item.s.weight, -10)} sul totale.`,
         model
           ? `Scarti prudente/base/espansivo: ${model.gaps.map(pct).join(' / ')}. Crescita EPS annua implicita a sconto invariato ${pct(model.required)}, con P/E finale ridotto del 20% ${pct(model.compressed)}. Ipotesi locali, non consenso.`
-          : 'Modello EPS non disponibile. Non stimare un valore da multipli.',
+          : 'Modello non disponibile per gli EPS. Non stimare un valore da multipli.',
         ...(e.supporting.get(item.s.id) ?? []),
       ]
     : []
