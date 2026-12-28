@@ -1,38 +1,26 @@
-import { ChevronDown, ScanEye, Target } from "lucide-react";
+import { ChevronDown, ScanEye, Target } from 'lucide-react'
 
 export type Note = {
-  context: string;
-  title: string;
-  summary?: string;
-  limit?: string;
-  checks?: { growth: string; tactical: string };
-  positives: string[];
-  risks: string[];
-  watch: string;
-};
+  context: string
+  title: string
+  summary?: string
+  limit?: string
+  checks?: { growth: string; tactical: string }
+  positives: string[]
+  risks: string[]
+  watch: string
+}
 
 // Use the panel width, not the viewport: notes also live in narrow desktop columns.
 // Only initialize on mount so moving a chart cursor never undoes a reader's choice.
 function initialDisclosure(node: HTMLDetailsElement | null) {
-  if (node && node.clientWidth >= 600) node.open = true;
+  if (node && node.clientWidth >= 600) node.open = true
 }
 
-export function AnalystNote({
-  context,
-  title,
-  summary,
-  limit,
-  checks,
-  positives,
-  risks,
-  watch,
-}: Note) {
-  const count = positives.length + risks.length;
+export function AnalystNote({ context, title, summary, limit, checks, positives, risks, watch }: Note) {
+  const count = positives.length + risks.length
   return (
-    <section
-      className="analyst-note"
-      aria-label={`Lettura dell’analista · ${context}`}
-    >
+    <section className="analyst-note" aria-label={`Lettura dell’analista · ${context}`}>
       <div className="an-byline">
         <span>
           <ScanEye size={16} aria-hidden /> Analista Meridian · analisi locale
@@ -56,7 +44,7 @@ export function AnalystNote({
                 risks.length && `Punti di attenzione (${risks.length})`,
               ]
                 .filter(Boolean)
-                .join(" · ")}
+                .join(' · ')}
             </span>
             <ChevronDown size={18} aria-hidden />
           </summary>
@@ -64,8 +52,8 @@ export function AnalystNote({
             {[positives, risks].map(
               (lines, i) =>
                 lines.length > 0 && (
-                  <div key={i} className={i ? "an-risk" : "an-strength"}>
-                    <h4>{i ? "Punti di attenzione" : "Punti di forza"}</h4>
+                  <div key={i} className={i ? 'an-risk' : 'an-strength'}>
+                    <h4>{i ? 'Punti di attenzione' : 'Punti di forza'}</h4>
                     <ul>
                       {lines.map((line, j) => (
                         <li key={j}>{line}</li>
@@ -103,5 +91,5 @@ export function AnalystNote({
         </details>
       )}
     </section>
-  );
+  )
 }
