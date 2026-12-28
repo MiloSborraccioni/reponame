@@ -1,6 +1,31 @@
 import { makeBook, readCSV, type Book } from './book.ts'
+import { attachActivity, parseActivity } from './activity.ts'
 
 export const storageKey = 'meridian.v1'
+
+// Called after the private production check. Existing photo archives receive
+// the missing lot history once, without restoring the initial stock snapshot.
+export async function addPhotoHistory(
+  book: Book,
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  signal: AbortSignal,
+) {
+  if (!book.fromPhoto || book.demo || book.activity) return book
+  const response = await fetch('/__cursor/assets/activity.json', {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    signal,
+  })
+  if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw Error()
+  const activity = parseActivity(await response.json())
+  signal.throwIfAborted()
+  const current = storage.getItem(storageKey)
+  if (current !== JSON.stringify(book)) throw Error('Archivio modificato durante il download.')
+  const next = attachActivity(book, activity)
+  storage.setItem(storageKey, JSON.stringify(next))
+  return next
+}
 
 // Never replace a real archive. The private copy is only a starting point, not a sync source.
 export async function startPortfolio(storage: Pick<Storage, 'getItem' | 'setItem'>, signal: AbortSignal) {

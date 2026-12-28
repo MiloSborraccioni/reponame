@@ -1,8 +1,10 @@
 import Papa from 'papaparse'
 import { validIsin } from './isin.ts'
+import type { Activity } from './activity.ts'
 
 export type Stock = {
   isin?: string
+  opened?: string
   symbol: string
   name: string
   exchange: string
@@ -48,6 +50,7 @@ export type Assumptions = {
 export type Book = {
   demo: boolean
   fromPhoto?: boolean
+  activity?: Activity
   stocks: Stock[]
   fx: number
   fxDate: string
@@ -70,6 +73,11 @@ export const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n)
 export const pct = (n: number) => signed(n) + '%'
 export const tone = (n: number) => (n > 0 ? 'green' : n < 0 ? 'red' : '')
 export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
+export const calendarDate = (s: unknown): s is string =>
+  typeof s === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+  Number.isFinite(Date.parse(s)) &&
+  new Date(s).toISOString().slice(0, 10) === s
 export const dateLabel = (date: string) =>
   date
     ? new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', {
@@ -124,6 +132,7 @@ export const fields = [
   'change',
   'dayEUR',
   'isin',
+  'opened',
 ]
 export function csv(stocks: Stock[]) {
   return Papa.unparse(
@@ -169,6 +178,11 @@ export function readCSV(text: string): Stock[] {
         `Riga ${i + 2}: controlla simbolo, borsa, valuta e numeri positivi senza separatori delle migliaia.`,
       )
     const s: Stock = { symbol, name, exchange, sector, currency, quantity, cost, price, change, dayEUR }
+    if (r.opened) {
+      if (!calendarDate(r.opened) || r.opened > today())
+        throw Error(`Riga ${i + 2}: data di apertura non valida (AAAA-MM-GG).`)
+      s.opened = r.opened
+    }
     if (r.isin) {
       s.isin = r.isin.toUpperCase()
       if (!validIsin(s.isin)) throw Error(`Riga ${i + 2}: ISIN non valido.`)
@@ -209,7 +223,11 @@ export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string,
       throw Error(`Valuta variata per ${s.symbol}. Crea un nuovo portafoglio.`)
     if (prev?.isin && s.isin && s.isin !== prev.isin)
       throw Error(`ISIN variato per ${s.symbol}. Verifica l’identità del titolo.`)
-    return prev?.isin && !s.isin ? { ...s, isin: prev.isin } : s
+    return {
+      ...s,
+      ...(prev?.isin && !s.isin && { isin: prev.isin }),
+      ...(prev?.opened && !s.opened && { opened: prev.opened }),
+    }
   })
   return recordValue({ ...book, stocks: reconciled, fx, fxDate, asOf: date, quoteDate: date })
 }
@@ -220,7 +238,7 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
   const old = book.stocks.find((x) => stockKey(x) === t.symbol)
   const s = old ?? newStock
   if (!s || (!old && t.type !== 'Acquisto') || stockKey(s) !== t.symbol) throw Error('Titolo non valido.')
-  if (!t.date || t.date > today() || t.date < book.asOf)
+  if (!calendarDate(t.date) || t.date > today() || t.date < book.asOf || (old?.opened && t.date < old.opened))
     throw Error('Data non valida: inserisci operazioni in ordine cronologico, non future.')
   if (![t.qty, t.price, t.fx].every(positive) || !Number.isFinite(t.fee) || t.fee < 0)
     throw Error('Controlla prezzo, quantità, cambio e costi.')
@@ -233,7 +251,12 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
     fx = s.currency === 'USD' ? t.fx : 1
   const cash = ((buy ? -1 : 1) * gross - t.fee) / fx
   const realized = buy ? 0 : div ? cash : ((t.price - s.cost) * t.qty - t.fee) / fx
-  const row = { ...s, quantity: qty, cost: buy ? (held * s.cost + gross + t.fee) / qty : s.cost }
+  const row = {
+    ...s,
+    ...(!old && { opened: t.date }),
+    quantity: qty,
+    cost: buy ? (held * s.cost + gross + t.fee) / qty : s.cost,
+  }
   const stocks = book.stocks.filter((x) => stockKey(x) !== t.symbol)
   if (qty > 1e-10) stocks.push(row)
   const trades = [{ ...t, fx, name: s.name, currency: s.currency, cash, realized }, ...book.trades]
