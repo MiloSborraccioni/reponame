@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ChartColumn } from 'lucide-react'
 import type { liquidity } from '../server/liquidity'
-import { dateLabel, fmt, type Position } from './book'
+import { AnalystNote, type Note } from './analystNote'
+import { dateLabel, fmt, pct, type Position } from './book'
 import './liquidity.css'
 
 type History = Awaited<ReturnType<typeof liquidity>>
@@ -17,6 +18,52 @@ export function exitScenario(adv: number | null, quantity: number, rate: number,
   const future = current * multiple
   const stress = future * 2 // Half the volume, same participation rate.
   return Number.isFinite(stress) ? { daily, current, future, stress } : null
+}
+
+function liquidityNote(
+  { id, stale, d20, d60 }: History,
+  scenario: ReturnType<typeof exitScenario>,
+  rate: number,
+  multiple: number,
+): Note | null {
+  if (stale || d20?.adv == null) return null
+  const { adv, medianVolume } = d20
+  const positives: string[] = []
+  const risks: string[] = []
+  let title = 'Capacità teorica sui volumi delle ultime 20 sedute'
+  if (!adv) {
+    title = 'Nessuno scambio nelle ultime 20 sedute'
+    risks.push('Con volume medio nullo non è possibile stimare i tempi di uscita.')
+  } else if (d60?.adv) {
+    const change = (adv / d60.adv - 1) * 100
+    title =
+      Math.abs(change) < 0.005
+        ? 'Volumi medi a 20 e 60 sedute in linea'
+        : `Volume medio a 20 sedute: ${pct(change)} rispetto alla media a 60`
+  } else if (!scenario) {
+    if (medianVolume === null || medianVolume >= adv) return null
+    title = 'Volumi a 20 sedute: la media supera la mediana'
+  }
+  if (medianVolume !== null && medianVolume < adv) {
+    risks.push(
+      `In almeno metà delle ultime 20 sedute il volume è stato inferiore alla media di ${amount(adv)} titoli.`,
+    )
+  }
+  if (scenario) {
+    const line = `Al ${rate}% del volume medio a 20 sedute, l’uscita teorica richiede ${sessions(scenario.current)} sedute equivalenti.`
+    if (scenario.current <= 1) positives.push(line)
+    else risks.push(line)
+    risks.push(
+      `Con posizione ${multiple}× e volumi dimezzati: ${sessions(scenario.stress)} sedute equivalenti.`,
+    )
+  }
+  return {
+    context: `FactSet · ${id}`,
+    title,
+    positives,
+    risks,
+    watch: 'Confrontare i volumi regionali con quelli della sede effettiva e verificare lo spread.',
+  }
 }
 
 function Volumes({ series }: Pick<History, 'series'>) {
@@ -71,6 +118,7 @@ export function Liquidity({ data, position }: { data: History; position?: Positi
   const scenarios = windows.map((m) =>
     stale || !position ? null : exitScenario(m?.adv ?? null, position.quantity, rate, multiple),
   )
+  const note = liquidityNote(data, scenarios[0], rate, multiple)
   const metrics = [
     ['Volume medio', ...windows.map((m) => amount(m?.adv ?? null))],
     ['Mediana volumi', ...windows.map((m) => amount(m?.medianVolume ?? null))],
@@ -205,6 +253,7 @@ export function Liquidity({ data, position }: { data: History; position?: Positi
           regionale può superare quella accessibile sulla singola sede.
         </p>
       </details>
+      {note && <AnalystNote {...note} />}
     </section>
   )
 }

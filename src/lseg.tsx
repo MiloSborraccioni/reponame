@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { AnalystNote } from './analystNote'
 import { dateLabel, fmt } from './book'
 import { validIsin } from './isin'
 import { queries, type Grid } from './lsegData'
+import { lsegNote } from './professionalNotes'
 
 function display(value: string | number | null, kind: string) {
   if (value === null) return '—'
@@ -12,6 +14,7 @@ function display(value: string | number | null, kind: string) {
 
 function GridResult({ data }: { data: Grid }) {
   const { columns, product } = queries[data.dataset]
+  const note = lsegNote(data)
   return (
     <>
       <small>
@@ -53,6 +56,7 @@ function GridResult({ data }: { data: Grid }) {
           partecipazioni.
         </p>
       )}
+      {note && <AnalystNote {...note} />}
     </>
   )
 }

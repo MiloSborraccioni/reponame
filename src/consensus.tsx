@@ -1,11 +1,12 @@
 import { ChartNoAxesCombined } from 'lucide-react'
 import type { estimates } from '../server/estimates'
+import { AnalystNote } from './analystNote'
 import { dateLabel, fmt, pct, tone } from './book'
+import { consensusNote, metricNames } from './professionalNotes'
 import './consensus.css'
 
 type Data = Awaited<ReturnType<typeof estimates>>
 type Row = Data['rows'][number]
-const names = { EPS: 'EPS', SALES: 'Ricavi', EBITDA: 'EBITDA' }
 const value = (n: number | null) => (n === null ? '—' : fmt(n))
 
 function Revision({ revision }: { revision: Row['revision30'] }) {
@@ -19,6 +20,7 @@ function Revision({ revision }: { revision: Row['revision30'] }) {
 }
 
 export function Consensus({ data }: { data: Data }) {
+  const note = consensusNote(data)
   return (
     <section className="panel pad consensus">
       <div className="panel-title">
@@ -51,7 +53,7 @@ export function Consensus({ data }: { data: Data }) {
               {data.rows.map((row) => (
                 <tr key={`${row.metric}-${row.relativePeriod}`}>
                   <th scope="row">
-                    <span>FY{row.relativePeriod}</span> {names[row.metric]}
+                    <span>FY{row.relativePeriod}</span> {metricNames[row.metric]}
                     <small>Al {dateLabel(row.fiscalEndDate)}</small>
                   </th>
                   <td data-label="Media">
@@ -82,6 +84,7 @@ export function Consensus({ data }: { data: Data }) {
             media a parità di esercizio e valuta, sulla base iniziale in valore assoluto. Data di confronto
             indicata sotto la percentuale (fino a 7 giorni prima). — Dato assente o non confrontabile.
           </small>
+          {note && <AnalystNote {...note} />}
         </>
       )}
     </section>

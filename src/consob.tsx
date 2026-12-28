@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Download, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { maxFileSize, readConsob, type Pnc, type Publication } from '../server/consob'
+import { AnalystNote } from './analystNote'
 import { dateLabel, fmt, today } from './book'
 import { validIsin } from './isin'
 import './consob.css'
@@ -39,6 +40,7 @@ export function ConsobResult({ file, isin }: { file: Publication; isin: string }
       </small>
     )
   const { current, below, past } = group
+  const total = current.reduce((sum, item) => sum + item.percent, 0)
   const last = below[0]?.date > (past[0]?.date ?? '') ? below[0] : past[0]
   const issuer = (current[0] ?? last).issuer
   return (
@@ -53,7 +55,7 @@ export function ConsobResult({ file, isin }: { file: Publication; isin: string }
               Somma PNC correnti ≥ 0,50% ·{' '}
               {current.length === 1 ? '1 detentore' : `${current.length} detentori`}
             </span>
-            <b>{fmt(current.reduce((sum, item) => sum + item.percent, 0))}%</b>
+            <b>{fmt(total)}%</b>
           </div>
           <Disclosures items={current} />
         </>
@@ -78,6 +80,25 @@ export function ConsobResult({ file, isin }: { file: Publication; isin: string }
           <small>Comunicazioni precedenti, poi modificate. Escluse dalla somma.</small>
           <Disclosures items={past} />
         </details>
+      )}
+      {current.length > 0 && (
+        <AnalystNote
+          context={`CONSOB · ${isin} · ${dateLabel(file.published)}`}
+          title={
+            current.length === 1
+              ? 'Una sola PNC pubblica corrente'
+              : `La posizione maggiore pesa il ${fmt((current[0].percent / total) * 100, 1)}% delle PNC pubbliche correnti`
+          }
+          positives={[]}
+          risks={[
+            `${current[0].holder}: ${fmt(current[0].percent)}% del capitale. Il dato non misura tutte le posizioni corte.`,
+          ]}
+          watch={
+            current.length === 1
+              ? 'Se la quota scende sotto lo 0,50%, la PNC esce dalla somma anche senza una chiusura completa.'
+              : 'Nel prossimo file distinguere le variazioni dei singoli detentori dai passaggi di soglia.'
+          }
+        />
       )}
     </div>
   )
