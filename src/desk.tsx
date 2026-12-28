@@ -10,6 +10,7 @@ import {
   EyeOff,
   LayoutGrid,
   Orbit,
+  Radar,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -34,6 +35,7 @@ type Props = {
   estimate: (s: Position) => void
   macro: () => void
   analyst: () => void
+  radar: (selected: Position, second?: Position) => void
 }
 
 function Simulation({
@@ -122,7 +124,7 @@ function Compare({ a, b, hidden, open }: { a: Position; b: Position; hidden: boo
   )
 }
 
-export function Desk({ stats, hidden, toggle, open, trade, stress, estimate, macro, analyst }: Props) {
+export function Desk({ stats, hidden, toggle, open, trade, stress, estimate, macro, analyst, radar }: Props) {
   const { rows, nav, pl, basis } = stats
   const [metric, measure] = useState<(typeof measures)[number]>(() =>
     rows.some((s) => s.change != null) ? 'Seduta' : 'Peso',
@@ -274,6 +276,13 @@ export function Desk({ stats, hidden, toggle, open, trade, stress, estimate, mac
             )
           })}
         </div>
+        {mode !== 'Simula' && !hidden && (
+          <button className="radar-link" onClick={() => radar(selected, second)}>
+            <Radar size={17} /> Radar · {selected.symbol}
+            {second && ` / ${second.symbol}`}
+            <ChevronRight size={15} />
+          </button>
+        )}
         {second ? (
           <Compare a={selected} b={second} hidden={hidden} open={open} />
         ) : mode === 'Simula' ? (

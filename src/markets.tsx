@@ -13,6 +13,8 @@ import {
 import { FeedPanel, marketData, type Quotes } from './quotes'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
+import { MarketRadar } from './radar'
+import { FinancialLens } from './financialLens'
 import { Atlas } from './atlas'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
@@ -118,6 +120,7 @@ function Statements({ data }: { data: Report }) {
         </div>
         <small>In milioni · valuta di bilancio</small>
       </div>
+      {periods.length > 0 && <FinancialLens periods={periods} annual={annual} />}
       {!periods.length ? (
         <p>Nessuna rilevazione per la frequenza selezionata.</p>
       ) : (
@@ -173,14 +176,26 @@ function savedCodes(key: string): string[] {
 const pe = (r: Candidate) => (r.eps && r.eps > 0 ? r.price / r.eps : null)
 type MarketProps = ExploreProps & {
   initialTab: string
+  radarCodes?: string[]
   services: Services
   book: Book
   feed: Quotes
   commit: (book: Book) => void
 }
-function Explorer({ services, book, feed, commit, focus, search: find, clear, initialTab }: MarketProps) {
+function Explorer({
+  services,
+  book,
+  feed,
+  commit,
+  focus,
+  search: find,
+  clear,
+  initialTab,
+  radarCodes,
+}: MarketProps) {
   const { market: enabled, institutional, lseg } = services
   const [tab, setTab] = useState(initialTab)
+  const [radar, selectRadar] = useState(radarCodes)
   const [listingDetail, inspect] = useState<Equity>()
   useEffect(() => {
     setTab(initialTab)
@@ -201,7 +216,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
         ...new Set(
           [
             ...Object.values(feed.active?.mapping ?? {}),
-            ...book.stocks.map((s) => listing(s)),
+            ...(book.demo ? [] : book.stocks.map((s) => listing(s))),
             ...saved,
             ...rows.map((r) => r.code),
           ].filter(validCode),
@@ -259,7 +274,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
     <>
       <div className="statusrow market-nav">
         <div className="tabs">
-          {['Mondo', 'Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
+          {['Mondo', 'Radar', 'Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
             <button
               key={k}
               disabled={busy}
@@ -316,14 +331,16 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
           clear={clear}
         />
       )}
-      {tab === 'Fonti' && <Sources book={book} services={services} />}
-      {!enabled && !examples && (tab === 'Opportunità' || tab === 'Bilanci') && (
+      {tab === 'Fonti' && <Sources book={book} services={services} explore={() => setTab('Radar')} />}
+      {!enabled && !examples && ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && (
         <section className="panel pad source-plan">
           <h2>{tab} · EODHD</h2>
           <p>
             {tab === 'Bilanci'
               ? 'I bilanci richiedono Fundamentals.'
-              : 'La selezione per multipli richiede Screener.'}{' '}
+              : tab === 'Radar'
+                ? 'Gli storici richiedono la chiave EODHD nella versione privata.'
+                : 'La selezione per multipli richiede Screener.'}{' '}
             Puoi già cercare società e consultare i tuoi titoli.
           </p>
           <button className="secondary" onClick={() => setTab('Titoli')}>
@@ -334,18 +351,18 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
           </button>
         </section>
       )}
-      {examples && tab !== 'Titoli' && tab !== 'Fonti' && tab !== 'Mondo' && (
+      {examples && tab !== 'Titoli' && tab !== 'Fonti' && tab !== 'Mondo' && tab !== 'Radar' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
         </p>
       )}
-      {(enabled || examples) && (tab === 'Opportunità' || tab === 'Bilanci') && saved.length > 0 && (
+      {(enabled || examples) && ['Opportunità', 'Bilanci', 'Radar'].includes(tab) && saved.length > 0 && (
         <div className="watchlist">
           <Bookmark size={15} />{' '}
           {saved.map((c) => (
             <span key={c}>
-              <button disabled={busy} onClick={() => run('report', c)}>
+              <button disabled={busy} onClick={() => (tab === 'Radar' ? selectRadar([c]) : run('report', c))}>
                 {c}
               </button>
               <button aria-label={'Rimuovi ' + c} onClick={() => toggle(c)}>
@@ -359,6 +376,17 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
         <p role="alert" className="error">
           {error}
         </p>
+      )}
+      {(enabled || examples) && tab === 'Radar' && (
+        <MarketRadar
+          key={radar?.join(':')}
+          initial={radar}
+          codes={codes}
+          saved={saved}
+          toggle={toggle}
+          demo={examples}
+          report={(code) => void run('report', code)}
+        />
       )}
       {(enabled || examples) && tab === 'Opportunità' && (
         <section className="panel pad">
@@ -533,7 +561,20 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear, in
               possono essere in una valuta diversa dalla quotazione.
             </p>
           )}
-          {report && <Statements data={report} />}
+          {report && (
+            <>
+              <button
+                className="secondary"
+                onClick={() => {
+                  selectRadar([report.code])
+                  setTab('Radar')
+                }}
+              >
+                Storico e notizie · {report.code} <ArrowUpRight size={16} />
+              </button>
+              <Statements data={report} />
+            </>
+          )}
         </>
       )}
       {tab === 'Quotazioni' && <FeedPanel {...{ book, feed, enabled }} />}
@@ -544,7 +585,7 @@ export function Markets(props: MarketProps) {
   return (
     <div className="markets">
       <Explorer
-        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}`}
+        key={`${props.services.market}:${props.services.institutional}:${props.services.lseg}:${props.focus?.item.symbol}:${props.focus?.link}:${props.radarCodes?.join(':')}`}
         {...props}
       />
     </div>

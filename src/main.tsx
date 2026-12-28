@@ -46,6 +46,7 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { listing } from './market'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
@@ -226,6 +227,7 @@ function App({ first }: { first: Book }) {
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [radarCodes, setRadarCodes] = useState<string[]>()
   const [shock, setShock] = useState<{ sector: string; move: number }>()
   const [valuation, setValuation] = useState<string>()
   const [macroKey, setMacroKey] = useState<string>()
@@ -243,6 +245,7 @@ function App({ first }: { first: Book }) {
     setShock(undefined)
     setValuation(undefined)
     setMacroKey(undefined)
+    setRadarCodes(undefined)
     if (i === 7) setMarketTab(tab)
     show(null)
     // Wait for the dialog to restore focus before positioning the new page on iOS.
@@ -471,6 +474,13 @@ function App({ first }: { first: Book }) {
               }}
               macro={() => go(4)}
               analyst={() => go(8)}
+              radar={(selected, peer) => {
+                go(7, 'Radar')
+                if (!book.demo) {
+                  const ticker = (s: Position) => feed.active?.mapping[s.id] ?? listing(s)
+                  setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
+                }
+              }}
               trade={(s) => {
                 setSymbol(s.id)
                 show('Operazione')
@@ -544,6 +554,7 @@ function App({ first }: { first: Book }) {
         {page === 7 && (
           <Markets
             initialTab={marketTab}
+            radarCodes={radarCodes}
             book={book}
             feed={feed}
             services={access}
