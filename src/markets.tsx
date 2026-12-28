@@ -20,7 +20,8 @@ import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
 import type { Strategy } from './opportunities'
 import { ReportCheck } from './reportCheck'
-import type { Pair } from './reconciliation'
+import { counterpart, type Pair } from './reconciliation'
+import { StatementMap } from './statementMap'
 import { emptyTrial, EulerTrial, type Trial } from './eulerTrial'
 import { canRecover, prioritizedReport, screenPriority } from './sourcePriority'
 import { Modal } from './forms'
@@ -159,6 +160,7 @@ function Statements({
         </p>
       ) : null}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
+      {!demo && <StatementMap reports={pair ? [data, counterpart(data, pair)!] : [data]} />}
       <div className="statusrow">
         <div className="tabs">
           {['Trimestri', 'Esercizi'].map((label, i) => (
@@ -394,6 +396,12 @@ function Explorer({
           pendingReport.current = controller
           const result = await prioritizedReport(code, services, controller.signal)
           if (result.pair) savePair?.(result.pair)
+          else
+            setPairs((old) => {
+              const next = { ...old }
+              delete next[code]
+              return next
+            })
           setReportNote(result.note ?? '')
           show(result.report)
         }
@@ -829,11 +837,11 @@ function Explorer({
           </div>
           {!examples && (
             <p>
-              {enabled ? 'Una richiesta EODHD.' : ''}{' '}
-              {eulerpool &&
-                (enabled
-                  ? 'Se i dati sono assenti, datati o incompleti, priorità a Eulerpool: fino a 4 richieste aggiuntive.'
-                  : 'Eulerpool · fino a 4 richieste.')}{' '}
+              {enabled && eulerpool
+                ? 'Prima Eulerpool in Europa, EODHD negli USA. Se necessario interviene l’altra fonte: fino a 4 richieste Eulerpool e una EODHD.'
+                : enabled
+                  ? 'Una richiesta EODHD.'
+                  : 'Eulerpool · fino a 4 richieste.'}{' '}
               Solo identificativi del titolo. Suffissi: {Object.keys(venues).join(', ')}.
             </p>
           )}

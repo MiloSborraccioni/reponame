@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ScanLine } from 'lucide-react'
 import { dateLabel, fmt } from './book'
+import { StatementMap } from './statementMap'
 import { auditInstrument, type Instrument } from './portfolioAudit'
 import type { Quotes } from './quotes'
 
@@ -133,20 +134,11 @@ export function AuditPanel({
                   </small>
                 ))}
                 {r.comparison?.reason && <small>{r.comparison.reason}</small>}
-                {r.comparison?.values && (
-                  <details>
-                    <summary>
-                      Voci comuni · {r.comparison.date} · {r.comparison.currency}
-                      <ChevronDown />
-                    </summary>
-                    {r.comparison.values.map((v) => (
-                      <small key={v.label} className={v.gap != null && v.gap > 2 ? 'amber' : ''}>
-                        {v.label} · EODHD {v.first == null ? '—' : fmt(v.first)} · Eulerpool{' '}
-                        {v.second == null ? '—' : fmt(v.second)} ·{' '}
-                        {v.gap === null ? 'non confrontabile' : `scarto ${fmt(v.gap)}%`}
-                      </small>
-                    ))}
-                  </details>
+                {!r.conflict && item.isin && (
+                  <StatementMap
+                    reports={r.checks.flatMap((c) => (c.report ? [c.report] : []))}
+                    isin={item.isin}
+                  />
                 )}
               </>
             )}

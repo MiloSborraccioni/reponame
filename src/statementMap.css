@@ -1,0 +1,60 @@
+.fact-map {
+  margin-block: 12px;
+  border: 1px solid var(--line);
+  background: linear-gradient(115deg, #162c3d, #0d1726);
+  padding: 14px;
+  border-radius: 14px;
+  font-size: 13px;
+}
+.fact-map summary {
+  cursor: pointer;
+  color: var(--cyan);
+  font-weight: 600;
+}
+.fact-map select {
+  max-width: 100%;
+  margin-top: 12px;
+}
+.fact-map small {
+  display: block;
+  line-height: 1.45;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.fact-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 10px;
+  margin: 16px 0;
+  perspective: 640px;
+}
+.fact-tiles button {
+  display: block;
+  padding: 12px;
+  min-width: 0;
+  background: #142639;
+  border: 1px solid #30445c;
+  border-radius: 12px;
+  box-shadow: 0 3px #071320;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.fact-tiles button b {
+  display: block;
+  margin-top: 8px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.fact-tiles button[aria-pressed='true'] {
+  background: #163a42;
+  border-color: var(--cyan);
+  box-shadow: 0 5px #0a2029;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fact-tiles button {
+    transition: transform 0.25s;
+  }
+  .fact-tiles button[aria-pressed='true'] {
+    transform: rotateX(6deg) translateY(-3px);
+  }
+}

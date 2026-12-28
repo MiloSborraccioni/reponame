@@ -1,7 +1,7 @@
 import { marketDate, validCode, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
 import { reconcile } from './reconciliation.ts'
-import { reportGap } from './sourcePriority.ts'
+import { preferEuler, reportGap } from './sourcePriority.ts'
 import { validIsin } from './isin.ts'
 
 export type Instrument = { code: string; name: string; isin?: string; currency: string }
@@ -16,7 +16,7 @@ export async function auditInstrument(item: Instrument, signal: AbortSignal) {
   const day = marketDate(code, Date.now())
   const checks: Check[] = []
   let stop = false
-  for (const euler of code.endsWith('.US') ? [false, true] : [true, false]) {
+  for (const euler of [preferEuler(code), !preferEuler(code)]) {
     signal.throwIfAborted()
     const source = euler ? 'Eulerpool' : 'EODHD'
     try {
