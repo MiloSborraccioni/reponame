@@ -73,6 +73,7 @@
 .pulse button > .pulse-ring {
   width: 43px;
   height: auto;
+  stroke-width: 5;
 }
 .pulse button > .pulse-bars {
   width: 68px;
