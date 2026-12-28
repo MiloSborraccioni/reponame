@@ -19,14 +19,12 @@ import {
   type Analysis,
   type Book,
   type Position,
-  type Thesis,
   fmt,
   dateLabel,
   eur,
   pct,
   signed,
   stress,
-  today,
   tone,
   total,
 } from './book'
@@ -49,6 +47,7 @@ import { HistoryJournal } from './lotHistory'
 import { ThesisDeck } from './thesisDeck'
 import { ShockFlow } from './shockFlow'
 import { Replay } from './journalReplay'
+import { flag } from './priorities'
 import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
@@ -66,14 +65,6 @@ export function Instrument({ s, showDate = false }: { s: Position; showDate?: bo
       </b>
     </div>
   )
-}
-export function flag(s: Position, t?: Thesis) {
-  if (!t) return ''
-  if (t.state === 'Invalidata' || t.state === 'In revisione') return t.state
-  if (t.floor && s.price <= Number(t.floor.replace(',', '.'))) return 'Soglia inferiore raggiunta'
-  if (t.target && s.price >= Number(t.target.replace(',', '.'))) return 'Obiettivo raggiunto'
-  if (t.review && t.review <= today()) return 'Revisione in scadenza'
-  return ''
 }
 export function Alerts({ book, stats, open }: { book: Book; stats: Analysis; open: (s: Position) => void }) {
   const entries = stats.rows.filter((s) => flag(s, book.theses[s.id]))
