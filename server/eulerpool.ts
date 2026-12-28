@@ -11,7 +11,7 @@ import {
   type Report,
 } from '../src/market.ts'
 import { eulerDirectory, type Equity } from './directory.ts'
-import { recoverObservation, ProviderError } from './eod.ts'
+import { estimated, historicalRow, recoverObservation, ProviderError } from './eod.ts'
 import { opportunities, rules } from '../src/opportunities.ts'
 
 type Row = Record<string, unknown>
@@ -279,12 +279,14 @@ export async function eulerClose(code: string): Promise<{ price: number; date: s
 function metricsFor(item: Equity, raw: unknown) {
   const metrics = row(raw)
   verifyIdentity(metrics, item)
-  if (metrics.isin !== item.isin || metrics.currency !== item.currency) return null
+  if (metrics.isin !== item.isin || metrics.currency !== item.currency || estimated(metrics)) return null
+  const valuation = historicalRow(metrics.valuation)
+  const perShare = historicalRow(metrics.perShare)
   return {
-    pe: number(row(metrics.valuation).pe),
-    cap: million(row(metrics.valuation).marketCap),
-    eps: number(row(metrics.perShare).eps),
-    yieldPct: number(row(metrics.perShare).dividendYield),
+    pe: number(valuation.pe),
+    cap: million(valuation.marketCap),
+    eps: number(perShare.eps),
+    yieldPct: number(perShare.dividendYield),
   }
 }
 
@@ -301,15 +303,18 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   const last = sessions[0]
   if (
     sessions.length !== 6 ||
-    sessions.some((r) => r.final !== true || r.currency !== 'EUR' || !positive(r.adjusted_close)) ||
+    sessions.some(
+      (r) => estimated(r) || r.final !== true || r.currency !== 'EUR' || !positive(r.adjusted_close),
+    ) ||
     (start === 1 && sorted[0].date === last.date) ||
     new Set(sessions.map((r) => r.date)).size !== 6 ||
     sorted[start + 6]?.date === sessions[5].date ||
     Date.parse(last.date) - Date.parse(sessions[5].date) > 10 * dayMs
   )
     throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR sul listino.')
-  const price = number(last.close === undefined ? last.adjusted_close : last.close)
-  if (!price || price < 0) throw new EulerError('Prezzo di chiusura non valido.')
+  // Only the manual close diagnostic uses the unadjusted price.
+  if (last.close != null && !positive(last.close)) throw new EulerError('Prezzo di chiusura non valido.')
+  const price = Number(last.adjusted_close)
   return {
     code: directoryCode(item),
     isin: item.isin,
@@ -320,28 +325,8 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
     cap,
     eps,
     yieldPct,
-    week: (Number(last.adjusted_close) / Number(sessions[5].adjusted_close) - 1) * 100,
+    week: (price / Number(sessions[5].adjusted_close) - 1) * 100,
   }
-}
-
-function estimated(r: Row) {
-  const flags = [
-    r.estimated,
-    r.estimate,
-    r.isEstimate,
-    r.isEstimated,
-    r.forecast,
-    r.isForecast,
-    r.is_estimate,
-    r.is_estimated,
-    r.is_forecast,
-  ]
-  return (
-    flags.some((v) => v === true || v === 1 || (typeof v === 'string' && /^(true|1|yes)$/i.test(v))) ||
-    [r.type, r.status, r.periodType].some(
-      (v) => typeof v === 'string' && /estimate|forecast|projection/i.test(v),
-    )
-  )
 }
 
 type Statement = Row & { period: string }

@@ -4,7 +4,7 @@ import { validIsin } from './isin.ts'
 import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
 import { missingSector, opportunities, type Idea } from './opportunities.ts'
-import { modelLimit, reviewOpportunity } from './opportunityReview.ts'
+import { modelLimit, reviewOpportunity, validPeriodDates } from './opportunityReview.ts'
 import type { Pair } from './reconciliation.ts'
 
 export const incompleteScreen = new Set(['missing', 'invalid', 'stale', 'duplicate', 'peers'])
@@ -34,7 +34,7 @@ export function screenPriority(
 
 function previous(periods: Period[]) {
   const matches = priorYear(periods[0].date, periods)
-  if (matches.length === 1 && periods[1]?.date !== periods[0].date) return matches[0]
+  if (matches.length === 1 && periods.slice(1).every((p) => p.date < periods[0].date)) return matches[0]
 }
 
 export function reportGap(report: Report, day: string) {
@@ -55,14 +55,10 @@ export function reportGap(report: Report, day: string) {
   if (periods.some((p) => p.currency !== currency)) return 'valuta non confrontabile'
   const age = (date: string) => (Date.parse(day) - Date.parse(date)) / 86400000
   if (
+    !calendarDate(day) ||
     !calendarDate(report.asOf) ||
     report.asOf > day ||
-    periods.some(
-      (p) =>
-        !calendarDate(p.date) ||
-        p.date > report.asOf ||
-        (p.filed !== null && (!calendarDate(p.filed) || p.filed < p.date || p.filed > day)),
-    ) ||
+    periods.some((p) => !validPeriodDates(p, report.asOf)) ||
     age(current.date) > 550 ||
     age(latest.date) > 210
   )
