@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import type WebSocket from 'ws'
 import { POST } from '../api/live.ts'
 import { liveResponse } from '../server/live.ts'
-import { recentTicks, tradeFor, wireSymbol } from '../src/liveData.ts'
+import { allowedCodes, euroDollar, freshFx, recentTicks, tradeFor, wireSymbol } from '../src/liveData.ts'
 import { analyze, makeBook } from '../src/book.ts'
 import { markedBook } from '../src/market.ts'
 
@@ -91,6 +91,41 @@ class Socket extends EventEmitter {
     this.closed = true
   }
 }
+test('il cambio occupa un solo posto nella diretta e non è un titolo per il recupero al minuto', () => {
+  const codes = Array.from({ length: 49 }, (_, i) => `T${i}.US`)
+  assert.ok(allowedCodes([...codes, 'EURUSD'], true))
+  assert.ok(!allowedCodes([...codes, 'EURUSD']))
+  assert.ok(!allowedCodes([...codes, 'EURUSD', 'PRY.MI'], true))
+  assert.ok(!allowedCodes(['USDJPY'], true))
+  const now = Date.now()
+  const row = { s: 'EURUSD', a: 1.2, b: 1.1, t: now }
+  const tick = euroDollar(row, now)!
+  assert.equal(tick.rate, 1.15)
+  assert.ok(freshFx(tick, now + 900000))
+  assert.ok(!freshFx(tick, now + 900001))
+  for (const edit of [{ s: 'USDEUR' }, { a: 1 }, { b: 0 }, { b: NaN }, { a: '1.2' }, { t: now + 4000 }])
+    assert.equal(euroDollar({ ...row, ...edit }, now), undefined)
+})
+test('EUR/USD: il cambio ha un canale separato, non entra tra i prezzi azionari', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  const socket = new Socket()
+  const controller = new AbortController()
+  const response = liveResponse(['EURUSD'], 'fixture', controller.signal, (url) => {
+    assert.equal(url.pathname, '/ws/forex')
+    return socket as unknown as WebSocket
+  })
+  socket.emit('open')
+  assert.equal(JSON.parse(socket.sent).symbols, 'EURUSD')
+  const time = Date.now()
+  socket.emit('message', JSON.stringify({ s: 'EURUSD', a: 1.2, b: 1.1, t: time }))
+  t.mock.timers.tick(1000)
+  controller.abort()
+  const events = (await response.text())
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  assert.deepEqual(events, [{ kind: 'pulse' }, { kind: 'fx', tick: { rate: 1.15, timestamp: time } }])
+})
 test('sessione limitata: rinnovo esplicito a scadenza, mai dopo la revoca', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
   for (const abort of [false, true]) {

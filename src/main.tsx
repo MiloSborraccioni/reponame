@@ -442,7 +442,7 @@ function App({ first }: { first: Book }) {
   const day = today()
   const plan = useMemo(() => agenda(stats.rows, book.theses, day), [stats, book.theses, day])
   const count = plan.active
-  const view = { book, stats, open },
+  const view = { book: visibleBook, stats, open },
     props = { book, commit }
   return (
     <div className={`studio${compact ? ' rail-closed' : ''}`}>
@@ -633,7 +633,7 @@ function App({ first }: { first: Book }) {
                 Solo prezzi entro 15 minuti · {freshRows.length}/{stats.rows.length}
               </b>
               <small>
-                Controvalore parziale a cambio fisso.{' '}
+                Controvalore parziale.{' '}
                 {feed.marked
                   ? 'Il totale misto sotto include anche posizioni di archivio.'
                   : 'I valori sotto sono di archivio, non intraday.'}
@@ -785,7 +785,8 @@ function App({ first }: { first: Book }) {
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale
           </button>
           <button onClick={() => show('Dati')}>
-            EUR/USD {fmt(book.fx, 4)} · {dateLabel(book.fxDate)} <ArrowUpRight size={13} />
+            EUR/USD {fmt(visibleBook.fx, 4)} ·{' '}
+            {feed.marked && feed.fx ? 'EODHD intraday' : dateLabel(book.fxDate)} <ArrowUpRight size={13} />
           </button>
         </footer>
       </main>
@@ -882,9 +883,9 @@ function App({ first }: { first: Book }) {
                 distinte dal risultato rispetto al costo medio.
               </p>
               <p>
-                <b>Cambio.</b> 1 EUR = {fmt(book.fx, 4)} USD · {dateLabel(book.fxDate)}. Carico e quotazione
-                convertiti allo stesso cambio. Il risultato non include la variazione del dollaro dalla data
-                di acquisto.
+                <b>Cambio.</b> 1 EUR = {fmt(visibleBook.fx, 4)} USD · {dateLabel(visibleBook.fxDate)}
+                {feed.marked && feed.fx ? ' · medio EODHD' : ' · registro'}. Carico e quotazione convertiti
+                allo stesso cambio. Il risultato non include la variazione del dollaro dalla data di acquisto.
               </p>
               <p>
                 <b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni

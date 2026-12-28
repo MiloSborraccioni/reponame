@@ -167,6 +167,7 @@ export type Feed = {
   id: string
   mapping: QuoteMap
   intraday?: boolean
+  forex?: boolean
   allowLocal?: boolean
   selectedOnly?: boolean
   suspended?: boolean
@@ -182,6 +183,7 @@ function matchesFeed(book: Book, feed: Feed) {
     feed.id !== feedIdentity(book.stocks) ||
     (feed.allowLocal !== undefined && typeof feed.allowLocal !== 'boolean') ||
     !feed.mapping ||
+    (feed.forex === true && (feed.intraday !== true || Object.keys(feed.mapping).length >= maxTickers)) ||
     (feed.intraday !== true && Object.keys(feed.mapping).length > 15) ||
     !validMapping(book, feed.mapping, feed.allowLocal === true && feed.selectedOnly === true)
   )
@@ -213,6 +215,7 @@ export function reconcileFeed(previous: Book, book: Book, feed: Feed | null): Fe
       const mapping = { ...feed.mapping }
       delete mapping[sale.symbol]
       const narrowed = { ...feed, id: feedIdentity(survivors), mapping }
+      if (narrowed.forex && !survivors.some((s) => s.currency === 'USD')) delete narrowed.forex
       if (matchesFeed(book, narrowed)) return narrowed
     }
   }

@@ -1,22 +1,51 @@
-import { maxTickers, quoteDate, validCode, type Quote } from './market.ts'
+import { intradayLimit, maxTickers, quoteDate, validCode, type Quote } from './market.ts'
 
 export type Region = 'eu' | 'us'
 export const regionOf = (code: string): Region => (code.endsWith('.US') ? 'us' : 'eu')
+export type Channel = Region | 'forex'
+export const channelOf = (code: string): Channel => (code === 'EURUSD' ? 'forex' : regionOf(code))
 export const wireSymbol = (code: string) => (regionOf(code) === 'us' ? code.slice(0, -3) : code)
+export type FxTick = { rate: number; timestamp: number }
 export type LiveEvent =
-  | { kind: 'ready'; region: Region }
-  | { kind: 'error'; region: Region; message: string }
+  | { kind: 'ready'; region: Channel }
+  | { kind: 'error'; region: Channel; message: string }
+  | { kind: 'fx'; tick: FxTick }
   | { kind: 'ticks'; quotes: Quote[] }
   | { kind: 'pulse' | 'renew' }
 
-export function allowedCodes(codes: unknown): codes is string[] {
+export function allowedCodes(codes: unknown, live = false): codes is string[] {
   return (
     Array.isArray(codes) &&
     codes.length > 0 &&
     codes.length <= maxTickers &&
-    codes.every(validCode) &&
+    codes.every((code) => validCode(code) || (live && code === 'EURUSD')) &&
     new Set(codes).size === codes.length
   )
+}
+
+export function freshFx(tick: FxTick, now: number) {
+  return (
+    Number.isFinite(tick.rate) &&
+    tick.rate > 0 &&
+    Number.isSafeInteger(tick.timestamp) &&
+    tick.timestamp <= now + 3000 &&
+    now - tick.timestamp <= intradayLimit
+  )
+}
+
+// Indicative conversion only, not an executable price or a ledger rate.
+export function euroDollar({ s, a, b, t }: Record<string, unknown>, now: number) {
+  if (
+    s !== 'EURUSD' ||
+    typeof t !== 'number' ||
+    typeof a !== 'number' ||
+    typeof b !== 'number' ||
+    b <= 0 ||
+    b > a
+  )
+    return
+  const tick = { rate: (a + b) / 2, timestamp: t }
+  if (freshFx(tick, now)) return tick
 }
 
 // Membership in the correct channel is essential: a plain US symbol is not

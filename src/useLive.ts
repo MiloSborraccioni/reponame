@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { recentTicks, regionOf, type LiveEvent, type Region } from './liveData'
+import { channelOf, freshFx, recentTicks, type FxTick, type LiveEvent, type Channel } from './liveData'
 import { intradayLimit, type Feed, type Quote } from './market'
 
-type State = { ticks: Quote[]; status: Partial<Record<Region, string>>; error?: string }
+type State = { ticks: Quote[]; fx?: FxTick; status: Partial<Record<Channel, string>>; error?: string }
 const empty: State = { ticks: [], status: {} }
 const unavailable = 'Diretta interrotta. Controlla la rete e riprova.'
 
@@ -43,6 +43,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       return
     }
     const codes = Object.values(active.mapping)
+    if (active.forex === true) codes.push('EURUSD')
     set(empty)
     const rejected: State['status'] = {}
     let current: AbortController | undefined
@@ -55,6 +56,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
       pause()
       if (document.hidden || !navigator.onLine) {
         set((s) => ({
+          ...s,
           ticks: recentTicks(codes, s.ticks, Date.now()),
           status: { ...rejected },
           error: 'In pausa · torna in primo piano con la rete attiva.',
@@ -62,7 +64,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
         return
       }
       const controller = (current = new AbortController())
-      const healthy = new Set<Region>()
+      const healthy = new Set<Channel>()
       set((s) => ({ ...s, error: undefined }))
       try {
         while (!controller.signal.aborted) {
@@ -70,7 +72,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
             set({ ...empty, error: 'Consenso non disponibile. Riconferma i ticker.' })
             return
           }
-          const selected = codes.filter((c) => !rejected[regionOf(c)])
+          const selected = codes.filter((c) => !rejected[channelOf(c)])
           if (!selected.length) return
           healthy.clear()
           let renew = false
@@ -86,17 +88,22 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
               set((s) => ({
                 ...s,
                 status: { ...s.status, [region]: event.kind === 'ready' ? 'Connesso' : event.message },
-                ticks: s.ticks.filter((q) => !rejected[regionOf(q.code)]),
+                ticks: s.ticks.filter((q) => !rejected[channelOf(q.code)]),
+                fx: rejected.forex ? undefined : s.fx,
               }))
+            }
+            if (event.kind === 'fx' && selected.includes('EURUSD') && freshFx(event.tick, Date.now())) {
+              healthy.add('forex')
+              set((s) => (s.fx && s.fx.timestamp > event.tick.timestamp ? s : { ...s, fx: event.tick }))
             }
             if (event.kind === 'ticks') {
               const now = Date.now()
-              for (const q of event.quotes) healthy.add(regionOf(q.code))
+              for (const q of event.quotes) healthy.add(channelOf(q.code))
               set((s) => ({ ...s, ticks: recentTicks(selected, [...s.ticks, ...event.quotes], now) }))
             }
           })
-          if (controller.signal.aborted || selected.every((c) => rejected[regionOf(c)])) return
-          if (!renew || !selected.some((c) => healthy.has(regionOf(c)) && !rejected[regionOf(c)]))
+          if (controller.signal.aborted || selected.every((c) => rejected[channelOf(c)])) return
+          if (!renew || !selected.some((c) => healthy.has(channelOf(c)) && !rejected[channelOf(c)]))
             throw Error(unavailable)
         }
       } catch (err) {
@@ -112,7 +119,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     }
     const timer = setInterval(() => {
       const now = Date.now()
-      if (current && now - heartbeat > 16000 && codes.some((c) => !rejected[regionOf(c)])) {
+      if (current && now - heartbeat > 16000 && codes.some((c) => !rejected[channelOf(c)])) {
         pause()
         set((s) => ({
           ...s,

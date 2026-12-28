@@ -7,6 +7,7 @@ import {
   intradayLimit,
   intradayQuote,
   maxTickers,
+  marketDate,
   priceSource,
   listing,
   listingVenue,
@@ -23,7 +24,7 @@ import {
 import { CoveragePanel } from './coveragePanel'
 import { marketData, minutes } from './marketData'
 import { useLive } from './useLive'
-import { regionOf } from './liveData'
+import { freshFx, regionOf } from './liveData'
 
 const sessionKey = 'meridian.feed.v1'
 function savedFeed() {
@@ -50,6 +51,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   const feed = useMemo(() => reconcileFeed(session.book, book, session.feed), [session, book])
   const changed = !book.demo && !!feed?.suspended
   const active = enabled && !book.demo && !changed ? feed : null
+  const hasUsd = book.stocks.some((s) => s.currency === 'USD')
   const live = useLive(active, savedFeed)
   const [recovered, recover] = useState<{ feed: Feed; quote: Quote }[]>([])
   // Radar still needs suggestions for every holding. Only active.mapping may be sent automatically.
@@ -97,7 +99,14 @@ export function useQuotes(book: Book, enabled: boolean) {
     )
       return
     const config = mapping
-      ? { id: feedIdentity(book.stocks), mapping, allowLocal, selectedOnly: allowLocal, intraday: true }
+      ? {
+          id: feedIdentity(book.stocks),
+          mapping,
+          allowLocal,
+          selectedOnly: allowLocal,
+          intraday: true,
+          forex: hasUsd && Object.keys(mapping).length < maxTickers,
+        }
       : null
     try {
       if (config) localStorage.setItem(sessionKey, JSON.stringify(config))
@@ -219,6 +228,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     observations.set(tick.code, tick)
   }
   const quotes = [...observations.values()]
+  const fx = active?.forex && live.fx && freshFx(live.fx, now) ? live.fx : undefined
   // Expire or relabel each price at its own source timestamp, even with no
   // incoming messages. Re-evaluate immediately when a throttled tab returns.
   useEffect(() => {
@@ -227,6 +237,7 @@ export function useQuotes(book: Book, enabled: boolean) {
       q.timestamp + intradayLimit + 1,
       ...(q.source === 'Cboe' ? [q.timestamp + 60001] : []),
     ])
+    if (fx) deadlines.push(fx.timestamp + intradayLimit + 1)
     const next = Math.min(...deadlines.filter((t) => t > now))
     const refresh = () => setTime(Date.now())
     const timer = Number.isFinite(next) ? setTimeout(refresh, Math.max(1, next - Date.now())) : undefined
@@ -235,9 +246,10 @@ export function useQuotes(book: Book, enabled: boolean) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [active, quotes, now])
+  }, [active, quotes, now, fx])
   const missing = [...codes].filter((code) => !observations.has(code))
-  const marked = active ? markedBook(book, active.mapping, quotes, now, active.allowLocal) : null
+  const converted = fx ? { ...book, fx: fx.rate, fxDate: marketDate('EURUSD', fx.timestamp) } : book
+  const marked = active ? markedBook(converted, active.mapping, quotes, now, active.allowLocal) : null
   const used = quotes.filter((q) => marked && !marked.local.includes(q.code))
   const prints = used.filter((q) => q.source === 'Cboe' && now - q.timestamp <= 60000)
   const oldest = Math.min(...used.map((q) => q.timestamp))
@@ -250,6 +262,10 @@ export function useQuotes(book: Book, enabled: boolean) {
         prints.length > 0 && `Diretta ${prints.length}/${book.stocks.length}`,
         sources,
         `da ${clock(oldest)} (Roma)`,
+        hasUsd &&
+          (fx
+            ? `EUR/USD medio ${fmt(fx.rate, 5)} · EODHD ${clock(fx.timestamp)} Roma`
+            : `Cambio di archivio del ${dateLabel(book.fxDate)}`),
         marked.traded && 'Operazioni recenti: P/L di seduta non ricostruibile',
       ]
         .filter(Boolean)
@@ -260,6 +276,7 @@ export function useQuotes(book: Book, enabled: boolean) {
         dateLabel(book.quoteDate ?? book.asOf)
   return {
     marked,
+    fx,
     active,
     live,
     recover: (quote: Quote) => {
@@ -368,6 +385,12 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
             Scambi Cboe Europe e EDGX USA. Diretta entro 60 secondi; fino a 15 minuti mostriamo l’ultimo
             scambio con orario. Fuori seduta: sola lettura. Non è il book del broker.
           </p>
+          {feed.active?.forex && (
+            <small>
+              EUR/USD · {live.status.forex ?? 'In attesa'}
+              {feed.fx && ` · ${fmt(feed.fx.rate, 5)} · ${clock(feed.fx.timestamp)} Roma`}
+            </small>
+          )}
           {live.running &&
             (live.error ? (
               <p className="amber" role="status">
@@ -418,8 +441,11 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
       <p>
         Con l’intraday attivo, a ogni apertura e solo in primo piano, inviamo a EODHD i ticker confermati
         (fino a 50, limite condiviso con le altre sessioni). Per quelli senza scambi recenti interroghiamo
-        anche i prezzi al minuto: fino a una richiesta per titolo ogni 2 minuti in orario di seduta. Cambio
-        EUR/USD del registro.
+        anche i prezzi al minuto: fino a una richiesta per titolo ogni 2 minuti in orario di seduta.
+        {book.stocks.some((s) => s.currency === 'USD') &&
+          (items.length < maxTickers
+            ? ' Con posizioni in dollari includiamo anche EUR/USD (1 simbolo). Usiamo il punto medio denaro/lettera entro 15 minuti, altrimenti il cambio datato del registro.'
+            : ' A 50 titoli si usa il cambio del registro. Selezionane al massimo 49 per includere EUR/USD.')}
       </p>
       {items.some(({ code }) => code?.endsWith('.MI')) && (
         <p>

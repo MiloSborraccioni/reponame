@@ -1,5 +1,13 @@
 import WebSocket from 'ws'
-import { regionOf, tradeFor, wireSymbol, type LiveEvent, type Region } from '../src/liveData.ts'
+import {
+  channelOf,
+  euroDollar,
+  tradeFor,
+  wireSymbol,
+  type FxTick,
+  type LiveEvent,
+  type Channel,
+} from '../src/liveData.ts'
 import type { Quote } from '../src/market.ts'
 
 function failure(status: number) {
@@ -25,7 +33,8 @@ export function liveResponse(
       maxPayload: 32768,
     }),
 ) {
-  const sockets = new Map<Region, WebSocket>()
+  const sockets = new Map<Channel, WebSocket>()
+  let fx: FxTick | undefined
   const latest = new Map<string, Quote>()
   const encoder = new TextEncoder()
   let stop: () => void
@@ -38,8 +47,10 @@ export function liveResponse(
       let idle = 0
       const flush = setInterval(() => {
         if ((controller.desiredSize ?? 0) <= 0) return
-        if (latest.size) {
-          send({ kind: 'ticks', quotes: [...latest.values()] })
+        if (latest.size || fx) {
+          if (latest.size) send({ kind: 'ticks', quotes: [...latest.values()] })
+          if (fx) send({ kind: 'fx', tick: fx })
+          fx = undefined
           latest.clear()
           idle = 0
         } else if (++idle >= 5) {
@@ -66,8 +77,8 @@ export function liveResponse(
       if (signal.aborted) return finish()
       signal.addEventListener('abort', abort, { once: true })
       send({ kind: 'pulse' })
-      for (const region of ['eu', 'us'] as const) {
-        const symbols = new Map(codes.filter((c) => regionOf(c) === region).map((c) => [wireSymbol(c), c]))
+      for (const region of ['eu', 'us', 'forex'] as const) {
+        const symbols = new Map(codes.filter((c) => channelOf(c) === region).map((c) => [wireSymbol(c), c]))
         if (!symbols.size) continue
         // The upstream requires its token in the WSS handshake. Never forward
         // its URL, headers, error text or close reason to the browser or logs.
@@ -83,6 +94,7 @@ export function liveResponse(
         sockets.set(region, socket)
         function fail(status = 0) {
           if (ended || !sockets.delete(region)) return
+          if (region === 'forex') fx = undefined
           for (const code of symbols.values()) latest.delete(code)
           send({ kind: 'error', region, message: failure(status) })
           socket.terminate()
@@ -105,6 +117,11 @@ export function liveResponse(
             const status = Number(row.status_code ?? row.status)
             if (status >= 400) return fail(status)
             if (status === 200) return send({ kind: 'ready', region })
+            if (region === 'forex') {
+              const tick = euroDollar(row, Date.now())
+              if (tick && (!fx || tick.timestamp >= fx.timestamp)) fx = tick
+              return
+            }
             const trade = tradeFor(symbols, row, Date.now())
             if (trade && trade.timestamp >= (latest.get(trade.code)?.timestamp ?? 0))
               latest.set(trade.code, trade)
