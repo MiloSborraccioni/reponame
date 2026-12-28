@@ -4,6 +4,7 @@ import { validIsin } from './isin.ts'
 import { listing } from './market.ts'
 import type { Idea } from './opportunities.ts'
 import { sectorModel } from './opportunityReview.ts'
+import { sectorProjection, sectorInputs, type SectorModel } from './opportunitySector.ts'
 
 const number = (text: string) =>
   /^-?\d+(?:[.,]\d+)?$/.test(text.trim()) ? Number(text.replace(',', '.')) : NaN
@@ -186,8 +187,126 @@ export function SectorChecks({ sector }: { sector: string }) {
             ))}
           </div>
           <small role="status">{manualThresholds(model, values)} Analisi parziale.</small>
+          <SectorValuation key={model} model={model} checks={values} />
         </>
       )}
+    </details>
+  )
+}
+
+function SectorValuation({ model, checks }: { model: SectorModel; checks: string[] }) {
+  const [form, set] = useState<Record<string, string>>({})
+  const projection = sectorProjection(model, form, checks)
+  return (
+    <details className="idea-lab">
+      <summary>Scenari di settore · valore attuale e distribuzioni</summary>
+      <small>
+        Valori per azione nella stessa valuta. Variazione del multiplo ±10% e di{' '}
+        {model === 'property'
+          ? 'crescita FFO e NAV netto delle distribuzioni'
+          : model === 'insurance'
+            ? 'combined ratio (in senso inverso)'
+            : 'ROE'}{' '}
+        ±2 punti. Le distribuzioni sono scontate alla fine di ogni anno.
+      </small>
+      <div className="idea-inputs">
+        {sectorInputs(model).map(({ key, label }) => (
+          <label key={key}>
+            {label}
+            <input
+              inputMode="decimal"
+              maxLength={14}
+              value={form[key] ?? ''}
+              onChange={(e) => set({ ...form, [key]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      {projection.error ? (
+        <small>{projection.error}</small>
+      ) : (
+        <>
+          {projection.capital !== undefined && (
+            <small>Solvency II sotto stress: {fmt(projection.capital)}%</small>
+          )}
+          {projection.paths?.map((path) => {
+            const r = path.history.at(-1)!
+            return (
+              <p key={path.name}>
+                {path.name} · {fmt(r.value)} ({pct(r.gap)})
+                {r.navValue !== undefined && ` · via NAV ${fmt(r.navValue)} (${pct(r.navGap!)})`}
+                <small>
+                  Distribuzioni incluse: {fmt(r.distributionsPV)}. Multiplo: {fmt(path.multiple)}×.
+                </small>
+              </p>
+            )
+          })}
+        </>
+      )}
+    </details>
+  )
+}
+
+export function CompareIdeas({ ideas }: { ideas: Idea[] }) {
+  const [form, set] = useState({ years: '5', discount: '9', growth: '5', multiple: '15' })
+  return (
+    <details className="fact-map">
+      <summary>Confronta le {ideas.length} tesi qualificate · ipotesi comuni</summary>
+      <small>
+        Stress test illustrativo sulla chiusura dello screener, non prezzi live né stime degli analisti. EPS
+        senza dividendi. Scenari ±5 punti di crescita e ±20% sul multiplo.
+      </small>
+      <div className="idea-inputs">
+        {(Object.keys(inputs) as (keyof typeof inputs)[]).map((key) => (
+          <label key={key}>
+            {inputs[key]}
+            <input
+              inputMode="decimal"
+              maxLength={10}
+              value={form[key]}
+              onChange={(e) => set({ ...form, [key]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {['Titolo', 'Crescita implicita', 'Prudente', 'Base', 'Espansivo'].map((t) => (
+                <th key={t}>{t}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ideas.map((i) => {
+              const paths = ideaScenarios(i, form)
+              const implied =
+                (100 + number(form.discount)) *
+                  (i.price / (i.eps! * number(form.multiple))) ** (1 / number(form.years)) -
+                100
+              return (
+                <tr key={i.code}>
+                  <td>
+                    {i.code}
+                    <small>{i.date}</small>
+                  </td>
+                  {paths.length && Number.isFinite(implied) ? (
+                    <>
+                      <td>{pct(implied)}</td>
+                      {paths.map((p) => (
+                        <td key={p.name}>{pct(p.gap)}</td>
+                      ))}
+                    </>
+                  ) : (
+                    <td colSpan={4}>Verifica i parametri</td>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </details>
   )
 }

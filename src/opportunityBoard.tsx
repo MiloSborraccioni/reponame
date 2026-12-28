@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
 import { analyze, dateLabel, fmt, pct, type Analysis, type Book } from './book'
-import { IdeaScenarios, portfolioFit, SectorChecks } from './opportunityTools'
+import { CompareIdeas, IdeaScenarios, portfolioFit, SectorChecks } from './opportunityTools'
 import { marketDate, validCode, venues, type Candidate, type Report } from './market'
 import { MarketError } from './marketData'
 import { Intraday } from './intraday'
-import { incompleteScreen, researchReport } from './sourcePriority'
+import { incompleteScreen, researchReport, preferEuler } from './sourcePriority'
 import { statementNote } from './statementNote'
 import { validIsin } from './isin'
 import { strategies } from './opportunityStrategies'
@@ -205,9 +205,8 @@ export function Opportunities({
         setProgress(`${code} · ${i + 1} di ${batch.length}`)
         try {
           const idea = ideas.find((i) => i.code === code)
-          const uncertain = !idea || !idea.isin || !validIsin(idea.isin) || !!checks[code]
-          const preferEuler = !!euler || (venue !== 'US' && !!savePair && uncertain)
-          const result = await researchReport(code, idea, preferEuler, !!savePair, asOf, queue.signal)
+          const firstEuler = !!euler || (!!savePair && preferEuler(code))
+          const result = await researchReport(code, idea, firstEuler, !!savePair, asOf, queue.signal)
           if (queue.signal.aborted) break
           const previous = checks[code]
           if (result.pair) savePair?.(result.pair)
@@ -598,23 +597,26 @@ export function Opportunities({
               )
             if (active === 'selected')
               return (
-                <div className="idea-grid">
-                  {selected.map(({ idea, review }, index) => (
-                    <Card
-                      key={`${idea.code}:${idea.isin}:${idea.date}:${idea.pe}`}
-                      idea={idea}
-                      holdings={holdings}
-                      review={review}
-                      rank={index + 1}
-                      source={
-                        demo
-                          ? undefined
-                          : `Prezzo ${idea.recoveredBy ?? (euler ? 'Eulerpool' : 'EODHD')} · Bilancio ${(checks[idea.code] as Report).source ?? 'EODHD'}`
-                      }
-                      {...actions}
-                    />
-                  ))}
-                </div>
+                <>
+                  {selected.length > 1 && <CompareIdeas ideas={selected.map((x) => x.idea)} />}
+                  <div className="idea-grid">
+                    {selected.map(({ idea, review }, index) => (
+                      <Card
+                        key={`${idea.code}:${idea.isin}:${idea.date}:${idea.pe}`}
+                        idea={idea}
+                        holdings={holdings}
+                        review={review}
+                        rank={index + 1}
+                        source={
+                          demo
+                            ? undefined
+                            : `Prezzo ${idea.recoveredBy ?? (euler ? 'Eulerpool' : 'EODHD')} · Bilancio ${(checks[idea.code] as Report).source ?? 'EODHD'}`
+                        }
+                        {...actions}
+                      />
+                    ))}
+                  </div>
+                </>
               )
             const items =
               active === 'pending' ? pending.map((idea) => ({ idea, issue: null, reason: null })) : rejected
