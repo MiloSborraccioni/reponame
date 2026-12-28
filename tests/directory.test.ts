@@ -2,6 +2,23 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { searchDirectory } from '../server/directory.ts'
 import { POST } from '../api/directory.ts'
+import { areas, byMic, places } from '../src/geography.ts'
+
+test('globo: listino e non domicilio, piazze distinte e copertura per area', () => {
+  const italy = searchDirectory('Ferrari', 0, '380')
+  assert.ok(italy.items.some((r) => r.symbol === 'RACE.MI' && r.mic === 'XMIL'))
+  assert.ok(italy.items.every((r) => ['XMIL', 'ETLX'].includes(r.mic)))
+  assert.ok(searchDirectory('Ferrari', 0, 'Nord America', 'XNYS').items.some((r) => r.symbol === 'RACE'))
+  assert.equal(searchDirectory('Ferrari', 0, '380', 'XNYS').total, 0)
+  assert.ok(searchDirectory('Toyota', 0, 'Asia orientale', 'XJPX').items.some((r) => r.symbol === '7203.T'))
+  const scopes = areas.map((name) => searchDirectory('', 0, name))
+  assert.equal(
+    scopes.reduce((n, r) => n + r.total, 0),
+    italy.size - 1,
+  ) // one listing has no MIC
+  assert.deepEqual(new Set(scopes.flatMap((r) => r.exchanges.map((e) => e.code))), new Set(byMic.keys()))
+  assert.equal(places.flatMap((p) => p.mics).length, byMic.size)
+})
 
 test('catalogo internazionale indipendente da demo, account dei fornitori e portafoglio', () => {
   for (const [term, symbol, isin] of [
@@ -45,6 +62,10 @@ test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’e
     { q: 'A'.repeat(81) },
     { q: 'Bank', position: 'test' },
     { q: 'Bank', offset: -1 },
+    { q: '', scope: '380', mic: 'XNYS' },
+    { q: '', scope: 'unknown' },
+    { q: 'Ferrari', mic: 'XMIL' },
+    { q: '', scope: ['380'] },
   ])
     assert.equal((await request(body)).status, 400)
   const response = await request({ q: 'Bank' })
@@ -54,4 +75,7 @@ test('ricerca privata: blocca il payload superfluo e non trasmette nulla all’e
   const second = await (await request({ q: 'Bank', offset: 24 })).json()
   assert.equal(second.total, first.total)
   assert.notDeepEqual(first.items, second.items)
+  const milan = await (await request({ q: '', scope: '380', mic: 'XMIL' })).json()
+  assert.equal(milan.items.length, 24)
+  assert.ok(milan.items.every((item: { mic: string }) => item.mic === 'XMIL'))
 })
