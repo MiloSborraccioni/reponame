@@ -1,4 +1,5 @@
-import { useState, type PointerEvent } from 'react'
+import { useId, useState, type PointerEvent } from 'react'
+import { ChevronsLeftRight, SlidersHorizontal } from 'lucide-react'
 import {
   type Book,
   type Position,
@@ -11,7 +12,9 @@ import {
   dateLabel,
 } from './book'
 import { Instrument } from './panels'
+import { valuationPaths } from './valuationPaths'
 import './trajectory.css'
+import './valuationPaths.css'
 
 const labels = {
   eps: 'Utile per azione',
@@ -19,6 +22,233 @@ const labels = {
   growth: 'Crescita EPS annua (%)',
   multiple: 'P/E a scadenza',
   discount: 'Tasso di sconto (%)',
+}
+
+const levers = [
+  { key: 'growth', label: 'Crescita', min: -90, max: 100, unit: '%' },
+  { key: 'multiple', label: 'P/E', min: 0.1, max: 500, unit: '×' },
+  { key: 'discount', label: 'Sconto', min: 0, max: 100, unit: '%' },
+] as const
+
+const colors = ['#ffba82', '#63eaff', '#ac99ff']
+const amount = (n: number) =>
+  n >= 1e6 || (n > 0 && n < 0.01) ? n.toExponential(2).replace('.', ',') : fmt(n)
+const yearX = (i: number) => 12 + (296 * i) / 19
+
+function ScenarioPaths({
+  s,
+  model,
+  emptyEPS,
+  update,
+}: {
+  s: Position
+  model: Assumptions
+  emptyEPS: boolean
+  update: (key: keyof Assumptions, value: number) => void
+}) {
+  const uid = useId()
+  const [focus, select] = useState(1)
+  const [future, showFuture] = useState(false)
+  const [lever, choose] = useState(0)
+  const measure = emptyEPS ? 'requiredEPS' : future ? 'exit' : 'value'
+  const title = emptyEPS ? 'EPS di pareggio' : future ? 'Prezzo futuro' : 'Valore attuale'
+  const paths = valuationPaths(model, s.price, measure)
+  if (!paths.length) return <p>Controlla le ipotesi qui sotto per tracciare gli scenari.</p>
+
+  const values = paths.flatMap((p) => p.points)
+  const low = Math.min(...values)
+  const high = Math.max(...values)
+  const y = (n: number) => 134 - (118 * (n - low)) / (high - low || 1)
+  const index = model.years - 1
+  const x = yearX(index)
+  const selected = paths[focus]
+  const horizon = `${model.years} ${model.years === 1 ? 'anno' : 'anni'}`
+  const active = levers[lever]
+  const adjust = (years: number) => update('years', Math.min(20, Math.max(1, years)))
+  function scrub(e: PointerEvent<SVGSVGElement>) {
+    const { left, width } = e.currentTarget.getBoundingClientRect()
+    const year = 1 + Math.round((((e.clientX - left) / width) * 320 - 12) / (yearX(1) - yearX(0)))
+    if (year !== model.years) adjust(year)
+  }
+  return (
+    <section className="vp-stage" aria-label="Scenari di valutazione">
+      <div className="vp-heading">
+        <div>
+          <small>
+            {title} · {s.currency}
+          </small>
+          <h2 style={{ color: colors[focus] }}>
+            {selected.name} · {amount(selected.points[index])}
+          </h2>
+        </div>
+        <b>{horizon}</b>
+      </div>
+      {!emptyEPS && (
+        <div className="vp-switch">
+          {['Valore attuale', 'Prezzo futuro'].map((name, i) => (
+            <button key={name} aria-pressed={future === !!i} onClick={() => showFuture(!!i)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <svg
+        className="vp-plot"
+        viewBox="0 0 320 178"
+        preserveAspectRatio="none"
+        role="slider"
+        tabIndex={0}
+        aria-label="Orizzonte di valutazione"
+        aria-valuemin={1}
+        aria-valuemax={20}
+        aria-valuenow={model.years}
+        aria-valuetext={`${horizon}, ${selected.name}, ${title} ${amount(selected.points[index])} ${s.currency}`}
+        onKeyDown={(e) => {
+          const steps: Record<string, number> = {
+            ArrowLeft: -1,
+            ArrowDown: -1,
+            ArrowRight: 1,
+            ArrowUp: 1,
+            PageDown: -5,
+            PageUp: 5,
+            Home: -20,
+            End: 20,
+          }
+          if (!(e.key in steps)) return
+          e.preventDefault()
+          adjust(model.years + steps[e.key])
+        }}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          scrub(e)
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e)
+        }}
+      >
+        <defs>
+          {colors.map((color, i) => (
+            <linearGradient key={color} id={`${uid}-surface-${i}`} x2="0" y2="1">
+              <stop stopColor={color} stopOpacity=".46" />
+              <stop offset="1" stopColor={color} stopOpacity=".02" />
+            </linearGradient>
+          ))}
+          <linearGradient id={`${uid}-beam`}>
+            <stop stopColor={colors[focus]} stopOpacity="0" />
+            <stop offset="1" stopColor={colors[focus]} stopOpacity=".26" />
+          </linearGradient>
+        </defs>
+        <g stroke="#70a3d338" strokeWidth=".7">
+          {[16, 55, 95, 134, 140, 148, 158].map((v) => (
+            <path key={v} d={`M12 ${v}H308`} strokeDasharray={v < 134 ? '2 4' : 'none'} />
+          ))}
+          {selected.points.map((_, i) => (
+            <path key={i} d={`M${yearX(i)} 158L${40 + (240 * i) / 19} 134`} />
+          ))}
+        </g>
+        <rect x={x - 12} y="5" width="12" height="153" fill={`url(#${uid}-beam)`} />
+        <path d={`M${x} 5V158`} stroke={colors[focus]} strokeWidth="1" />
+        {[0, 1, 2]
+          .filter((i) => i !== focus)
+          .concat(focus)
+          .map((i) => {
+            const points = paths[i].points
+            const curve = points.map((v, j) => `${yearX(j)},${y(v)}`).join(' ')
+            const color = colors[i]
+            const height = y(points[index])
+            return (
+              <g key={i} opacity={i === focus ? 1 : 0.78}>
+                <polygon
+                  points={`${curve} 308,153 12,153`}
+                  fill={`url(#${uid}-surface-${i})`}
+                  opacity={i === focus ? 1 : 0.4}
+                />
+                <polyline
+                  points={curve}
+                  transform="translate(0,5)"
+                  stroke={color}
+                  strokeWidth="1"
+                  opacity=".45"
+                  fill="none"
+                />
+                <polyline points={curve} stroke={color} strokeWidth="6" opacity=".18" fill="none" />
+                <polyline
+                  className="vp-edge"
+                  points={curve}
+                  pathLength={1}
+                  stroke={color}
+                  strokeWidth={i === focus ? 2.6 : 1.6}
+                  fill="none"
+                />
+                {points.map((v, j) => (
+                  <path key={j} d={`M${yearX(j)} ${y(v)}v5`} stroke={color} strokeWidth=".8" opacity=".75" />
+                ))}
+                <circle cx={x} cy={height} r={i === focus ? 9 : 6} fill={color} opacity=".32" />
+                <circle
+                  cx={x}
+                  cy={height}
+                  r={i === focus ? 4.5 : 3}
+                  fill="#fff"
+                  stroke={color}
+                  strokeWidth="2"
+                />
+              </g>
+            )
+          })}
+        {[1, 5, 10, 15, 20].map((year) => (
+          <text key={year} x={yearX(year - 1)} y="174" textAnchor="middle" fill="#bbd4ea">
+            {year}
+          </text>
+        ))}
+      </svg>
+      <small className="vp-caption">
+        <ChevronsLeftRight size={16} aria-hidden="true" /> Trascina per cambiare gli anni
+      </small>
+      <div className="vp-cards">
+        {paths.map((path, i) => (
+          <button
+            key={path.name}
+            aria-pressed={focus === i}
+            style={{ color: colors[i] }}
+            onClick={() => select(i)}
+          >
+            {path.name}
+            <b>{amount(path.points[index])}</b>
+          </button>
+        ))}
+      </div>
+      <div className="vp-switch">
+        {levers.map(({ label }, i) => (
+          <button key={label} aria-pressed={lever === i} onClick={() => choose(i)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className="vp-lever">
+        <SlidersHorizontal size={15} aria-hidden="true" />
+        <input
+          type="range"
+          aria-label={labels[active.key]}
+          min={active.min}
+          max={active.max}
+          step="0.1"
+          value={model[active.key]}
+          onChange={(e) => update(active.key, +e.target.value)}
+        />
+        <b>
+          {fmt(model[active.key], 1)}
+          {active.unit}
+        </b>
+      </label>
+      {emptyEPS && (
+        <small>
+          EPS iniziale necessario per giustificare il prezzo di oggi con le ipotesi illustrative. Inserisci il
+          tuo EPS per vedere i valori stimati.
+        </small>
+      )}
+    </section>
+  )
 }
 
 function Trajectory({ s }: { s: Position }) {
@@ -153,7 +383,12 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
           {fmt(s.price)} {s.currency}
         </b>
       </div>
-      <Trajectory s={s} />
+      <ScenarioPaths
+        s={s}
+        model={a}
+        emptyEPS={!form.eps.trim()}
+        update={(key, value) => setForm({ ...form, [key]: String(value) })}
+      />
       <h2>Valutazione per multipli</h2>
       <p>
         Inserisci l’utile per azione normalizzato nella valuta della quotazione, corretto per eventuali ADR.
@@ -216,6 +451,10 @@ function Estimate({ book, s, save }: { book: Book; s: Position; save: (a: Assump
           Salva valutazione
         </button>
       </div>
+      <details className="vp-goal">
+        <summary>Traiettoria del prezzo · Simula un obiettivo</summary>
+        <Trajectory s={s} />
+      </details>
     </section>
   )
 }
