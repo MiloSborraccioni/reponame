@@ -72,7 +72,7 @@ test('Milano: catalogo senza rete, un solo ISIN per codice e GEM separato da Zur
 })
 
 test('ultimo scambio ordinario in EUR: scarta prezzi obsoleti, sedi alternative e operazioni non valide', () => {
-  const bad = [
+  const bad: Record<string, string>[] = [
     { Venue: 'BGEM' },
     { Venue: 'ETLX' },
     { MifidCurrency: 'CHF' },

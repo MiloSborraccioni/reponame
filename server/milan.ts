@@ -79,45 +79,29 @@ export function parseMilanFile(zip: Buffer, now: number) {
   check(rows.next().value?.includes('Euronext'))
   const header = rows.next().value?.split(',')
   check(header && header.length === 20)
-  const fields = [
-    'TradingDateTime',
-    'MifidInstrumentID',
-    'MifidPrice',
-    'MifidQuantity',
-    'MifidPriceNotation',
-    'MifidCurrency',
-    'MmtMarketMechanism',
-    'MmtNegotiationIndicator',
-    'MmtModificationIndicator',
-    'MmtBenchMarkIndicator',
-    'MmtContributionToPrice',
-    'Venue',
-    'MissingPrice',
-    'MmtContingentTransactionIndicator',
-  ]
-  const columns = fields.map((name) => header.indexOf(name))
-  check(columns.every((i) => i >= 0))
-  const [
-    time,
-    id,
-    price,
-    quantity,
-    notation,
-    currency,
-    mechanism,
-    negotiation,
-    modification,
-    benchmark,
-    contribution,
-    venue,
-    missing,
-    contingent,
-  ] = columns
-  const codes = new Map(
-    milanDirectory()
-      .filter((item) => item.isin)
-      .map((item) => [item.isin, item.symbol]),
-  )
+  const column = (name: string) => {
+    const i = header.indexOf(name)
+    check(i >= 0 && header.lastIndexOf(name) === i)
+    return i
+  }
+  const time = column('TradingDateTime'),
+    id = column('MifidInstrumentID')
+  const price = column('MifidPrice'),
+    quantity = column('MifidQuantity')
+  const notation = column('MifidPriceNotation'),
+    currency = column('MifidCurrency')
+  const mechanism = column('MmtMarketMechanism'),
+    negotiation = column('MmtNegotiationIndicator')
+  const modification = column('MmtModificationIndicator'),
+    benchmark = column('MmtBenchMarkIndicator')
+  const contribution = column('MmtContributionToPrice'),
+    venue = column('Venue')
+  const missing = column('MissingPrice'),
+    contingent = column('MmtContingentTransactionIndicator')
+  const codes = new Map<string, string>()
+  for (const item of milanDirectory()) {
+    if (item.isin) codes.set(item.isin, codes.has(item.isin) ? '' : item.symbol)
+  }
   const latest = new Map<string, Quote>()
   const blocked = new Set<string>()
   for (const line of rows) {
@@ -152,13 +136,15 @@ export function parseMilanFile(zip: Buffer, now: number) {
       cells[contingent] !== '-'
     )
       continue
-    const value = Number(cells[price])
-    if (!(value > 0 && value <= 1e12 && Number(cells[quantity]) > 0)) continue
+    const value = Number(cells[price]),
+      size = Number(cells[quantity])
+    if (!(value > 0 && value <= 1e12 && size > 0 && Number.isFinite(size))) continue
     const utc = cells[time]
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(utc)) continue
     const timestamp = Date.parse(utc)
     if (!(timestamp <= now && now - timestamp <= 5 * 86400000) || (current && timestamp < current.timestamp))
       continue
+    if (!new Date(timestamp).toISOString().startsWith(utc.slice(0, 19))) continue
     latest.set(code, { code, isin, segment, source: 'Euronext', price: value, previous: null, timestamp })
   }
   for (const code of blocked) latest.delete(code)
