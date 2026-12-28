@@ -424,7 +424,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
           usa la chiusura rettificata per frazionamenti per 30 minuti, senza salvarla.
         </p>
       )}
-      <div className="table-wrap">
+      <div className="table-wrap feed-list">
         <table>
           <thead>
             <tr>
@@ -485,8 +485,8 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                     {!supported && <small>Listino o valuta non supportati</small>}
                     {listing(s) !== listing(s, s.symbol) && <small>Codice listino: {listing(s)}</small>}
                   </td>
-                  <td>{fmt(s.price)}</td>
-                  <td>
+                  <td data-title="Locale">{fmt(s.price)}</td>
+                  <td data-title="Feed">
                     {quote && usable ? fmt(quote.price) : '—'}
                     <small>
                       {!selected
@@ -516,7 +516,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                       </>
                     )}
                   </td>
-                  <td>
+                  <td data-title="Data · Roma">
                     {quote ? (quote.closeDate ? dateLabel(quote.closeDate) : clock(quote.timestamp)) : '—'}
                   </td>
                 </tr>
