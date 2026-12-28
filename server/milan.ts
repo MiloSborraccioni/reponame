@@ -207,6 +207,17 @@ async function milanTrades(now: number, exchange: EuronextVenue = 'MI') {
   }
 }
 
+// XMIL is the operating MIC, not necessarily the segment required by SIX.
+// Resolve it only from actual prints of the requested listing. A change of
+// segment between the two sessions makes a closing comparison ambiguous.
+export async function milanSegment(code: string, isin: string, now: number) {
+  const batch = await milanTrades(now)
+  const { date, prior } = sessionDates(code, now)
+  const quotes = [batch.quote(code, date), batch.quote(code, prior)].filter((q) => q !== undefined)
+  const segment = quotes[0]?.segment
+  if (quotes.every((q) => q.isin === isin && q.segment === segment)) return segment
+}
+
 export async function milanPrices(codes: string[], now: number): Promise<OfficialPrice[]> {
   const groups = [...new Set(codes.map((code) => code.split('.')[1]).filter(onEuronext))]
   return (await Promise.all(groups.map((exchange) => exchangePrices(exchange, codes, now)))).flat()

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
 import { marketQuery } from '../server/eod.ts'
-import { milanBoard, milanListing, milanPrices, parseMilanFile } from '../server/milan.ts'
+import { milanBoard, milanListing, milanPrices, milanSegment, parseMilanFile } from '../server/milan.ts'
 import { milanDirectory, searchDirectory } from '../server/directory.ts'
 import { analyze, makeBook } from '../src/book.ts'
 import { feedMapping, markedBook, type Quote } from '../src/market.ts'
@@ -142,6 +142,8 @@ test('quote, verifica, seduta e listino condividono due file senza dati personal
     marketQuery({ action: 'coverage', code: 'ENEL.MI' }),
     milanPrices(['ENEL.MI', 'ENEL.MI'], now),
   ])
+  assert.equal(await milanSegment('ENEL.MI', enel, now), 'MTAA')
+  assert.equal(await milanSegment('ENEL.MI', pry, now), undefined)
   assert.deepEqual(calls, [current, previous])
   for (const request of requests) {
     assert.equal(request.headers, undefined)
@@ -312,4 +314,23 @@ test('entrambi i file non disponibili: il catalogo resta consultabile', async (t
   assert.equal(price.trade, undefined)
   assert.match(price.issue!, /non disponibili/)
   assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('SIX · non deduce il MIC di Milano da un altro segmento o da un ticker senza scambi', async (t) => {
+  const at = Date.parse('2026-12-17T18:00Z')
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string) =>
+      new Response(
+        file(
+          trade({
+            TradingDateTime: url === current ? '2026-12-17T16:00:00Z' : '2026-12-16T16:00:00Z',
+            Venue: url === current ? 'MTAA' : 'EXGM',
+          }),
+        ),
+      ),
+  )
+  assert.equal(await milanSegment('ENEL.MI', enel, at), undefined)
+  assert.equal(await milanSegment('PRY.MI', pry, at), undefined)
 })

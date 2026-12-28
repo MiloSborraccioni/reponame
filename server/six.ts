@@ -4,6 +4,7 @@ import { marketDate } from '../src/market.ts'
 import { monthsBefore } from '../src/priceHistory.ts'
 import { lastSession, sessionDates, validPrice } from '../src/session.ts'
 import { eulerDirectory } from './directory.ts'
+import { milanSegment } from './milan.ts'
 import {
   recentSixTrade,
   sixListing,
@@ -15,7 +16,14 @@ import {
   type SixHistory,
 } from '../src/sixData.ts'
 
-export class SixError extends Error {}
+export class SixError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message)
+  }
+}
 
 const pem = (value?: string) => value?.trim().replaceAll('\\n', '\n')
 export const sixConfigured = () => !!(pem(process.env.SIX_CLIENT_CERT) && pem(process.env.SIX_PRIVATE_KEY))
@@ -65,6 +73,7 @@ function download(url: URL): Promise<unknown> {
                 : status === 429
                   ? 'SIX · quota raggiunta. Riprova più tardi.'
                   : 'SIX · richiesta non accettata. Verifica sede e disponibilità del servizio.',
+              status,
             ),
           )
         }
@@ -203,7 +212,11 @@ export async function six(listing: SixListing, module: Module) {
 // Resolve on the server: a ticker alone must never pick an issuer's home venue.
 export async function sixSession(code: string, trade: boolean) {
   const item = eulerDirectory(code.split('.')[1]).get(code)
-  const mic = item && suggestedMic(code, item.mic, item.market)
+  let mic = item && suggestedMic(code, item.mic, item.market)
+  if (!mic && item?.mic === 'XMIL' && code.endsWith('.MI')) {
+    const segment = await milanSegment(code, item.isin, Date.now())
+    if (segment === 'MTAA' || segment === 'EXGM' || segment === 'BGEM') mic = segment
+  }
   const listing = item && mic && sixListing(item.isin, mic, item.currency)
   if (!listing || listing.currency !== 'EUR') return { code, issue: 'SIX · manca un segmento o ISIN univoco' }
   const { isin } = listing
@@ -230,6 +243,11 @@ export async function sixSession(code: string, trade: boolean) {
       },
     }
   } catch (e) {
-    return { code, isin, issue: e instanceof SixError ? e.message : 'SIX · servizio non disponibile' }
+    return {
+      code,
+      isin,
+      status: e instanceof SixError ? e.status : undefined,
+      issue: e instanceof SixError ? e.message : 'SIX · servizio non disponibile',
+    }
   }
 }
