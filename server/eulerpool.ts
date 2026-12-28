@@ -1,9 +1,10 @@
 import { calendarDate } from '../src/book.ts'
+import { validIsin } from '../src/isin.ts'
 import { directoryCode } from '../src/listingSearch.ts'
 import { marketDate, validCode, venues, type Candidate, type Period, type Report } from '../src/market.ts'
 import { eulerDirectory, type Equity } from './directory.ts'
 import { recoverObservation, ProviderError } from './eod.ts'
-import { opportunities } from '../src/opportunities.ts'
+import { opportunities, rules } from '../src/opportunities.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
@@ -49,37 +50,43 @@ function providerError(resource: Resource, status: number) {
   )
 }
 
+async function request(resource: Resource, path: string) {
+  try {
+    const res = await fetch(`https://api.eulerpool.com/api/1/equity/${path}`, {
+      headers: { Authorization: `Bearer ${eulerToken()}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      redirect: 'error',
+      cache: 'no-store',
+    })
+    if (!res.ok) {
+      if ([401, 402, 429].includes(res.status)) throw providerError(resource, res.status)
+      const detail = await res.text().catch(() => '')
+      throw providerError(resource, blockingStatus(detail) ?? res.status)
+    }
+    const value: unknown = await res.json()
+    const { error, message, status, statusCode, code, success } = row(value)
+    const blocked = blockingStatus(JSON.stringify({ error, message, status, statusCode, code }))
+    if (blocked) throw providerError(resource, blocked)
+    if (!value || typeof value !== 'object' || error || status === 'error' || success === false)
+      throw new Unavailable(`${resource}: risposta non valida.`, 502)
+    return value
+  } catch (e) {
+    if (e instanceof EulerError) throw e
+    throw new Unavailable(`${resource}: servizio non raggiungibile o risposta non valida.`, 502)
+  }
+}
+
 // Only the five documented read endpoints, never a URL or an identifier supplied by the browser.
 const cache = new Map<string, { expires: number; data: Promise<unknown> }>()
-async function load(resource: Resource, item: Equity) {
+async function load(resource: Resource, item: Equity, mode: 'cached' | 'fresh' = 'cached') {
   const path = `${resource}/${resource === 'candles' ? item.symbol + '?range=1m' : item.isin}`
+  if (mode === 'fresh') return request(resource, path)
   const hit = cache.get(path)
   if (hit && hit.expires > Date.now()) return hit.data
-  const data = fetch(`https://api.eulerpool.com/api/1/equity/${path}`, {
-    headers: { Authorization: `Bearer ${eulerToken()}`, Accept: 'application/json' },
-    signal: AbortSignal.timeout(12000),
-    redirect: 'error',
-    cache: 'no-store',
+  const data = request(resource, path).catch((e) => {
+    cache.delete(path)
+    throw e
   })
-    .then(async (res) => {
-      if (!res.ok) {
-        if ([401, 402, 429].includes(res.status)) throw providerError(resource, res.status)
-        const detail = await res.text().catch(() => '')
-        throw providerError(resource, blockingStatus(detail) ?? res.status)
-      }
-      const value: unknown = await res.json()
-      const { error, message, status, statusCode, code, success } = row(value)
-      const blocked = blockingStatus(JSON.stringify({ error, message, status, statusCode, code }))
-      if (blocked) throw providerError(resource, blocked)
-      if (!value || typeof value !== 'object' || error || status === 'error' || success === false)
-        throw new Unavailable(`${resource}: risposta non valida.`, 502)
-      return value
-    })
-    .catch((e) => {
-      cache.delete(path)
-      if (e instanceof EulerError) throw e
-      throw new Unavailable(`${resource}: servizio non raggiungibile o risposta non valida.`, 502)
-    })
   if (cache.size >= 128) cache.delete(cache.keys().next().value!)
   cache.set(path, { data, expires: Date.now() + 900000 })
   return data
@@ -111,6 +118,63 @@ function verifyIdentity(r: Row, item: Equity) {
     throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
 }
 
+function listing(code: string) {
+  if (!validCode(code)) throw new EulerError('Codice del listino non valido.', 400)
+  const item = eulerDirectory(code.split('.')[1]).get(code)
+  if (!item || directoryCode(item) !== code || !validIsin(item.isin))
+    throw new EulerError('Quotazione non identificata in modo univoco nel catalogo.', 400)
+  return item
+}
+
+const dayMs = 86400000
+function candleDate(r: Row, today: string) {
+  let date = r.date
+  if (r.timestamp != null) {
+    const time = number(r.timestamp)
+    if (time === null || time <= 0 || time % dayMs !== 0 || time > Date.parse(today))
+      throw new EulerError('Timestamp della seduta non valido.')
+    const utc = new Date(time).toISOString().slice(0, 10)
+    if (date != null && date !== utc) throw new EulerError('Data e timestamp della seduta discordanti.')
+    date = utc
+  }
+  if (!calendarDate(date) || date > today || [0, 6].includes(new Date(date).getUTCDay()))
+    throw new EulerError('Data della seduta non valida.')
+  return date
+}
+
+function bars(item: Equity, candles: unknown, today: string) {
+  if (!Array.isArray(candles) || !candles.length)
+    throw new EulerError('Serie giornaliera vuota o non disponibile.')
+  return candles
+    .map((value): Row & { date: string } => {
+      const r = row(value)
+      verifyIdentity(r, item)
+      if (r.code != null && r.code !== item.symbol && r.code !== directoryCode(item))
+        throw new IdentityMismatch('Codice della seduta diverso dal listino selezionato.')
+      return { ...r, date: candleDate(r, today) }
+    })
+    .sort((a, b) => b.date.localeCompare(a.date))
+}
+
+// Manual diagnostic only: one fresh native-symbol request, no screen, fallback
+// or dividend adjustment. Candles need not repeat the exact catalog ISIN.
+export async function eulerClose(code: string): Promise<{ price: number; date: string; isin: string }> {
+  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
+  const item = listing(code)
+  const today = marketDate(code, Date.now())
+  const sorted = bars(item, await load('candles', item, 'fresh'), today)
+  const last = sorted.find((bar) => bar.final !== false)
+  if (!last || last.final !== true) throw new EulerError('Nessuna chiusura definitiva disponibile.')
+  if (sorted.some((bar) => bar !== last && bar.date === last.date))
+    throw new EulerError('Chiusura ambigua: seduta duplicata.')
+  if (last.currency !== item.currency) throw new EulerError('Valuta di chiusura non verificabile.')
+  if (Date.parse(today) - Date.parse(last.date) > rules.days * dayMs)
+    throw new EulerError('Ultima chiusura definitiva troppo datata.')
+  const price = number(last.close)
+  if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo di chiusura non valido.')
+  return { price, date: last.date, isin: item.isin }
+}
+
 function metricsFor(item: Equity, raw: unknown) {
   const metrics = row(raw)
   verifyIdentity(metrics, item)
@@ -128,32 +192,23 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   if (!verified) throw new EulerError('ISIN o valuta delle metriche non verificabili.')
   const { cap, eps, yieldPct } = verified
   if (!cap || cap < 0) throw new EulerError('Capitalizzazione non disponibile.')
-  if (!Array.isArray(candles)) throw new EulerError('Serie giornaliera non disponibile.')
   // Ignore a provisional latest bar but never skip an unfinished session inside
   // the comparison. Allow holiday weeks, not a month of sporadic trades.
-  const sorted = candles.map(row).sort((a, b) => String(b.date).localeCompare(String(a.date)))
-  for (const r of sorted) verifyIdentity(r, item)
+  const sorted = bars(item, candles, today)
   const start = sorted[0]?.final === false ? 1 : 0
   const sessions = sorted.slice(start, start + 6)
   const last = sessions[0]
   if (
     sessions.length !== 6 ||
-    !calendarDate(last.date) ||
-    sessions.some(
-      (r) =>
-        r.final !== true ||
-        !calendarDate(r.date) ||
-        r.date > today ||
-        [0, 6].includes(new Date(r.date).getUTCDay()) ||
-        r.currency !== 'EUR' ||
-        !positive(r.adjusted_close),
-    ) ||
+    sessions.some((r) => r.final !== true || r.currency !== 'EUR' || !positive(r.adjusted_close)) ||
+    (start === 1 && sorted[0].date === last.date) ||
     new Set(sessions.map((r) => r.date)).size !== 6 ||
     sorted[start + 6]?.date === sessions[5].date ||
-    Date.parse(last.date) - Date.parse(String(sessions[5].date)) > 10 * 86400000
+    Date.parse(last.date) - Date.parse(sessions[5].date) > 10 * dayMs
   )
     throw new EulerError('Servono sei chiusure rettificate definitive e distinte in EUR sul listino.')
-  const price = Number(last.adjusted_close)
+  const price = number(last.close === undefined ? last.adjusted_close : last.close)
+  if (!price || price < 0) throw new EulerError('Prezzo di chiusura non valido.')
   return {
     code: directoryCode(item),
     isin: item.isin,
@@ -164,7 +219,7 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
     cap,
     eps,
     yieldPct,
-    week: (price / Number(sessions[5].adjusted_close) - 1) * 100,
+    week: (Number(last.adjusted_close) / Number(sessions[5].adjusted_close) - 1) * 100,
   }
 }
 
@@ -322,8 +377,7 @@ export async function eulerQuery(input: unknown) {
     (action !== 'eulerScreen' && action !== 'eulerReport')
   )
     throw new EulerError('Richiesta non valida.', 400)
-  const item = eulerDirectory(code.split('.')[1]).get(code)
-  if (!item) throw new EulerError('Quotazione non identificata in modo univoco nel catalogo.', 400)
+  const item = listing(code)
   const today = marketDate(code, Date.now())
   if (action === 'eulerScreen') {
     let candidate: Candidate | undefined
