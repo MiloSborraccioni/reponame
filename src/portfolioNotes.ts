@@ -53,7 +53,7 @@ export function contributionNote(
   const worst = ranked.find((s) => change(s) < 0)
   const leader = ranked[0]
   const net = driver === 'Tutti' ? gains + losses : driver === 'Positivi' ? gains : losses
-  const unknown = groups.Tutti.filter((s) => day && s.dayEUR == null)
+  const unknown = groups.Tutti.filter((s) => day && s.dayEUR == null).sort((a, b) => b.weight - a.weight)
   const breadth =
     driver === 'Tutti'
       ? `${groups.Positivi.length} in guadagno (${money(gains)}), ${groups.Negativi.length} in perdita (${money(losses)}).`
@@ -74,13 +74,13 @@ export function contributionNote(
     positives: best ? [evidence(best, gains, 'dei guadagni')] : [],
     risks: worst ? [evidence(worst, losses, 'dei contributi negativi')] : [],
     watch: missing
-      ? `Completa prima la seduta di ${unknown.reduce((a, b) => (a.weight >= b.weight ? a : b)).id}, la posizione più pesante tra quelle senza importo.`
+      ? `Completa prima la seduta di ${unknown[0].id}, la posizione più pesante tra quelle senza importo.`
       : leader
         ? `Senza ${leader.id} il saldo della selezione sarebbe ${money(net - change(leader))}. Verifica il suo peso (${percent(leader.weight)} del portafoglio).`
         : 'Nessun contributo diverso da zero. Verifica la data dei prezzi caricati.',
     checks: leader && {
       growth: `Per ${leader.id} confronta il risultato dal carico (${pct(leader.ret)} in valuta locale) con ricavi e margine operativo sullo stesso periodo, se disponibile.`,
-      tactical: `Un movimento dell’1% di ${leader.id} vale oggi ${eur(leader.value / 100)} a cambio fermo. Confrontalo con la perdita massima che hai fissato per l’operazione.`,
+      tactical: `Un calo dell’1% di ${leader.id} vale oggi ${eur(leader.value / 100)} a cambio fermo. Confrontalo con la perdita massima accettabile per l’operazione.`,
     },
   }
 }
@@ -151,6 +151,7 @@ export function riskNote(
   const fx = usd ? impact - price : 0
   const nav = total(rows.map((s) => s.value))
   const offset = price * fx < 0 ? Math.min(Math.abs(price), Math.abs(fx)) : 0
+  const localMove = sector === 'Tutti' || leader.sector === sector ? shock : 0
   const effects = [
     { value: price, text: `Prezzi ${pct(shock)} su ${eur(exposure)}: ${money(price)}.` },
     {
@@ -170,14 +171,16 @@ export function riskNote(
     risks: effects.filter((e) => e.value <= -0.005).map((e) => e.text),
     watch:
       Math.abs(leader.impact) >= 0.005
-        ? `${leader.id} ha l’impatto maggiore (${money(leader.impact)}). Senza il suo contributo resterebbero ${money(impact - leader.impact)}.`
+        ? `${leader.id} ha l’impatto maggiore in valore assoluto (${money(leader.impact)}). Senza il suo contributo il saldo sarebbe ${money(impact - leader.impact)}.`
         : usd && !rows.some((s) => s.currency === 'USD')
           ? 'Non ci sono titoli quotati in USD. Il test non misura l’esposizione dei ricavi al cambio.'
           : 'Nessun impatto individuale al centesimo. Verifica settore e valute di quotazione.',
     checks:
       Math.abs(leader.impact) >= 0.005
         ? {
-            growth: `Per ${leader.id} separa due ipotesi: utili inferiori alle attese o P/E più basso. A utili invariati prova solo il secondo effetto in Valutazioni.`,
+            growth: localMove
+              ? `Per ${leader.id} prova una variazione del ${pct(localMove)} del P/E a utili invariati. Confrontala con la stessa variazione dell’EPS a multiplo fermo.`
+              : `Per ${leader.id} qui cambia solo il controvalore in euro. Controlla in bilancio ricavi e costi in USD prima di modificare le stime sugli utili.`,
             tactical:
               leader.impact < 0
                 ? `Confronta la perdita simulata su ${leader.id} (${eur(-leader.impact)}) con il limite per operazione. Controlla se i volumi permettono di ridurre la posizione.`
@@ -256,11 +259,12 @@ export function macroNote(
       summary: `${levels} Su base annua i prezzi ${current > 0 ? 'salgono' : current < 0 ? 'scendono' : 'sono invariati'}.`,
       limit: 'Il confronto tra due tassi annui non misura la variazione dei prezzi tra i due mesi.',
       positives: up ? [] : ['Un tasso annuo più basso può attenuare la pressione sul potere d’acquisto.'],
-      risks: up
-        ? ['Le imprese che non riescono a trasferire i rincari ai clienti possono perdere margine.']
-        : current > 0
-          ? ['I prezzi restano superiori a un anno prima.']
-          : [],
+      risks:
+        up && current > 0
+          ? ['Le imprese che non riescono a trasferire i rincari ai clienti possono perdere margine.']
+          : current > 0
+            ? ['I prezzi restano superiori a un anno prima.']
+            : [],
       watch:
         'Confronta la crescita dei ricavi con volumi e margine operativo: l’IPCA non misura i costi aziendali.',
       checks: {
@@ -290,7 +294,7 @@ export function macroNote(
       checks: {
         growth:
           'Rapporta la variazione degli interessi sul solo debito da rifinanziare al risultato operativo annuo.',
-        tactical: `Verifica quanto dei ${fmt(Math.abs(delta * 100))} punti base era già atteso. Confronta il titolo con il settore intorno alla decisione.`,
+        tactical: `Verifica quanti dei ${fmt(Math.abs(delta * 100))} punti base erano già attesi. Confronta il titolo con il settore intorno alle decisioni BCE.`,
       },
     }
   const present = (rate: number) => 100 / (1 + rate / 100) ** 10
@@ -342,7 +346,8 @@ export function valuationNote(
       context,
       title: `Per giustificare ${amount(s.price)} serve un EPS iniziale di ${amount(path.points[model.years - 1])}`,
       positives: [],
-      risks: ['È una soglia di pareggio, non un utile osservato né una stima di consenso.'],
+      risks: [],
+      limit: 'È una soglia di pareggio, non un utile osservato né una stima di consenso.',
       watch:
         'Inserisci l’EPS normalizzato con fonte e periodo per confrontare il valore attuale con il prezzo.',
     }
@@ -356,7 +361,7 @@ export function valuationNote(
     risks.push(`Nello scenario prudente il valore attuale è inferiore al prezzo del ${fmt(-low.gap)}%.`)
   if (low.gap >= 0.005) positives.push(`Anche lo scenario prudente supera il prezzo del ${fmt(low.gap)}%.`)
   else if (high.gap >= 0.005) positives.push(`Lo scenario espansivo supera il prezzo del ${fmt(high.gap)}%.`)
-  if (!model.source.trim()) risks.push('Fonte e periodo dell’EPS non indicati.')
+  if (!model.source?.trim()) risks.push('Fonte e periodo dell’EPS non indicati.')
   const required = impliedGrowth({ ...model, multiple: selected.multiple }, s.price)
   const cushion = selected.growth - required
   const terminalEPS = selected.exit / selected.multiple
@@ -374,7 +379,7 @@ export function valuationNote(
     risks,
     watch: `Verifica se l’EPS può variare del ${percent(selected.growth)} annuo e se il P/E finale di ${fmt(selected.multiple, 1)}× è sostenibile. Sconto: ${percent(model.discount)}.`,
     checks: {
-      growth: `L’EPS dovrebbe passare da ${amount(model.eps)} a ${amount(terminalEPS)} in ${horizon}. Verifica quanta parte richiede più ricavi, margini diversi o meno azioni.`,
+      growth: `L’EPS dovrebbe passare da ${amount(model.eps)} a ${amount(terminalEPS)} in ${horizon}. Verifica la coerenza con ricavi, margini e numero di azioni.`,
       tactical: `Con un punto in più di sconto e le altre ipotesi ferme, il valore scende a ${amount(discounted)} (${pct(100 * (discounted / s.price - 1))} sul prezzo). Non è un livello di uscita.`,
     },
   }

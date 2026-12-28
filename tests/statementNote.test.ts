@@ -150,7 +150,7 @@ test('distingue flusso operativo e cassa libera quando l’utile non si traduce 
   assert.match(negative.watch, /investimenti/)
   assert.match(negative.summary!, /10 EUR.*-4 EUR.*16 EUR/)
   assert.match(negative.checks!.growth, /14 EUR/)
-  assert.match(negative.limit!, /non dice quanto dipenda/)
+  assert.match(negative.limit!, /non isolano.*circolante, investimenti/)
   const zero = annual({ fcf: 0, operatingCash: 0 })
   assert.match(zero.title, /senza cassa operativa positiva/)
   assert.match(zero.watch, /crediti/)
@@ -188,6 +188,7 @@ test('pressione sul patrimonio e passaggio da cassa a debito senza percentuali s
   const debt = annual({ netDebt: 110, equity: 90 }, { netDebt: -10 })
   assert.match(debt.title, /Più debito netto, meno capitale proprio/)
   assert.match(debt.summary!, /aumenta di 120 EUR.*riduce di 10 EUR/)
+  assert.match(debt.limit!, /quando scadono/)
   assert.match(debt.risks.join(' '), /debito netto di 110 EUR.*cassa netta di 10 EUR.*oltre il patrimonio/)
   assert.match(debt.watch, /scadenze/)
   for (const equity of [0, -1]) {

@@ -35,6 +35,10 @@ test('stress: compensa solo la parte comune agli effetti e non dipende dall’or
   assert.match(note.summary!, /20,00 €.*-20,00 €/)
   assert.match(note.watch, /NYSE:CCC.*-11,00 €/)
   assert.match(note.limit!, /probabilità/)
+  assert.match(note.checks!.growth, /cambia solo il controvalore/)
+  const local = riskNote(stress(rows, 'Tech', -10, 0), 'Tech', -10, 0, -20)
+  assert.match(local.checks!.growth, /-10,00% del P\/E/)
+  assert.match(local.checks!.tactical, /perdita simulata/)
 })
 
 test('BCE: cambio inverso e pareggio locale, impatto ipotetico sul debito, flusso a dieci anni', () => {
@@ -48,6 +52,7 @@ test('BCE: cambio inverso e pareggio locale, impatto ipotetico sul debito, fluss
   assert.match(read('FM/', '%', 2, 1.5).summary!, /100\.000 €.*-500,00 €/)
   assert.match(read('YC/', '%', 0, 2).summary!, /82,03 €.*100,00 €/)
   assert.match(read('HICP/', '%', 1, -0.1).summary!, /su base annua i prezzi scendono/i)
+  assert.deepEqual(read('HICP/', '%', -1, -0.1).risks, [])
 })
 
 test('valutazione: soglia EPS annua al multiplo selezionato e sensibilità al solo sconto', () => {
@@ -60,4 +65,8 @@ test('valutazione: soglia EPS annua al multiplo selezionato e sensibilità al so
   assert.match(notes[1].checks!.tactical, /19,82 USD/)
   assert.match(notes[2].summary!, /-8,33%.*23,33 punti.*sopra/)
   assert.match(notes[2].checks!.growth, /2,00 USD a 2,30 USD/)
+  const empty = { ...model, eps: NaN }
+  const threshold = valuationNote(s, empty, [], valuationPaths(empty, s.price, 'requiredEPS')[1])
+  assert.match(threshold.limit!, /non un utile osservato/)
+  assert.equal(threshold.checks, undefined)
 })

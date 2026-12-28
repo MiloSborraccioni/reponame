@@ -117,8 +117,9 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
   }
 
   const result = margin === operating ? 'risultato operativo' : 'risultato netto'
-  const shift = margin.change && sales.value !== null ? (margin.change / 100) * sales.value : null
+  const shift = margin.change !== null && sales.value !== null ? (margin.change / 100) * sales.value : null
   const weakCash = profitable && ((cash !== null && cash <= 0) || weakConversion || fcfDown)
+  const debtPressure = debtUp && debt.value !== null && debt.value > 0 && equityDown
 
   function interpretation() {
     if (equity.value !== null && equity.value <= 0)
@@ -129,24 +130,15 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
       return `Utile di ${amount(income)}, cassa libera di ${amount(fcf.value)}. ${cash === null ? 'Manca il flusso operativo per ricostruire il divario.' : `Tra flusso operativo e cassa libera ci sono ${amount(cash - fcf.value)}.`}`
     if (income !== null && operatingResult !== null && (loss || operatingResult < 0))
       return `Dal risultato operativo di ${amount(operatingResult)} al netto di ${amount(income)}: scarto di ${amount(income - operatingResult)}.`
-    if (loss || (operatingResult !== null && operatingResult < 0))
-      return loss
-        ? `Perdita netta di ${amount(-income)}.`
-        : `Perdita operativa di ${amount(-operatingResult!)}.`
-    if (
-      debtUp &&
-      debt.value !== null &&
-      debt.value > 0 &&
-      equityDown &&
-      debt.previous &&
-      equity.previous &&
-      equity.value !== null
-    )
-      return `Rispetto all’omologo, il debito netto aumenta di ${amount(debt.value - debt.previous.value)} e il patrimonio netto si riduce di ${amount(equity.previous.value - equity.value)}.`
+    if (loss) return `Perdita netta di ${amount(-income)}.`
+    if (operatingResult !== null && operatingResult < 0)
+      return `Perdita operativa di ${amount(-operatingResult)}.`
+    if (debtPressure && debt.value !== null && debt.previous && equity.previous && equity.value !== null)
+      return `Rispetto a un anno prima, il debito netto aumenta di ${amount(debt.value - debt.previous.value)} e il patrimonio netto si riduce di ${amount(equity.previous.value - equity.value)}.`
     if (weakCash && conversion !== null && cashRatio.previous)
-      return `Su 100 ${currency} di utile, la cassa libera passa da ${number(cashRatio.previous.value)} a ${number(conversion)} ${currency} rispetto all’omologo.`
+      return `Su 100 ${currency} di utile, la cassa libera passa da ${number(cashRatio.previous.value)} a ${number(conversion)} ${currency} rispetto allo stesso periodo di un anno prima.`
     if (shift && Number.isFinite(shift) && margin.previous)
-      return `A parità di ricavi del periodo, il ${result} è di ${amount(Math.abs(shift))} ${erosion ? 'inferiore' : 'superiore'} a quello ottenibile con il margine dell’omologo (${number(margin.previous.value)}%).`
+      return `Sui ricavi del periodo, il ${result} è di ${amount(Math.abs(shift))} ${erosion ? 'inferiore' : 'superiore'} a quello che avresti con il margine di un anno prima (${number(margin.previous.value)}%).`
     if (profitable && conversion !== null)
       return `Per ogni 100 ${currency} di utile, ${number(conversion)} ${currency} si traducono in cassa libera.`
     if (sales.value !== null && growth !== null) return `Ricavi: ${amount(sales.value)}${delta(growth)}.`
@@ -156,8 +148,9 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
   function limitation() {
     if (equity.value !== null && equity.value <= 0)
       return 'Il patrimonio da solo non basta a stabilire se l’impresa può pagare le scadenze.'
+    if (debtPressure) return 'Debito netto e patrimonio non indicano quando scadono i finanziamenti.'
     if (weakCash)
-      return 'Il divario non dice quanto dipenda da circolante, investimenti o voci non monetarie.'
+      return 'I soli flussi non isolano gli effetti di circolante, investimenti e voci non monetarie.'
     if (loss || (operatingResult !== null && operatingResult < 0))
       return 'Il solo risultato non distingue perdite ricorrenti e voci straordinarie.'
     if (shift) return 'Lo scarto è aritmetico: non separa prezzi, costi, cambi e mix di prodotti.'
@@ -167,7 +160,7 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
 
   function growthCheck() {
     if (weakCash && income !== null && fcf.value !== null && income > fcf.value)
-      return `Riconcilia i ${amount(income - fcf.value)} tra utile e cassa libera. Controlla quanto dipende da crediti e scorte e se rientra nel periodo successivo.`
+      return `Spiega il divario di ${amount(income - fcf.value)} tra utile e cassa libera. Controlla quanto dipende da crediti e scorte e se rientra nel periodo successivo.`
     if (loss)
       return `Per tornare al pareggio servono ${amount(-income)} di risultato netto in più. Verifica quali costi sono ricorrenti.`
     if (sales.value !== null && sales.value > 0 && margin.value !== null)
@@ -225,7 +218,7 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
       'Utile netto nonostante la perdita operativa',
       'Verifica quali voci non operative sostengono l’utile e se sono ricorrenti.',
     )
-  if (debtUp && debt.value !== null && debt.value > 0 && equityDown)
+  if (debtPressure)
     return verdict(
       'Più debito netto, meno capitale proprio',
       'Confronta le scadenze del debito con liquidità disponibile e flussi operativi.',
