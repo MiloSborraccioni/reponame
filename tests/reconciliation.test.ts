@@ -61,6 +61,7 @@ test('nessun confronto tra azioni, mercati, valute, periodi o fonti incompatibil
     { yearly: [{ ...p, date: '2024-12-31' }] },
     { yearly: [{ ...p, currency: 'USD' }] },
     { yearly: [{ ...p, filed: '2027-04-30' }] },
+    { yearly: [{ ...p, revenue: null, income: null, equity: null, operatingCash: null, fcf: null }] },
     { yearly: [] },
   ])
     assert.ok(reconcile({ ...eod, ...patch }, euler, day).reason)

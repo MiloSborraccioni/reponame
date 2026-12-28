@@ -69,11 +69,13 @@ export function reconcile(a: Report, b: Report, day: string) {
     const gap = scale === 0 ? 0 : (Math.abs(first - second) / scale) * 100
     return { label, first, second, gap }
   })
+  const comparable = values.filter((v) => v.gap !== null).length
+  if (!comparable) return { reason: 'Nessuna voce confrontabile nell’esercizio comune.' } as const
   return {
     date,
     values,
     latest: eod.yearly[0]?.date === date && euler.yearly[0]?.date === date,
-    comparable: values.filter((v) => v.gap !== null).length,
+    comparable,
     conflicts: values.filter((v) => v.gap !== null && v.gap > tolerance),
   } as const
 }
