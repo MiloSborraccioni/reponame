@@ -839,7 +839,7 @@ function App({ first }: { first: Book }) {
                 <b>Portafoglio.</b>{' '}
                 {book.demo
                   ? 'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.'
-                  : 'Prezzi inseriti o differiti, non in tempo reale. Controlla data, valuta e codici.'}{' '}
+                  : 'In Mercati → Quotazioni verifica fonte, data, valuta e codici. Solo gli scambi Cboe recenti sono indicati come diretta. Gli altri prezzi sono differiti, di chiusura o locali.'}{' '}
                 Il valore comprende i soli titoli aperti, non la liquidità. Le variazioni di seduta sono
                 distinte dal risultato rispetto al costo medio.
               </p>

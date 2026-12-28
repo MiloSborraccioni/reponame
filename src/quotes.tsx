@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Radio, RefreshCw } from 'lucide-react'
-import { dateLabel, fmt, stockKey, type Book } from './book'
+import { analyze, dateLabel, fmt, stockKey, type Book } from './book'
 import {
   feedIdentity,
   feedMapping,
@@ -160,7 +160,7 @@ export function useQuotes(book: Book, enabled: boolean) {
   const codes = new Set(Object.values(active?.mapping ?? {}))
   const now = live.running ? Date.now() : timestamp
   const delayed =
-    active && batch && timestamp - batch.at < 1800000 ? batch.quotes.filter((q) => codes.has(q.code)) : []
+    active && batch && now - batch.at < 1800000 ? batch.quotes.filter((q) => codes.has(q.code)) : []
   const observations = new Map(delayed.map((q) => [q.code, q]))
   for (const entry of recovered) {
     if (entry.feed !== active || now - entry.at >= 1800000) continue
@@ -170,22 +170,12 @@ export function useQuotes(book: Book, enabled: boolean) {
   }
   for (const tick of live.ticks) {
     const old = observations.get(tick.code)
-    if (
-      tick.session === 'open' &&
-      quoteDate(tick, now) &&
-      (!old || old.timestamp <= tick.timestamp) &&
-      !old?.isin
-    )
-      observations.set(tick.code, tick)
-    else if (
-      tick.session === 'open' &&
-      old?.isin &&
-      old.timestamp <= tick.timestamp &&
-      quoteDate(tick, now)
-    ) {
+    if (tick.session !== 'open' || !quoteDate(tick, now) || (old && old.timestamp > tick.timestamp)) continue
+    if (old?.isin) {
       const position = book.stocks.find((s) => active?.mapping[stockKey(s)] === tick.code)
-      if (position && matchesPosition(old, position)) observations.set(tick.code, tick)
+      if (!position || !matchesPosition(old, position)) continue
     }
+    observations.set(tick.code, tick)
   }
   const quotes = [...observations.values()]
   const marked = active ? markedBook(book, active.mapping, quotes, now, active.allowLocal) : null
@@ -394,6 +384,25 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
           Selezionati: {items.length} / 15 · Solo locali: {book.stocks.length - items.length}. Verifica e
           aggiornamento inviano solo i codici selezionati.
         </p>
+      )}
+      {!book.demo && enabled && !feed.active && allowLocal && book.stocks.length > 15 && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            select(
+              new Set(
+                analyze(book)
+                  .rows.filter((row) => draft[row.id] && listingVenue(row))
+                  .slice(0, 15)
+                  .map((row) => row.id),
+              ),
+            )
+            check(false)
+          }}
+        >
+          Preseleziona fino a 15 titoli per peso
+        </button>
       )}
       {!book.demo && enabled && (
         <CoveragePanel
