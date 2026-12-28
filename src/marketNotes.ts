@@ -39,14 +39,20 @@ export function priceNote(
         : change > 0
           ? 'Il rialzo non tiene il passo del confronto.'
           : 'Il confronto ha tenuto meglio.'
-    ;(spread > 0 ? positives : risks).push(`${peer}: ${pct(comparison)} sulle date comuni. ${interpretation}`)
+    const evidence = spread > 0 ? positives : risks
+    evidence.push(`${peer}: ${pct(comparison)} sulle date comuni. ${interpretation}`)
   }
   if (drawdown === 0 && change > 0)
     positives.push('La chiusura rettificata coincide con il massimo raggiunto nel periodo.')
-  if (loss < 0)
-    risks.push(
-      `Peggior discesa da un massimo: ${pct(loss)}. ${drawdown < 0 ? `Per tornare al picco serve un rialzo del ${fmt((-100 * drawdown) / (100 + drawdown))}%.` : 'Il calo è stato recuperato.'}`,
-    )
+  if (loss < 0) {
+    const recovery =
+      drawdown === 0
+        ? 'Il calo è stato recuperato.'
+        : drawdown > -100
+          ? `Per tornare al picco serve un rialzo del ${fmt((-100 * drawdown) / (100 + drawdown))}%.`
+          : 'Recupero non quantificabile.'
+    risks.push(`Peggior discesa da un massimo: ${pct(loss)}. ${recovery}`)
+  }
   const volume = relativeVolume !== null && relativeVolume >= 2
   return {
     context,
@@ -55,9 +61,11 @@ export function priceNote(
     risks,
     watch: volume
       ? `Volumi pari a ${fmt(relativeVolume)} volte la media delle 20 sedute precedenti. Verifica se il movimento prosegue: i volumi non ne spiegano la causa.`
-      : peer
+      : peer && (code.endsWith('.US') || peer.endsWith('.US'))
         ? 'Confronto in valuta locale: verifica quanto il cambio modificherebbe lo scarto in euro.'
-        : 'Confronta il rendimento con un titolo dello stesso settore per distinguere il movimento comune da quello specifico.',
+        : peer
+          ? 'Verifica se lo scarto tra i titoli persiste cambiando l’intervallo delle sedute comuni.'
+          : 'Confronta il rendimento con un titolo dello stesso settore per distinguere il movimento comune da quello specifico.',
   }
 }
 

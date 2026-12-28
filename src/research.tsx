@@ -343,6 +343,25 @@ function Trajectory({ s }: { s: Position }) {
         Da {fmt(s.price)} {s.currency}, crescita composta costante. Non è una previsione. Esclusi cambio,
         dividendi e costi. Le ipotesi qui sopra non modificano la valutazione.
       </small>
+      <AnalystNote
+        context={`${s.id} · traiettoria ipotetica`}
+        title={
+          gain < 0
+            ? `Dopo un calo del ${fmt(-gain)}% serve un rialzo del ${fmt((1 / factor - 1) * 100)}% per recuperare.`
+            : gain === 0
+              ? 'Prezzo invariato: nessuna plusvalenza rispetto a oggi.'
+              : `A P/E costante e con utili positivi, l’EPS dovrebbe crescere del ${fmt((annual - 1) * 100)}% annuo.`
+        }
+        positives={[]}
+        risks={
+          gain > 0
+            ? [
+                `Se il P/E finale fosse più basso del 20%, la crescita annua necessaria salirebbe al ${fmt(((factor / 0.8) ** (1 / years) - 1) * 100)}%.`,
+              ]
+            : []
+        }
+        watch="Confronta questo percorso con le ipotesi su utili e multipli negli scenari. Il prezzo obiettivo non è una stima del valore di oggi."
+      />
     </section>
   )
 }
