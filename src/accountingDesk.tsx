@@ -104,7 +104,7 @@ function Reconciliation({ book }: { book: Book }) {
         ))
       : '—'
   return (
-    <details className="ac-box">
+    <details className="ac-box" id="sella-import">
       <summary>
         <Landmark size={18} /> Banca Sella · Riconcilia CSV
       </summary>
@@ -390,7 +390,7 @@ function RecordClose({ data, book, onChange }: { data: AccountingData } & Props)
     </label>
   )
   return (
-    <details className="ac-box">
+    <details className="ac-box" id="account-closing">
       <summary>
         <BookOpenCheck size={18} /> Registra chiusura · {rows.length} in archivio
       </summary>
@@ -608,7 +608,7 @@ function Dividends({ book, data, onChange }: Props & { data: AccountingData }) {
     }
   }
   return (
-    <section className="ac-box">
+    <section className="ac-box" id="account-dividends">
       <div className="ac-between">
         <h2>Dividendi · piano e incassi</h2>
         <select aria-label="Anno dei dividendi" value={year} onChange={(e) => selectYear(e.target.value)}>

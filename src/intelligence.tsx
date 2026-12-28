@@ -198,7 +198,7 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
         {online && !book.demo ? (
           <Watch rows={stats.rows} open={open} evening={evening} />
         ) : (
-          <div className="intel-box">
+          <div className="intel-box" id="intel-monitor">
             <h2>Radar · EODHD</h2>
             <p>
               Per autorizzare i controlli apri il tuo portafoglio nella web app privata. Il briefing locale
@@ -417,7 +417,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
     ]),
   ]
   return (
-    <div className="intel-box">
+    <div className="intel-box" id="intel-monitor">
       <h2>Radar · EODHD</h2>
       <p>
         {state?.codes.length

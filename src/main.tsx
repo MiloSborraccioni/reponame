@@ -83,6 +83,9 @@ import { PushDesk } from './pushDesk'
 import { RiskLab } from './riskLab'
 import { RiskProfiles } from './riskProfiles'
 import { ControlDeck } from './controlDeck'
+import { Bridge } from './bridge'
+import { DeskLinks } from './deskLinks'
+import './meridian.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -107,13 +110,13 @@ const sections = [
   { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 5, 10, 7, 9, 4, 11, 8, 2, 6, 3]
+const navigation = [0, 1, 10, 5, 7, 9, 4, 11, 8, 2, 6, 3]
 const groups: Record<number, string> = {
   0: 'Gestione',
   7: 'Ricerca',
-  2: 'Strategia',
+  8: 'Strategia',
 }
-const mobilePages = [0, 1, 7, 4]
+const mobilePages = [0, 1, 7, 8]
 type Dialog =
   | 'Cerca'
   | 'Dati'
@@ -598,7 +601,7 @@ function App({ first }: { first: Book }) {
   const view = { book: visibleBook, stats, open },
     props = { book, commit }
   return (
-    <div className={`studio${compact ? ' rail-closed' : ''}`}>
+    <div className={`studio${compact ? ' rail-closed' : ''}`} data-desk={page}>
       <header>
         <div className="wrap top">
           <div className="studio-nav">
@@ -609,7 +612,9 @@ function App({ first }: { first: Book }) {
                   d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
                 />
               </svg>
-              <span>Meridian</span>
+              <span>
+                Meridian<sup>02</sup>
+              </span>
             </button>
             <nav aria-label="Sezioni principali">
               {navigation.map((i) => {
@@ -637,7 +642,7 @@ function App({ first }: { first: Book }) {
                 onClick={() => show('Menu')}
               >
                 <LayoutDashboard />
-                Altro
+                Menu
               </button>
             </nav>
             <div className="studio-bottom">
@@ -752,6 +757,12 @@ function App({ first }: { first: Book }) {
             </button>
           </div>
         </div>
+        <DeskLinks
+          page={page}
+          go={go}
+          web={!device && location.protocol !== 'file:'}
+          holdings={!!stats.nav}
+        />
         {problem && (
           <p role="alert" className="error">
             {problem}
@@ -820,16 +831,28 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
+            <Bridge
+              {...{ book, stats, feed, vault, hidden, go, open }}
+              alerts={count}
+              services={access}
+              toggle={() => setHidden(!hidden)}
+              quality={() => show('Qualità dei dati')}
+              sync={() => show('Sincronizzazione')}
+              macro={status}
+            />
             {charts && (
-              <ControlDeck
-                book={book}
-                stats={stats}
-                feed={feed}
-                go={go}
-                showVault={() => show('Sincronizzazione')}
-                vault={vault}
-                hidden={hidden}
-              />
+              <details className="bridge-coverage">
+                <summary>Copertura per valore · prezzi, tesi e modelli</summary>
+                <ControlDeck
+                  book={book}
+                  stats={stats}
+                  feed={feed}
+                  go={go}
+                  showVault={() => show('Sincronizzazione')}
+                  vault={vault}
+                  hidden={hidden}
+                />
+              </details>
             )}
             <Pulse
               stats={stats}
@@ -1025,7 +1048,7 @@ function App({ first }: { first: Book }) {
             <Dossier
               {...props}
               services={access}
-              expanded={page === 8}
+              expanded={page === 8 || page === 2}
               s={chosen}
               dirty={dirtyThesis}
               documents={() => {
@@ -1114,6 +1137,10 @@ function App({ first }: { first: Book }) {
           {dialog === 'Metodo' && (
             <div className="method">
               <p>
+                <b>Meridian 02 · Holding</b> · Versione del browser. Se una scheda è rimasta aperta durante la
+                pubblicazione, salva le bozze prima di ricaricare.
+              </p>
+              <p>
                 <b>Portafoglio.</b>{' '}
                 {book.demo
                   ? 'Esempio simulato: dati, grafici, indice e tesi sono illustrativi.'
@@ -1129,7 +1156,8 @@ function App({ first }: { first: Book }) {
               <p>
                 <b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni
                 sono calcolate sulla rilevazione precedente, non necessariamente ieri. Sul web le fonti
-                pubbliche si aggiornano all’apertura e ogni 15 minuti in primo piano senza inviare il
+                pubbliche si aggiornano all’apertura e ogni 15 minuti in primo piano. Per le statistiche
+                mancanti il browser può contattare direttamente BCE ed Eurostat senza inviare credenziali o
                 portafoglio. Il pacchetto offline include un archivio statico.
               </p>
               <p>

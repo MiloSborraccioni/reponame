@@ -75,7 +75,7 @@ export function RiskProfiles({
     )
   }
   return (
-    <details className="panel pad rl">
+    <details id="risk-joint" className="panel pad rl">
       <summary>Rischi comuni · esposizioni salvate della holding</summary>
       <p>
         Intero portafoglio visualizzato, senza acquisti simulati. Le aree sono quote dei ricavi; i

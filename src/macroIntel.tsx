@@ -328,7 +328,7 @@ const agendas = {
 function Agenda({ extras }: { extras: Extras | null }) {
   const day = today()
   return (
-    <section className="panel mi-agenda">
+    <section className="panel mi-agenda" id="macro-agenda">
       <h2>
         <CalendarDays size={17} /> Prossime riunioni
       </h2>

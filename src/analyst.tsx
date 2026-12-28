@@ -1,5 +1,5 @@
 import { measuredFetch } from './meter.ts'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
   ArrowRight,
   AudioLines,
@@ -38,6 +38,8 @@ import { analystModel, deskNames, type Desk } from './analystModel'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import { CommitteeRoom } from './committeeRoom'
+import { mandates, order, type Role } from './committeeProtocol'
+import { statementKey } from './statementHistory'
 import './committee.css'
 
 function Topic({
@@ -274,34 +276,126 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
 }
 
 type StockResearch = { b: Brief; id: string; select: (id: string) => void; open: (s: Position) => void }
-function ThesisSelector({ b, id, select, open }: StockResearch) {
-  const chosen = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
-  if (!chosen) return null
-  const { s } = chosen
+type Prepare = (id: string, role: Role) => boolean
+function TeamStage({
+  book,
+  b,
+  id,
+  open,
+  evidence,
+  enabled,
+  select,
+  prepare,
+}: StockResearch & {
+  book: Book
+  evidence: ReturnType<typeof committeeEvidence>
+  enabled: boolean
+  prepare: Prepare
+}) {
+  const [role, choose] = useState<Role>('research')
+  const [locked, warn] = useState(false)
+  const holding = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
+  const s = holding?.s
+  const thesis = s && book.theses[s.id]
+  const report = s && book.statementHistory?.[statementKey(s)]?.[0]
+  const latest =
+    report &&
+    (report.quarter && (!report.annual || report.quarter.date >= report.annual.date)
+      ? report.quarter
+      : report.annual)
+  const model = evidence.models.find((m) => m.id === s?.id)
+  const verified = report?.rules.filter((r) => r.breached !== null)
+  const facts: Record<Role, string> = {
+    research: thesis?.idea || 'Manca la motivazione scritta per detenere il titolo.',
+    growth:
+      latest?.salesYoY != null
+        ? `Ricavi ${pct(latest.salesYoY)} a/a al ${latest.date}. Controlla quanta crescita è organica.`
+        : 'Nessun confronto dei ricavi su base annua salvato.',
+    forensic:
+      latest?.fcfToIncome != null
+        ? `FCF / utile ${fmt(latest.fcfToIncome)}% al ${latest.date}. Verifica capitale circolante e componenti non ricorrenti.`
+        : 'Conversione dell’utile in cassa non verificata.',
+    valuation: model
+      ? `Crescita richiesta ${pct(model.required)}; con multiplo ridotto del 20% ${pct(model.compressed)}. Ipotesi del modello, non consenso.`
+      : 'Nessun modello EPS valido. Verifica il metodo adatto al settore.',
+    macro:
+      s?.currency === 'USD'
+        ? `Dollaro −10% in euro: ${impact(s.weight, -10)} sul portafoglio a parità di prezzo locale.`
+        : 'Quotazione in euro: verifica comunque le valute dei ricavi e dei costi.',
+    risk: s
+      ? `Peso ${percent(s.weight)}. Perdita del titolo del 20%: ${impact(s.weight, -20)} sul totale a cambi e altri prezzi invariati.`
+      : '',
+    tactical:
+      thesis?.watch ||
+      'Nessun catalizzatore o indicatore annotato. Non confondere un ribasso con una finestra di ingresso.',
+    contrarian:
+      thesis?.invalid || 'Manca un criterio per smentire la tesi. Definisci una soglia e la relativa fonte.',
+    cio:
+      holding?.alert ||
+      (thesis?.review ? `Revisione prevista il ${dateLabel(thesis.review)}.` : 'Revisione non pianificata.'),
+    synthesis: verified?.length
+      ? `${verified.filter((r) => r.breached).length} soglie violate su ${verified.length} verificabili all’ultimo controllo. Verifica le modifiche successive alla tesi.`
+      : 'Nessun test quantitativo salvato e verificabile.',
+  }
   return (
-    <section className="panel pad thesis-selector">
-      <div>
+    <section className="team-stage" id="committee-stage">
+      <div className="statusrow">
         <h2>
-          <Crosshair /> Comitato tesi
+          <Layers size={19} /> Comitato esteso
         </h2>
-        <small>
-          Confronta la tesi con bilanci e valutazione. Metti alla prova la controtesi e scegli cosa aggiungere
-          alla bozza.
-        </small>
+        {s && (
+          <select aria-label="Dossier del comitato" value={s.id} onChange={(e) => select(e.target.value)}>
+            {b.holdings.map((h) => (
+              <option key={h.s.id} value={h.s.id}>
+                {h.s.id} · {h.s.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      <select aria-label="Titolo per il comitato tesi" value={s.id} onChange={(e) => select(e.target.value)}>
-        {b.holdings.map(({ s }) => (
-          <option key={s.id} value={s.id}>
-            {s.id} · {s.name}
-          </option>
+      <div className="cr-desks" role="group" aria-label="Mandati del comitato">
+        {order.map((key, i) => (
+          <button key={key} aria-pressed={key === role} onClick={() => choose(key)}>
+            <span>{String(i + 1).padStart(2, '0')}</span>
+            {mandates[key][0]}
+          </button>
         ))}
-      </select>
-      <button type="button" className="primary" onClick={() => open(s)}>
-        Analizza {s.symbol} <ArrowRight size={16} />
-      </button>
+      </div>
+      <article aria-live="polite">
+        <small>
+          {mandates[role][0]} · Verifica locale {s && ` / ${s.symbol}`} · Nessun invio
+        </small>
+        <p>{s ? facts[role] : 'Portafoglio vuoto.'}</p>
+        <small>{mandates[role][1]}</small>
+        {report && (
+          <small>
+            Ultima verifica: {report.source} · {dateLabel(report.captured)}
+            {report.partial ? ' · parziale' : ''}
+          </small>
+        )}
+      </article>
+      <div className="statusrow">
+        {s && (
+          <button className="secondary" onClick={() => open(s)}>
+            Apri tesi e bilanci <ArrowRight size={15} />
+          </button>
+        )}
+        {enabled && s && (
+          <button className="primary" onClick={() => warn(!prepare(s.id, role))}>
+            Prepara domanda · {mandates[role][0]}
+          </button>
+        )}
+        <small>
+          {enabled
+            ? 'Solo bozza, senza testo della tesi. Per tutti i pareri: Consulta online → Comitato esteso. Otto analisi, CIO e sintesi sullo stesso modello.'
+            : 'OpenAI non disponibile in questa sessione · nessun parere AI generato.'}
+        </small>
+        {locked && <small role="status">Termina la sessione in corso prima di cambiare domanda.</small>}
+      </div>
     </section>
   )
 }
+
 function Focus({ b, book, id, select, open }: StockResearch & { book: Book }) {
   const [shock, setShock] = useState(-10)
   const chosen = b.holdings.find((h) => h.s.id === id) ?? b.holdings[0]
@@ -519,12 +613,14 @@ function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
 }
 
 function Assistant({
+  prepare,
   b,
   markets,
   evidence,
   desk,
   prompt,
 }: {
+  prepare: Ref<Prepare>
   b: Brief
   markets: Markets
   evidence: ReturnType<typeof committeeEvidence>
@@ -546,6 +642,20 @@ function Assistant({
   const busy = !!pending || panelBusy
   const request = useRef<AbortController | null>(null)
   const context = committeeContext(b, markets, symbols, desk, evidence, focus, shareChecks)
+  useImperativeHandle(prepare, () => (id, role) => {
+    if (busy || review) return false
+    if (drafts.committee && !window.confirm('Sostituire la domanda del comitato con il mandato selezionato?'))
+      return true
+    setDrafts({
+      ...drafts,
+      committee: `Focus sulla posizione [T] · ${mandates[role][0]}. ${mandates[role][1]} Usa solo le evidenze incluse. Se mancano pareri o dati, dichiaralo. Indica un controllo misurabile e la fonte da consultare.`,
+    })
+    focusOn(id)
+    share(false)
+    setSymbols(false)
+    requestAnimationFrame(() => editor.current?.scrollIntoView({ block: 'center' }))
+    return true
+  })
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(data: RequestData) {
@@ -652,7 +762,7 @@ function Assistant({
               disabled={busy}
               onChange={(e) => share(e.target.checked)}
             />
-            Includi le verifiche salvate disponibili (DCF, variazioni dei rapporti di bilancio e soglie).
+            Includi le verifiche salvate disponibili (DCF, rapporti di bilancio, variazioni e soglie).
             Confermo i diritti di condivisione.
           </label>
         )}
@@ -792,6 +902,7 @@ export function Analyst({
   open: (s: Position) => void
 }) {
   const [desk, select] = useState<Desk>('committee')
+  const prepare = useRef<Prepare>(null)
   const [id, pick] = useState(() => stats.rows[0]?.id ?? '')
   const b = portfolioBrief(book, stats, flag)
   const research = { b, id, select: pick, open }
@@ -800,7 +911,17 @@ export function Analyst({
   const report = deskBrief(desk, b, book, evidence)
   return (
     <>
-      <ThesisSelector {...research} />
+      <TeamStage
+        {...research}
+        book={book}
+        evidence={evidence}
+        enabled={enabled}
+        prepare={(id, role) => {
+          if (!prepare.current?.(id, role)) return false
+          select('committee')
+          return true
+        }}
+      />
       <div className="analyst">
         <CommitteePanel {...{ desk, select, book, report }}>
           {desk === 'macro' && <References markets={markets} />}
@@ -809,7 +930,7 @@ export function Analyst({
           )}
         </CommitteePanel>
         {enabled ? (
-          <Assistant {...{ b, markets, evidence, desk }} prompt={report.prompt} />
+          <Assistant {...{ b, markets, evidence, desk, prepare }} prompt={report.prompt} />
         ) : (
           <>
             <section className="panel pad cm-online">

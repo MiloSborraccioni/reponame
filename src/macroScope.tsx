@@ -424,7 +424,7 @@ export function MacroScope({ series, stats, selected, setSelected }: Props) {
     setSelected(key)
   }
   return (
-    <section ref={scope} className="panel macro-scope" aria-label="Serie storiche BCE">
+    <section id="macro-series" ref={scope} className="panel macro-scope" aria-label="Serie storiche BCE">
       <h2>
         <AudioLines size={18} /> Serie storiche BCE <small>Ultimi valori</small>
       </h2>

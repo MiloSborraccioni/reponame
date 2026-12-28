@@ -213,7 +213,7 @@ export function Eurostat({ refreshId = 0 }: { refreshId?: number }) {
     if (onlineVersion) void update()
   }, [onlineVersion, refreshId])
   return (
-    <section className="panel estat">
+    <section className="panel estat" id="macro-economy">
       <div className="estat-head">
         <div>
           <h2>

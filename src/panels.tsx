@@ -741,7 +741,7 @@ export function Macro({
         </>
       )}
       {economic && <Events />}
-      <section className="panel lower">
+      <section id="macro-news" className="panel lower">
         <div className="panel-title">
           <h2>Comunicati ufficiali</h2>
           <select aria-label="Banca centrale" value={source} onChange={(e) => setSource(e.target.value)}>
