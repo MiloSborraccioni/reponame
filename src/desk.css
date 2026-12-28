@@ -20,8 +20,7 @@
 .desk-gain,
 .focus-actions,
 .sim-scope,
-.shock,
-.desk-nav {
+.shock {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,12 +314,6 @@
 }
 .simulation > small {
   margin-top: 12px;
-}
-.desk-nav {
-  margin: 16px 0;
-}
-.desk-nav button {
-  min-height: 42px;
 }
 @media (hover: hover) {
   .tile:hover,

@@ -44,7 +44,7 @@
 }
 .brief-topic > summary:hover,
 .brief-topic[open] > summary {
-  background: #181e27;
+  background: var(--weak);
 }
 .brief-topic > summary:focus-visible {
   outline: 2px solid var(--mint);
@@ -60,7 +60,7 @@
 .brief-topic > summary > span {
   grid-column: 2 / -2;
   font-size: 13px;
-  color: #aeb9c9;
+  color: var(--sub);
 }
 .brief-topic > summary svg:last-of-type,
 .brief-list svg {
@@ -76,8 +76,9 @@
 }
 .brief-detail {
   padding: 0 var(--inset) 18px calc(var(--inset) + 28px);
-  background: #181e27;
+  background: var(--weak);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .brief-detail p {
@@ -139,7 +140,7 @@
 }
 .brief-scenario {
   padding: 14px;
-  background: #0d1118;
+  background: var(--bg);
   border-radius: 8px;
 }
 .brief-scenario strong {
@@ -181,9 +182,6 @@
   overflow: auto;
 }
 @media (max-width: 950px) {
-  .analyst.online .brief-side {
-    grid-row: 1;
-  }
   .analyst,
   .brief-side {
     gap: 14px;

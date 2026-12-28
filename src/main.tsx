@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   BriefcaseBusiness,
@@ -18,6 +18,9 @@ import {
   ArrowUpRight,
   Radar,
   Orbit,
+  Activity,
+  PanelLeftClose,
+  PanelLeftOpen,
   Sparkles,
 } from 'lucide-react'
 import '@fontsource/ibm-plex-mono/latin-500.css'
@@ -49,7 +52,7 @@ import { addPhotoHistory, startPortfolio, storageKey as webKey } from './opening
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
-import { Allocation, PortfolioChart } from './visuals'
+import { Allocation, PortfolioChart, Spark } from './visuals'
 import { Modal, TradeForm, Dossier, DataForm } from './forms'
 import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
 import './cockpit.css'
@@ -59,24 +62,32 @@ import { agenda } from './priorities'
 import { Skyline } from './skyline'
 import './navigation.css'
 import './analystNote.css'
+import { DataHealth, RomeClock } from './workspace'
+import { saveIfCurrent, withArchiveLock } from './archiveWrite'
+import { PeerDesk } from './peerDesk'
+import './studio.css'
 
 const sections = [
-  { name: 'Panoramica', icon: LayoutDashboard, hint: 'Orbite e pesi' },
-  { name: 'Portafoglio', icon: BriefcaseBusiness, hint: 'Skyline' },
-  { name: 'Tesi', icon: FileText, hint: 'Dossier' },
-  { name: 'Rischio', icon: ShieldCheck, hint: 'Stress test' },
-  { name: 'Macro', icon: Globe2, hint: 'Onde BCE' },
-  { name: 'Diario', icon: BookOpen, hint: 'Cronologia' },
-  { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Scenari' },
-  { name: 'Mercati', icon: Orbit, hint: 'Atlante e listini' },
-  { name: 'Analista', icon: Sparkles, hint: 'Briefing' },
+  { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
+  { name: 'Portafoglio', icon: BriefcaseBusiness, hint: 'Posizioni e confronti' },
+  { name: 'Tesi', icon: FileText, hint: 'Dossier e revisioni' },
+  { name: 'Rischio', icon: ShieldCheck, hint: 'Esposizioni e stress test' },
+  { name: 'Macro', icon: Globe2, hint: 'Indicatori e calendario' },
+  { name: 'Diario', icon: BookOpen, hint: 'Operazioni e risultati' },
+  { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Modelli e scenari' },
+  { name: 'Mercati', icon: Orbit, hint: 'Listini e opportunità' },
+  { name: 'Analista', icon: Sparkles, hint: 'Comitato di analisi' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
-type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
+const navigation = [0, 1, 5, 7, 4, 8, 2, 6, 3]
+const groups: Record<number, string> = { 0: 'Gestione', 7: 'Ricerca', 2: 'Strategia' }
+const mobilePages = [0, 1, 7, 4]
+type Dialog =
+  'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | 'Qualità dei dati' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : webKey
 let failed = false
+let uninitialized = false
 function initial(): Book {
   try {
     if (window.meridianArchive)
@@ -85,6 +96,7 @@ function initial(): Book {
       )
     const raw = localStorage.getItem(storageKey)
     if (raw) return JSON.parse(raw)
+    uninitialized = true
   } catch {
     failed = true
   }
@@ -113,7 +125,11 @@ function Tape({ series, go }: { series: typeof ecb; go: (key?: string) => void }
               onClick={() => go(s.key)}
               title={`${date} · variazione dalla rilevazione precedente`}
             >
-              <span>{s.name}</span>
+              <span>
+                {s.name}
+                <time dateTime={date}>{dateLabel(date)}</time>
+              </span>
+              <Spark data={s.points.slice(-24).map((p) => p.value)} up={delta >= 0} />
               <b>
                 {fmt(value, rate ? 2 : 4)}
                 {rate ? '%' : ''}
@@ -217,11 +233,17 @@ function App({ first }: { first: Book }) {
     [symbol, setSymbol] = useState(''),
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
     [link, setLink] = useState<string>()
-  const [hidden, setHidden] = useState(false),
-    [problem, setProblem] = useState(failed)
+  const [hidden, setHidden] = useState(false)
+  const [problem, setProblem] = useState(
+    failed ? 'Archivio locale non leggibile. I dati originali non sono stati sostituiti.' : '',
+  )
+  const saving = useRef(false)
+  const dirtyThesis = useRef(false)
   const [period, setPeriod] = useState('6M')
-  const [charts, setCharts] = useState(false)
+  const [charts, setCharts] = useState(true)
+  const [compact, setCompact] = useState(false)
   const [marketTab, setMarketTab] = useState('Titoli')
+  const [marketVisit, setMarketVisit] = useState(0)
   const [manualJournal, setManualJournal] = useState(false)
   const [radarCodes, setRadarCodes] = useState<string[]>()
   const [shock, setShock] = useState<{ sector: string; move: number }>()
@@ -259,7 +281,10 @@ function App({ first }: { first: Book }) {
     setValuation(undefined)
     setMacroKey(undefined)
     setRadarCodes(undefined)
-    if (i === 7) setMarketTab(tab)
+    if (i === 7) {
+      setMarketTab(tab)
+      setMarketVisit((v) => v + 1)
+    }
     show(null)
     // Wait for the dialog to restore focus before positioning the new page on iOS.
     requestAnimationFrame(() => window.scrollTo(0, 0))
@@ -272,24 +297,48 @@ function App({ first }: { first: Book }) {
     setSymbol('')
     show('Operazione')
   }
+  function estimate(s: Position) {
+    go(6)
+    setValuation(s.id)
+  }
   function search(position?: Position) {
     setLink(position?.id)
     show('Cerca')
   }
-  function commit(next: Book) {
+  function leaveDossier() {
+    if (
+      dirtyThesis.current &&
+      !window.confirm('Uscire senza salvare la tesi? Annulla per tornare alla bozza.')
+    )
+      return false
+    dirtyThesis.current = false
+    return true
+  }
+  async function commit(next: Book) {
+    if (saving.current) return
+    saving.current = true
+    let message = ''
+    try {
+      if (device) await device.postMessage({ action: 'save', text: JSON.stringify(next) })
+      else if (
+        !(await withArchiveLock(storageKey, () =>
+          saveIfCurrent(localStorage, storageKey, book, next, uninitialized && first === book),
+        ))
+      )
+        message =
+          'Archivio modificato in un’altra scheda. Salvataggio bloccato: copia le modifiche in corso e ricarica Meridian prima di riprovare.'
+    } catch {
+      message = 'Salvataggio non riuscito. Controlla la memoria del dispositivo prima di riprovare.'
+    } finally {
+      saving.current = false
+    }
+    setProblem(message)
+    if (message) {
+      window.alert(message)
+      return
+    }
+    dirtyThesis.current = false
     if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) feed.configure()
-    if (device)
-      device
-        .postMessage({ action: 'save', text: JSON.stringify(next) })
-        .then(() => setProblem(false))
-        .catch(() => setProblem(true))
-    else
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next))
-        setProblem(false)
-      } catch {
-        setProblem(true)
-      }
     setBook(next)
     show(null)
     if (dialog === 'Dati') go(0)
@@ -385,41 +434,87 @@ function App({ first }: { first: Book }) {
   const view = { book, stats, open },
     props = { book, commit }
   return (
-    <>
+    <div className={`studio${compact ? ' rail-closed' : ''}`}>
       <header>
         <div className="wrap top">
-          <button className="brand" onClick={() => go(0)}>
-            <svg viewBox="0 0 34 30">
-              <path
-                fill="currentColor"
-                d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
-              />
-            </svg>
-            Meridian
-          </button>
-          <nav>
-            {navigation.map((i) => {
-              const Icon = sections[i].icon
-              return (
-                <button key={i} className={page === i ? 'active' : ''} onClick={() => go(i)}>
-                  <Icon size={16} />
-                  {pages[i]}
-                </button>
-              )
-            })}
-            <button
-              className={'more ' + (navigation.indexOf(page) >= 4 ? 'active' : '')}
-              onClick={() => show('Menu')}
-            >
-              <LayoutDashboard />
-              Altro
+          <div className="studio-nav">
+            <button className="brand" onClick={() => go(0)} aria-label="Meridian">
+              <svg viewBox="0 0 34 30">
+                <path
+                  fill="currentColor"
+                  d="M0 27 10 3h6L6 27zm10 0L20 3h6L16 27zm10 0 7-17 6 17h-6l-1-4-2 4z"
+                />
+              </svg>
+              <span>Meridian</span>
             </button>
-          </nav>
+            <nav aria-label="Sezioni principali">
+              {navigation.map((i) => {
+                const Icon = sections[i].icon
+                return (
+                  <Fragment key={i}>
+                    {groups[i] && <span className="nav-group">{groups[i]}</span>}
+                    <button
+                      aria-label={pages[i]}
+                      title={pages[i]}
+                      data-mobile={mobilePages.includes(i)}
+                      aria-current={page === i ? 'page' : undefined}
+                      className={page === i ? 'active' : ''}
+                      onClick={() => go(i)}
+                    >
+                      <Icon size={18} />
+                      <span>{pages[i]}</span>
+                      {i === 2 && count > 0 && <b>{count}</b>}
+                    </button>
+                  </Fragment>
+                )
+              })}
+              <button
+                className={'more ' + (!mobilePages.includes(page) ? 'active' : '')}
+                onClick={() => show('Menu')}
+              >
+                <LayoutDashboard />
+                Altro
+              </button>
+            </nav>
+            <div className="studio-bottom">
+              <button onClick={() => go(7, 'Fonti')} title="Fonti di mercato" aria-label="Fonti di mercato">
+                <Database size={17} />
+                <span>Fonti di mercato</span>
+              </button>
+              <button onClick={() => show('Dati')} title="Gestione archivio" aria-label="Gestione archivio">
+                <BriefcaseBusiness size={18} />
+                <span>
+                  {book.demo ? 'Portafoglio demo' : 'Il mio portafoglio'}
+                  <small>{stats.rows.length} titoli · EUR</small>
+                </span>
+                <ChevronDown size={15} />
+              </button>
+            </div>
+          </div>
           <div className="tools">
+            <button
+              className="icon rail-toggle"
+              onClick={() => setCompact(!compact)}
+              aria-label={compact ? 'Espandi menu' : 'Riduci menu'}
+            >
+              {compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+            </button>
             <button className="search" onClick={() => search()} aria-label="Cerca">
               <Search size={16} />
-              <span>Cerca titoli</span>
+              <span>
+                Cerca titoli<span>, pagine e strumenti</span>
+              </span>
               <kbd>⌘ K</kbd>
+            </button>
+            <RomeClock />
+            <button
+              className="icon data-health"
+              aria-label="Qualità dei dati"
+              title="Qualità dei dati"
+              onClick={() => show('Qualità dei dati')}
+            >
+              <Activity size={18} />
+              <span>Qualità dati</span>
             </button>
             <button className="icon" aria-label="Avvisi" onClick={() => show('Avvisi')}>
               <Bell size={18} />
@@ -438,10 +533,11 @@ function App({ first }: { first: Book }) {
           setMacroKey(key)
         }}
       />
-      <main className="wrap" key={page}>
+      <main className="wrap" key={page} data-section={page}>
         <div className="page-heading">
           <div className="title">
             <h1>{pages[page]}</h1>
+            <span className="section-hint">{sections[page].hint}</span>
             <button className={'book ' + (book.demo ? 'demo' : '')} onClick={() => show('Dati')}>
               <span />
               {book.demo ? 'Portafoglio demo' : 'Il mio portafoglio'}
@@ -450,21 +546,30 @@ function App({ first }: { first: Book }) {
           </div>
           <div className="actions">
             {page === 0 && (
-              <button className="world-entry" onClick={() => go(7)}>
-                <Orbit size={20} /> Mondo
-              </button>
+              <div className="view-toggle" role="group" aria-label="Vista panoramica">
+                <button aria-pressed={charts} onClick={() => setCharts(true)}>
+                  <ChartNoAxesCombined size={16} />
+                  Sintesi
+                </button>
+                <button aria-pressed={!charts} onClick={() => setCharts(false)}>
+                  <Orbit size={16} />
+                  Orbite
+                </button>
+              </div>
             )}
             <button className="secondary" onClick={() => show('Dati')}>
               <Database />
               Dati
             </button>
-            <button className="primary" onClick={trade}>
+            <button className="primary" onClick={trade} aria-label="Operazione">
               <Plus /> Operazione
             </button>
           </div>
         </div>
         {problem && (
-          <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
+          <p role="alert" className="error">
+            {problem}
+          </p>
         )}
         {historyFailed && book.fromPhoto && !book.activity && (
           <p role="alert" className="amber">
@@ -481,7 +586,7 @@ function App({ first }: { first: Book }) {
             {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
           </details>
         )}
-        {!book.demo && access.market && !feed.active && page === 0 && (
+        {!book.demo && access.market && !feed.active && (page === 0 || feed.changed) && (
           <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
             <Radar size={15} />
             {feed.changed ? 'Codici aggiornati · Riconferma le quotazioni' : 'Verifica copertura EODHD'}
@@ -521,42 +626,31 @@ function App({ first }: { first: Book }) {
                 go(7, access.eulerpool ? 'Eulerpool' : access.market || book.demo ? 'Opportunità' : 'Fonti')
               }
             />
-            <Desk
-              stats={stats}
-              hidden={hidden}
-              toggle={() => setHidden(!hidden)}
-              open={open}
-              stress={(sector, move) => {
-                go(3)
-                setShock({ sector, move })
-              }}
-              estimate={(s) => {
-                go(6)
-                setValuation(s.id)
-              }}
-              macro={() => go(4)}
-              analyst={() => go(8)}
-              radarDemo={book.demo && !access.market && !access.eulerpool}
-              radar={(selected, peer) => {
-                go(7, 'Radar')
-                const ticker = (s: Position) => feed.mapping[s.id]
-                setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
-              }}
-              trade={(s) => {
-                setSymbol(s.id)
-                show('Operazione')
-              }}
-            />
-            <div className="desk-nav">
-              <button className="secondary" aria-expanded={charts} onClick={() => setCharts(!charts)}>
-                <ChartNoAxesCombined size={16} />
-                {charts ? 'Chiudi grafici' : 'Grafici e pesi'}
-              </button>
-              <button className="secondary" onClick={() => go(7, 'Fonti')}>
-                <Database size={16} />
-                Dati Premium
-              </button>
-            </div>
+            {!charts && (
+              <Desk
+                stats={stats}
+                hidden={hidden}
+                toggle={() => setHidden(!hidden)}
+                open={open}
+                stress={(sector, move) => {
+                  go(3)
+                  setShock({ sector, move })
+                }}
+                estimate={estimate}
+                macro={() => go(4)}
+                analyst={() => go(8)}
+                radarDemo={book.demo && !access.market && !access.eulerpool}
+                radar={(selected, peer) => {
+                  go(7, 'Radar')
+                  const ticker = (s: Position) => feed.mapping[s.id]
+                  setRadarCodes(peer ? [ticker(selected), ticker(peer)] : [ticker(selected)])
+                }}
+                trade={(s) => {
+                  setSymbol(s.id)
+                  show('Operazione')
+                }}
+              />
+            )}
             {charts && (
               <div className="dashboard">
                 <PortfolioChart
@@ -602,6 +696,7 @@ function App({ first }: { first: Book }) {
                 <BookOpen size={16} /> Diario · {book.activity.closed.length} posizioni chiuse
               </button>
             )}
+            <PeerDesk {...view} />
             <Positions {...view} />
           </>
         )}
@@ -617,10 +712,11 @@ function App({ first }: { first: Book }) {
           />
         )}
         {page === 5 && <Journal book={book} trade={trade} manual={manualJournal} />}
-        {page === 6 && <Research {...props} rows={stats.rows} initial={valuation} />}
+        {page === 6 && <Research key={valuation} {...props} rows={stats.rows} initial={valuation} />}
         {page === 7 && (
           <Markets
             initialTab={marketTab}
+            visit={marketVisit}
             radarCodes={radarCodes}
             book={book}
             feed={feed}
@@ -631,7 +727,7 @@ function App({ first }: { first: Book }) {
             clear={() => setFocus(undefined)}
           />
         )}
-        {page === 8 && <Analyst {...{ book, stats, series, news }} enabled={access.ai} />}
+        {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news }} enabled={access.ai} />}
         <footer>
           <button onClick={() => show('Metodo')}>
             <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale
@@ -655,14 +751,21 @@ function App({ first }: { first: Book }) {
                     ? 'Fonti e impostazioni'
                     : dialog
           }
-          onClose={() => show(null)}
+          onClose={() => {
+            if (leaveDossier()) show(null)
+          }}
         >
           {dialog === 'Dossier' && chosen && (
             <Dossier
               {...props}
               s={chosen}
-              trade={() => show('Operazione')}
-              research={() => search(book.demo ? undefined : chosen)}
+              dirty={dirtyThesis}
+              trade={() => {
+                if (leaveDossier()) show('Operazione')
+              }}
+              research={() => {
+                if (leaveDossier()) search(book.demo ? undefined : chosen)
+              }}
             />
           )}
           {dialog === 'Dati' && (
@@ -670,6 +773,9 @@ function App({ first }: { first: Book }) {
           )}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
           {dialog === 'Avvisi' && <ReviewQueue plan={plan} open={open} />}
+          {dialog === 'Qualità dei dati' && (
+            <DataHealth {...view} feed={feed} go={go} estimate={estimate} data={() => show('Dati')} />
+          )}
           {dialog === 'Menu' && (
             <div className="section-launcher">
               {sections.map(({ name, icon: Icon, hint }, i) => (
@@ -692,6 +798,16 @@ function App({ first }: { first: Book }) {
             <Finder
               rows={stats.rows}
               pages={pages}
+              tools={[
+                ...['Opportunità', 'Bilanci', 'Radar', 'Quotazioni', 'Mondo', 'Fonti'].map((name) => ({
+                  name,
+                  run: () => go(7, name),
+                })),
+                { name: 'Qualità dei dati', run: () => show('Qualità dei dati') },
+                { name: 'Agenda tesi', run: () => show('Avvisi') },
+                { name: 'Operazione', run: trade },
+                { name: 'Dati', run: () => show('Dati') },
+              ]}
               go={go}
               open={open}
               linkTo={stats.rows.find((s) => s.id === link)}
@@ -757,7 +873,7 @@ function App({ first }: { first: Book }) {
           )}
         </Modal>
       )}
-    </>
+    </div>
   )
 }
 createRoot(document.getElementById('root')!).render(<Launch />)

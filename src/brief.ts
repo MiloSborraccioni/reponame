@@ -1,4 +1,5 @@
-import { fmt, pct, scenarios, total, type Analysis, type Book, type Position, type Thesis } from './book.ts'
+import { fmt, pct, total, type Analysis, type Book, type Position, type Thesis } from './book.ts'
+import { savedScenarios } from './valuationPaths.ts'
 import type ecb from './ecb.json'
 import type releases from './news.json'
 
@@ -12,7 +13,7 @@ export function portfolioBrief(book: Book, stats: Analysis, flag: (s: Position, 
     sectors.set(s.sector, (sectors.get(s.sector) ?? 0) + s.weight)
     const thesis = book.theses[s.id]
     const model = book.models?.[s.id]
-    const estimates = model ? scenarios(model, s.price) : []
+    const estimates = savedScenarios(model, s.price)
     return {
       s,
       alert: flag(s, thesis),
@@ -92,7 +93,7 @@ export function marketBrief(series: typeof ecb, news: typeof releases) {
 export type Brief = ReturnType<typeof portfolioBrief>
 export type Markets = ReturnType<typeof marketBrief>
 export const questionLimit = 1000
-const contextLimit = 12000
+export const contextLimit = 12000
 
 // Explicit allowlist: never serialize a position, thesis, model, execution or raw feed object.
 export function analystContext(b: Brief, markets: Markets, includeSymbols: boolean) {

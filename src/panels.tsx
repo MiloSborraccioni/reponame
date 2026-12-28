@@ -424,13 +424,47 @@ export function Metric({ name, value, note }: { name: string; value: ReactNode; 
 }
 export function ThesisList({ book, stats, open }: View) {
   const [filter, setFilter] = useState('Tutte')
+  const [query, search] = useState('')
+  const [order, sort] = useState('Peso')
   const matchesState = (s: Position, state: string) =>
     state === 'Tutte' ||
     (state === 'Avvisi' ? !!flag(s, book.theses[s.id]) : (book.theses[s.id]?.state ?? blank.state) === state)
-  const matches = stats.rows.filter((s) => matchesState(s, filter))
+  const matches = stats.rows.filter((s) => {
+    const t = book.theses[s.id]
+    return (
+      matchesState(s, filter) &&
+      [s.name, s.id, s.isin, s.sector, t?.strategy, t?.idea, t?.watch, t?.invalid]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+    )
+  })
+  if (order === 'Scadenza')
+    matches.sort((a, b) =>
+      (book.theses[a.id]?.review || '9999').localeCompare(book.theses[b.id]?.review || '9999'),
+    )
+  if (order === 'Da pianificare')
+    matches.sort((a, b) => Number(!!book.theses[a.id]?.review) - Number(!!book.theses[b.id]?.review))
   return (
     <>
-      <ThesisDeck key={filter} book={book} rows={matches} open={open} flag={flag} />
+      <div className="panel filters dossier-filters">
+        <input
+          type="search"
+          aria-label="Cerca nei dossier"
+          placeholder="Titolo, tesi, indicatore o rischio…"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select aria-label="Ordine dossier" value={order} onChange={(e) => sort(e.target.value)}>
+          <option value="Peso">Peso maggiore</option>
+          <option value="Scadenza">Prima scadenza</option>
+          <option value="Da pianificare">Prima senza data</option>
+        </select>
+        <small>
+          {matches.length} di {stats.rows.length} · {fmt(total(matches.map((s) => s.weight)), 1)}% del totale
+        </small>
+      </div>
+      <ThesisDeck key={`${filter}:${query}:${order}`} book={book} rows={matches} open={open} flag={flag} />
       <section className="panel">
         <div className="panel-title">
           <h2>Dossier di investimento</h2>
@@ -454,7 +488,7 @@ export function ThesisList({ book, stats, open }: View) {
           })}
         </div>
         <small className="flow-hint">
-          Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
+          Pesi sull’intero portafoglio, prima della ricerca · gli avvisi possono riguardare qualsiasi stato.
         </small>
         {matches.map((s) => {
           const th = book.theses[s.id] ?? blank
@@ -486,8 +520,14 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
   const [shock, setShock] = useState(initial?.move ?? -15),
     [usd, setUsd] = useState(initial ? 0 : -5),
     [sector, setSector] = useState(initial?.sector ?? 'Tutti')
-  const rows = stress(stats.rows, sector, shock, usd).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+  const rows = stress(stats.rows, sector, shock, usd)
   const impact = total(rows.map((s) => s.impact))
+  // Sum both scenarios in portfolio order, independent of their display rankings.
+  rows.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+  const [baseline, pin] = useState<{ sector: string; shock: number; usd: number }>()
+  const reference =
+    baseline && total(stress(stats.rows, baseline.sector, baseline.shock, baseline.usd).map((s) => s.impact))
+  const delta = impact - (reference ?? impact)
   return (
     <>
       <ShockFlow
@@ -560,16 +600,56 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
             Lo shock valutario si applica a tutti i titoli in USD, anche fuori dal settore selezionato. Gli
             effetti sono moltiplicativi. Nessuna copertura o esposizione indiretta inclusa.
           </p>
-          <button
-            className="secondary"
-            onClick={() => {
-              setShock(0)
-              setUsd(0)
-              setSector('Tutti')
-            }}
-          >
-            Azzera scenario
-          </button>
+          {baseline && reference !== undefined && (
+            <div className="execution-preview" role="status">
+              <strong>
+                A · {baseline.sector} {pct(baseline.shock)} · USD {pct(baseline.usd)}
+              </strong>
+              <div>
+                Impatto A <b>{eur(reference)}</b>
+              </div>
+              <div>
+                B · {sector} {pct(shock)} · USD {pct(usd)} <b>{eur(impact)}</b>
+              </div>
+              <div>
+                Differenza B − A{' '}
+                <b className={tone(delta)}>
+                  {signed(delta)} €{stats.nav > 0 && ` · ${signed((100 * delta) / stats.nav)} pp`}
+                </b>
+              </div>
+              <small>Stessi titoli e prezzi per entrambi. Confronto valido finché resti nella vista.</small>
+              <div>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setSector(baseline.sector)
+                    setShock(baseline.shock)
+                    setUsd(baseline.usd)
+                  }}
+                >
+                  Ripristina A
+                </button>
+                <button className="text-button" onClick={() => pin(undefined)}>
+                  Rimuovi A
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="statusrow">
+            <button className="secondary" disabled={!stats.nav} onClick={() => pin({ sector, shock, usd })}>
+              {baseline ? 'Sostituisci A' : 'Fissa scenario A'}
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                setShock(0)
+                setUsd(0)
+                setSector('Tutti')
+              }}
+            >
+              Azzera scenario
+            </button>
+          </div>
         </section>
         <section className="panel">
           <div className="panel-title">
@@ -697,8 +777,14 @@ export function Journal({ manual, ...props }: JournalProps & { manual: boolean }
 function ManualJournal({ book, trade }: JournalProps) {
   const [month, setMonth] = useState(''),
     [tactical, setTactical] = useState(false)
-  const scope = book.trades.filter((t) => !tactical || t.tactical)
-  const months = cashMonths(scope)
+  const [instrument, select] = useState('')
+  const [kind, setKind] = useState('')
+  const [metric, measure] = useState<'cash' | 'realized'>('cash')
+  const scope = book.trades.filter(
+    (t) =>
+      (!tactical || t.tactical) && (!instrument || t.symbol === instrument) && (!kind || kind === t.type),
+  )
+  const months = cashMonths(scope, metric)
   const peak = Math.max(1, ...months.map(([, cash]) => Math.abs(cash)))
   const trades = scope.filter((t) => t.date.startsWith(month))
   return (
@@ -720,8 +806,50 @@ function ManualJournal({ book, trade }: JournalProps) {
         <Metric name="Operazioni" value={trades.length} />
       </div>
       <section className="panel">
+        {!!book.trades.length && (
+          <div className="filters">
+            <select
+              aria-label="Titolo del diario"
+              value={instrument}
+              onChange={(e) => {
+                select(e.target.value)
+                setMonth('')
+              }}
+            >
+              <option value="">Tutti i titoli</option>
+              {[...new Set(book.trades.map((t) => t.symbol))].sort().map((id) => (
+                <option key={id}>{id}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Tipo di eseguito"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value)
+                setMonth('')
+              }}
+            >
+              <option value="">Tutte le operazioni</option>
+              <option>Acquisto</option>
+              <option>Vendita</option>
+              <option>Dividendo</option>
+            </select>
+            <select
+              aria-label="Indicatore mensile"
+              value={metric}
+              onChange={(e) => measure(e.target.value === 'cash' ? 'cash' : 'realized')}
+            >
+              <option value="cash">Flusso mensile</option>
+              <option value="realized">P/L vendite + dividendi</option>
+            </select>
+          </div>
+        )}
         {months.length > 0 && (
-          <div className="cash-strip" role="group" aria-label="Flussi mensili in euro">
+          <div
+            className="cash-strip"
+            role="group"
+            aria-label={metric === 'cash' ? 'Flussi mensili in euro' : 'Risultati mensili in euro'}
+          >
             {months.map(([key, cash]) => (
               <button
                 key={key}
@@ -768,7 +896,7 @@ function ManualJournal({ book, trade }: JournalProps) {
             onClick={() => saveFile('diario.json', JSON.stringify(trades, null, 2))}
           >
             <Download />
-            Esporta
+            Esporta selezione
           </button>
         </div>
         {trades.map((t, index) => (

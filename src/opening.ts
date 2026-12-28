@@ -1,5 +1,6 @@
 import { makeBook, readCSV, type Book } from './book.ts'
 import { attachActivity, parseActivity } from './activity.ts'
+import { withArchiveLock } from './archiveWrite.ts'
 
 export const storageKey = 'meridian.v1'
 
@@ -20,11 +21,14 @@ export async function addPhotoHistory(
   if (!response.ok || response.headers.get('content-type')?.includes('text/html')) throw Error()
   const activity = parseActivity(await response.json())
   signal.throwIfAborted()
-  const current = storage.getItem(storageKey)
-  if (current !== JSON.stringify(book)) throw Error('Archivio modificato durante il download.')
-  const next = attachActivity(book, activity)
-  storage.setItem(storageKey, JSON.stringify(next))
-  return next
+  return withArchiveLock(storageKey, () => {
+    signal.throwIfAborted()
+    const current = storage.getItem(storageKey)
+    if (current !== JSON.stringify(book)) throw Error('Archivio modificato durante il download.')
+    const next = attachActivity(book, activity)
+    storage.setItem(storageKey, JSON.stringify(next))
+    return next
+  })
 }
 
 // Never replace a real archive. The private copy is only a starting point, not a sync source.
@@ -43,11 +47,14 @@ export async function startPortfolio(storage: Pick<Storage, 'getItem' | 'setItem
   if (!snapshot) return
   signal.throwIfAborted()
   // Re-read after the download: another tab may have saved a real book.
-  const current = stored()
-  if (current && !current.book.demo) return current.book
-  if (current) storage.setItem('meridian.demo.backup', current.raw)
-  storage.setItem(storageKey, JSON.stringify(snapshot))
-  return snapshot
+  return withArchiveLock(storageKey, () => {
+    signal.throwIfAborted()
+    const current = stored()
+    if (current && !current.book.demo) return current.book
+    if (current) storage.setItem('meridian.demo.backup', current.raw)
+    storage.setItem(storageKey, JSON.stringify(snapshot))
+    return snapshot
+  })
 }
 
 export async function loadOpening(signal: AbortSignal): Promise<Book | undefined> {

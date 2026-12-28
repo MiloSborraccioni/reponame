@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Bookmark, ChevronRight, Globe2, Search, X } from 'lucide-react'
+import { ArrowUpRight, Bookmark, ChevronRight, Command, Globe2, Search, X } from 'lucide-react'
 import type { Equity, searchDirectory } from '../server/directory'
 import { type Position } from './book'
 import { validIsin } from './isin'
@@ -52,12 +52,13 @@ export function SaveListing({ item }: { item: Equity }) {
 type Props = {
   rows: Position[]
   pages: string[]
+  tools: { name: string; run: () => void }[]
   go: (i: number) => void
   open: (s: Position) => void
   choose: (item: Equity) => void
   linkTo?: Position
 }
-export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
+export function Finder({ rows, pages, tools, go, open, choose, linkTo }: Props) {
   const [text, setText] = useState(linkTo?.name ?? '')
   const input = useRef<HTMLInputElement>(null)
   const [list] = useState(bookmarks)
@@ -66,12 +67,14 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
   const [error, warn] = useState('')
   const [busy, wait] = useState(false)
   const [retry, again] = useState(0)
-  const q = text.trim()
+  const command = !linkTo && text.trimStart().startsWith('>')
+  const q = command ? text.trimStart().slice(1).trim() : text.trim()
   const web = location.protocol !== 'file:'
-  const searchable = web && /[\p{L}\p{N}]/u.test(q)
+  const searchable = !command && web && /[\p{L}\p{N}]/u.test(q)
   const matches = (s: string) => normalize(s).includes(normalize(q))
-  const positions = linkTo ? [] : localMatches(rows, q)
+  const positions = linkTo || command ? [] : localMatches(rows, q)
   const links = linkTo ? [] : pages.filter(matches)
+  const commands = linkTo ? [] : tools.filter((t) => matches(t.name))
   useEffect(() => {
     input.current?.focus()
     input.current?.select()
@@ -110,13 +113,13 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
   }, [searchable, q, offset, retry])
   function change(value: string) {
     setText(value)
-    if (value.trim() === q) return
+    if (value.trim() === text.trim()) return
     more(0)
     setResult(undefined)
     warn('')
     wait(false)
   }
-  const saved = localMatches(list, q)
+  const saved = command ? [] : localMatches(list, q)
   const listings = (items: Equity[]) =>
     items.map((item) => (
       <button key={`${item.mic}:${item.symbol}`} className="match" onClick={() => choose(item)}>
@@ -166,13 +169,27 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
           autoCapitalize="off"
           spellCheck={false}
           aria-label="Cerca titolo o pagina"
-          placeholder="Società, ticker o ISIN"
+          placeholder={linkTo ? 'Società, ticker o ISIN' : 'Società, ISIN o > comando'}
           maxLength={200}
           value={text}
           onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-            if (q && links.some((name) => normalize(name) === normalize(q))) go(pages.indexOf(links[0]))
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              e.currentTarget
+                .closest('.finder')
+                ?.querySelector<HTMLButtonElement>('.hits button:enabled')
+                ?.focus()
+              return
+            }
+            if (e.key !== 'Enter') return
+            const page = links.find((name) => normalize(name) === normalize(q))
+            const tool = commands.find((t) => normalize(t.name) === normalize(q))
+            if (q && page) go(pages.indexOf(page))
+            else if (q && tool) tool.run()
+            else if (command && q && commands.length) commands[0].run()
+            else if (command && q && links.length) go(pages.indexOf(links[0]))
             else if (result?.items.length) choose(result.items[0])
             else if (positions.length && q && !linkTo && (!searchable || result || error)) open(positions[0])
             else input.current?.blur()
@@ -190,7 +207,37 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
           </button>
         )}
       </div>
-      <div className="hits" key={q}>
+      <div
+        className="hits"
+        key={q}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+          const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+          const index = buttons.indexOf(e.target as HTMLButtonElement)
+          if (index < 0) return
+          e.preventDefault()
+          const next = index + (e.key === 'ArrowDown' ? 1 : -1)
+          ;(buttons[next] ?? input.current)?.focus()
+        }}
+      >
+        {!!commands.length && (
+          <>
+            <h3>
+              <Command size={14} /> Strumenti
+            </h3>
+            <div className="suggestions">
+              {commands.map((t) => (
+                <button key={t.name} onClick={t.run}>
+                  {t.name}
+                  <ArrowUpRight size={13} />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {command && !links.length && !commands.length && (
+          <p>Nessun comando trovato. Prova “Bilanci” o “Tesi”.</p>
+        )}
         {linkTo && (
           <div className="suggestions">
             {[...new Set([linkTo.symbol, linkTo.name.split(' ')[0]])].map((name) => (
@@ -200,7 +247,7 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
             ))}
           </div>
         )}
-        {!q && web && (
+        {!q && web && !command && (
           <>
             <h3>
               <Globe2 size={14} /> Esplora le borse
@@ -291,9 +338,11 @@ export function Finder({ rows, pages, go, open, choose, linkTo }: Props) {
           </>
         )}
         <small>
-          {web
-            ? 'Anagrafica FinanceDatabase · non sono quotazioni.'
-            : 'Apri Meridian online per cercare su tutte le borse.'}
+          {command
+            ? 'Solo comandi locali · ↑ ↓ per scegliere, Invio per aprire.'
+            : web
+              ? 'Anagrafica FinanceDatabase · non sono quotazioni.'
+              : 'Apri Meridian online per cercare su tutte le borse.'}
         </small>
       </div>
     </div>

@@ -60,10 +60,14 @@ function venueSymbol(s: Stock, venue: string) {
   return s.symbol
 }
 
-export function listing(s: Stock, symbol?: string) {
+export function listingVenue(s: Stock) {
   const venue = aliases[s.exchange] ?? s.exchange
+  return Object.hasOwn(venues, venue) && (venue === 'US' ? 'USD' : 'EUR') === s.currency ? venue : ''
+}
+export function listing(s: Stock, symbol?: string) {
+  const venue = listingVenue(s)
   const code = `${symbol ?? venueSymbol(s, venue)}.${venue}`
-  return validCode(code) && (venue === 'US' ? 'USD' : 'EUR') === s.currency ? code : ''
+  return validCode(code) ? code : ''
 }
 export type Quote = {
   code: string
@@ -139,18 +143,73 @@ export function feedMapping(book: Book, saved?: QuoteMap): QuoteMap {
   )
 }
 
-export function validMapping(book: Book, mapping: QuoteMap) {
-  const count = book.stocks.length
+export function validMapping(book: Book, mapping: QuoteMap, allowLocal = false) {
+  const entries = Object.entries(mapping)
+  const stocks = new Map(book.stocks.map((s) => [stockKey(s), s]))
   return (
-    count > 0 &&
-    count <= 15 &&
-    Object.keys(mapping).length === count &&
-    new Set(Object.values(mapping)).size === count &&
-    book.stocks.every((s) => {
-      const code = mapping[stockKey(s)]
-      return validCode(code) && listing(s, code.split('.')[0]) === code
+    entries.length > 0 &&
+    entries.length <= 15 &&
+    (allowLocal === true || entries.length === book.stocks.length) &&
+    new Set(Object.values(mapping)).size === entries.length &&
+    entries.every(([id, code]) => {
+      const s = stocks.get(id)
+      return !!s && validCode(code) && listing(s, code.split('.')[0]) === code
     })
   )
+}
+
+export type Feed = {
+  id: string
+  mapping: QuoteMap
+  allowLocal?: boolean
+  selectedOnly?: boolean
+  suspended?: boolean
+}
+
+export const feedIdentity = (stocks: Stock[]) =>
+  JSON.stringify(stocks.map((s) => [stockKey(s), s.currency, s.name, ...(s.isin ? [s.isin] : [])]).sort())
+
+function matchesFeed(book: Book, feed: Feed) {
+  // Older consent covered the entire book. Never start a previously invalid partial mapping.
+  if (
+    book.demo ||
+    feed.id !== feedIdentity(book.stocks) ||
+    (feed.allowLocal !== undefined && typeof feed.allowLocal !== 'boolean') ||
+    !feed.mapping ||
+    !validMapping(book, feed.mapping, feed.allowLocal === true && feed.selectedOnly === true)
+  )
+    return false
+  const proposed = feedMapping(book, feed.mapping)
+  return Object.entries(feed.mapping).every(([id, code]) => proposed[id] === code)
+}
+
+// A new position, CSV replacement or identity correction is not proof of a sale.
+// Persist suspensions too: undoing a change must not silently revive an old consent.
+export function reconcileFeed(previous: Book, book: Book, feed: Feed | null): Feed | null {
+  if (!feed || feed.suspended || matchesFeed(book, feed)) return feed
+  const sale = book.trades[0]
+  if (
+    sale?.type === 'Vendita' &&
+    book.trades.length === previous.trades.length + 1 &&
+    book.stocks.length === previous.stocks.length - 1 &&
+    matchesFeed(previous, feed)
+  ) {
+    const exited = previous.stocks.find((s) => stockKey(s) === sale.symbol)
+    const survivors = previous.stocks.filter((s) => stockKey(s) !== sale.symbol)
+    if (
+      exited &&
+      sale.name === exited.name &&
+      sale.currency === exited.currency &&
+      Math.abs(sale.qty - exited.quantity) <= 2 * Number.EPSILON * exited.quantity &&
+      feedIdentity(survivors) === feedIdentity(book.stocks)
+    ) {
+      const mapping = { ...feed.mapping }
+      delete mapping[sale.symbol]
+      const narrowed = { ...feed, id: feedIdentity(survivors), mapping }
+      if (matchesFeed(book, narrowed)) return narrowed
+    }
+  }
+  return { ...feed, suspended: true }
 }
 
 export function marketDate(code: string, now: number) {
@@ -193,16 +252,16 @@ export function priceFloor(book: Book, stock: Stock) {
 
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
 export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
-  if (!validMapping(book, mapping)) return null
+  if (!validMapping(book, mapping, allowLocal)) return null
   const byCode = new Map(quotes.map((q) => [q.code, q]))
   const dates = new Set<string>()
   const local: string[] = []
   const stocks = book.stocks.map((s) => {
     const code = mapping[stockKey(s)]
-    const q = byCode.get(code)
+    const q = code ? byCode.get(code) : undefined
     const date = q && quoteDate(q, now)
     if (!q || !date || !matchesPosition(q, s) || date < priceFloor(book, s)) {
-      local.push(code)
+      local.push(code ?? stockKey(s))
       return { ...s, change: undefined, dayEUR: undefined }
     }
     dates.add(date)
