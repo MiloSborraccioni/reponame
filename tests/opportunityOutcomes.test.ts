@@ -30,10 +30,16 @@ const stock: Candidate = {
   yieldPct: null,
 }
 
-function render(rows: Candidate[], checks: Record<string, Report | string> = {}, euler = false) {
+function render(
+  rows: Candidate[],
+  checks: Record<string, Report | string> = {},
+  euler = false,
+  missing: Record<string, string> = {},
+) {
   return renderToStaticMarkup(
     createElement(Opportunities, {
       rows,
+      missing,
       checks,
       euler,
       venue: 'MI',
@@ -49,14 +55,15 @@ function render(rows: Candidate[], checks: Record<string, Report | string> = {},
   )
 }
 
-test('EODHD: nessun candidato, scarti per riga anche con ticker duplicati o assenti', (t) => {
+test('EODHD: righe incomplete o duplicate restano analizzabili, non sono scarti economici', (t) => {
   t.mock.method(Date, 'now', () => Date.parse(date))
   const fetch = t.mock.method(globalThis, 'fetch', unexpected)
   const html = render([stock, stock, { ...stock, code: '' }, { ...stock, code: 'B.MI', eps: null }])
-  assert.match(html, /Nessun titolo supera la preselezione/)
-  assert.match(html, /<b>4<\/b>Scartati in preselezione/)
-  assert.match(html, /Righe con ticker duplicato.*A\.MI.*<b>2<\/b>/)
-  assert.match(html, /Metriche mancanti o non valide.*B\.MI/)
+  assert.match(html, /<b>0<\/b>Scartati in preselezione/)
+  assert.match(html, /<b>4<\/b>Analisi da completare/)
+  assert.match(html, /A\.MI.*Righe con ticker duplicato/)
+  assert.match(html, /B\.MI.*Da recuperare: utile per azione \(EPS\)/)
+  assert.match(html, /Analizza anche con dati parziali · 2/)
   assert.doesNotMatch(html, /Nascosti dai filtri|>Verifica</)
   assert.equal(fetch.mock.callCount(), 0)
 })
@@ -70,11 +77,52 @@ test('Eulerpool: candidati in attesa, errore riprovabile e modello non applicabi
     true,
   )
   assert.match(html, /<b>1<\/b>Da verificare/)
-  assert.match(html, /<b>2<\/b>Non confermate/)
+  assert.match(html, /<b>1<\/b>Non confermate/)
+  assert.match(html, /<b>1<\/b>Analisi da completare/)
   assert.match(html, /<b>0<\/b>Confermate/)
   assert.match(html, /Errore di caricamento.*Dati non disponibili.*Riprova/)
-  assert.match(html, /Modello non applicabile.*Settore finanziario/)
+  assert.match(render([{ ...stock, sector: 'Banche' }]), /Modello non applicabile.*Settore finanziario/)
+  assert.match(
+    render([{ ...stock, sector: 'n.d.' }]),
+    /<b>1<\/b>Analisi da completare.*Settore non identificato/,
+  )
   assert.equal(fetch.mock.callCount(), 0)
+})
+
+test('senza prezzo rimangono leggibili gli elementi del bilancio con fonte, rischi e verifiche', (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(date))
+  const report: Report = {
+    code: stock.code,
+    name: stock.name,
+    asOf: date,
+    source: 'Eulerpool',
+    pe: null,
+    growth: null,
+    margin: null,
+    roe: null,
+    quarterly: [],
+    yearly: [
+      {
+        date: '2025-12-31',
+        currency: 'EUR',
+        filed: null,
+        revenue: 100,
+        operating: 10,
+        income: 5,
+        fcf: -2,
+        assets: null,
+        netDebt: null,
+        equity: null,
+        operatingCash: 3,
+      },
+    ],
+  }
+  const html = render([], { [stock.code]: report }, true, { [stock.code]: 'Chiusura non disponibile' })
+  assert.match(html, /1<\/b>Analisi da completare/)
+  assert.match(html, /Eulerpool · A.MI · Esercizio/)
+  assert.match(html, /Utile positivo ma cassa libera negativa/)
+  assert.match(html, /0<\/b>Confermate/)
+  assert.doesNotMatch(html, /NaN|undefined/)
 })
 
 test('i filtri non gonfiano gli scarti; le confermate si aprono per prime', () => {
@@ -82,7 +130,7 @@ test('i filtri non gonfiano gli scarti; le confermate si aprono per prime', () =
     createElement(OpportunityOutcomes, {
       total: 10,
       invalid: false,
-      counts: { screened: 4, pending: 2, rejected: 1, selected: 1 },
+      counts: { screened: 4, pending: 2, rejected: 1, selected: 1, quality: 0 },
       children: (active) => `Dettaglio: ${active}`,
     }),
   )

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Equity } from '../server/directory'
-import { localMatches } from './listingSearch'
+import { directoryCode, localMatches } from './listingSearch'
 import { marketData, MarketError } from './marketData'
-import type { Candidate, Report } from './market'
-import type { MilanBoard } from './milan'
+import { venues, type Candidate, type Report } from './market'
 import './eulerTrial.css'
 
 export type Trial = {
@@ -14,6 +13,9 @@ export type Trial = {
 export const emptyTrial: Trial = { rows: [], errors: {}, checks: {} }
 
 type Props = {
+  venue: string
+  priority: string[]
+  eod: boolean
   configured: boolean
   busy: boolean
   checking: (busy: boolean) => void
@@ -23,18 +25,31 @@ type Props = {
   search: (q: string) => void
 }
 
-export function EulerTrial({ configured, busy, checking, trial, update, query, search }: Props) {
+export function EulerTrial({
+  venue,
+  priority,
+  eod,
+  configured,
+  busy,
+  checking,
+  trial,
+  update,
+  query,
+  search,
+}: Props) {
+  const name = venues[venue as keyof typeof venues]
   const [catalog, setCatalog] = useState<Equity[]>()
   const [retry, refresh] = useState(0)
   const [failed, fail] = useState(false)
   const [progress, setProgress] = useState('')
+  const [all, showAll] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => {
     if (!configured) return
     const request = new AbortController()
     fail(false)
     // Catalog only. Never call a data provider on tab open or keystroke.
-    marketData<MilanBoard>({ action: 'milan', prices: false }, request.signal)
+    marketData<{ items: Equity[] }>({ action: 'eulerCatalog', venue }, request.signal)
       .then(({ items }) => {
         if (!items?.length) throw Error()
         if (!request.signal.aborted) setCatalog(items)
@@ -46,7 +61,15 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
       request.abort()
       controller.current?.abort()
     }
-  }, [configured, retry])
+  }, [configured, retry, venue])
+
+  const { found, urgent } = useMemo(() => {
+    const items = catalog ?? []
+    const codes = new Set(priority)
+    const urgent = items.filter((item) => codes.has(directoryCode(item)))
+    const found = query.trim() ? localMatches(items, query) : priority.length && !all ? urgent : items
+    return { found, urgent }
+  }, [catalog, query, priority, all])
 
   async function scan(items: Equity[]) {
     if (!items.length || controller.current || busy) return
@@ -56,7 +79,7 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
     try {
       for (const [i, item] of items.entries()) {
         if (queue.signal.aborted) break
-        const code = item.symbol
+        const code = directoryCode(item)
         setProgress(`${i + 1} di ${items.length} · ${code}`)
         try {
           const candidate = await marketData<Candidate>({ action: 'eulerScreen', code }, queue.signal)
@@ -84,7 +107,7 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
   if (!configured)
     return (
       <div className="euler-trial">
-        <strong>Collega Eulerpool per la prova su Milano</strong>
+        <strong>Collega Eulerpool per {name}</strong>
         <p>
           Salva la chiave di prova come EULERPOOL_API_TOKEN oppure EULERPOOL_API_KEY. Basta una sola chiave.
           Al ritorno riapri Meridian se la connessione non si aggiorna.
@@ -105,21 +128,31 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
         Listino non disponibile · Riprova
       </button>
     )
-  if (!catalog) return <p role="status">Caricamento del catalogo di Milano…</p>
+  if (!catalog) return <p role="status">Caricamento del catalogo · {name}…</p>
 
-  const found = localMatches(catalog, query)
   const scanned = new Set([...trial.rows.map((r) => r.code), ...Object.keys(trial.errors)])
-  const next = found.filter((item) => !scanned.has(item.symbol)).slice(0, 6)
+  const next = found.filter((item) => !scanned.has(directoryCode(item))).slice(0, 6)
   return (
     <div className="euler-trial">
-      <strong>Prova dal listino · {catalog.length} titoli</strong>
+      <strong>
+        {name} · {catalog.length} titoli con ISIN nel catalogo
+      </strong>
+      {priority.length > 0 && (
+        <small role="status" className="amber">
+          Dati EODHD da chiarire · {urgent.length} di {priority.length} codici identificati.{' '}
+          {urgent.length > 0 && 'Seleziona “Da chiarire” per esaminarli.'}
+        </small>
+      )}
       <p>
         Prezzi e fondamentali da{' '}
         <a href="https://eulerpool.com" target="_blank" rel="noreferrer">
           Eulerpool
         </a>
-        , senza passare da EODHD. Cerca un titolo o un settore. Per confrontare i multipli sopra 16× servono
-        almeno altri cinque titoli validi dello stesso settore e della stessa data.
+        .{' '}
+        {eod &&
+          'Se mancano dati, Meridian prova a ricostruire la scheda con lo storico e i fondamentali EODHD.'}{' '}
+        Cerca un titolo o un settore. Per confrontare i multipli sopra 16× servono almeno altri cinque titoli
+        validi dello stesso settore e della stessa data.
       </p>
       <label>
         Nome, ticker, ISIN o settore
@@ -128,22 +161,38 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
           value={query}
           maxLength={200}
           disabled={busy}
-          placeholder="Es. Prysmian, ENEL.MI o Industria"
+          placeholder="Es. nome della società o Industria"
           onChange={(e) => search(e.target.value)}
         />
       </label>
       <div className="euler-actions">
-        {['PRY.MI', 'Industria', 'Energia', 'Tecnologia', ''].map((q) => (
+        {['Industria', 'Energia', 'Tecnologia', ''].map((q) => (
           <button
             key={q}
             className="secondary"
-            aria-pressed={query === q}
+            aria-pressed={query === q && (!!q || !all)}
             disabled={busy}
-            onClick={() => search(q)}
+            onClick={() => {
+              showAll(false)
+              search(q)
+            }}
           >
-            {q || 'Tutti'}
+            {q || (priority.length ? 'Da chiarire' : 'Tutti')}
           </button>
         ))}
+        {priority.length > 0 && (
+          <button
+            className="secondary"
+            aria-pressed={all && !query}
+            disabled={busy}
+            onClick={() => {
+              showAll(true)
+              search('')
+            }}
+          >
+            Tutti
+          </button>
+        )}
       </div>
       {progress ? (
         <div className="euler-actions">
@@ -155,18 +204,21 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
       ) : next.length ? (
         <>
           <small>
-            {found.length} corrispondenze · Prossimi: {next.map((i) => i.symbol).join(' · ')}
+            {found.length} corrispondenze · Prossimi: {next.map(directoryCode).join(' · ')}
           </small>
           <div className="euler-actions">
             <button className="primary" disabled={busy} onClick={() => void scan(next)}>
-              {next.length === 1 ? `Analizza ${next[0].symbol}` : `Analizza ${next.length} titoli`}
+              {next.length === 1 ? `Analizza ${directoryCode(next[0])}` : `Analizza ${next.length} titoli`}
             </button>
-            <small>Fino a {2 * next.length} richieste · solo ticker e ISIN</small>
+            <small>
+              Fino a {2 * next.length} richieste Eulerpool
+              {eod && ` + ${2 * next.length} EODHD solo per recupero`} · solo ticker e ISIN
+            </small>
           </div>
         </>
       ) : (
         <small>
-          {found.length ? 'Hai già esaminato questi titoli.' : 'Nessun titolo corrispondente a Milano.'}
+          {found.length ? 'Hai già esaminato questi titoli.' : `Nessun titolo corrispondente · ${name}.`}
         </small>
       )}
       {scanned.size > 0 && (
@@ -190,7 +242,7 @@ export function EulerTrial({ configured, busy, checking, trial, update, query, s
               <button
                 className="text-button"
                 disabled={busy}
-                onClick={() => void scan(catalog.filter((i) => i.symbol === code))}
+                onClick={() => void scan(catalog.filter((i) => directoryCode(i) === code))}
               >
                 Riprova
               </button>

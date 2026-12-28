@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct } from './book'
-import { marketDate, type Candidate, type Report } from './market'
-import { marketData, MarketError } from './marketData'
-import { noFilters, opportunities, rules, shortlist, type Idea } from './opportunities'
+import { marketDate, validCode, venues, type Candidate, type Report } from './market'
+import { MarketError } from './marketData'
+import { incompleteScreen, researchReport } from './sourcePriority'
+import { statementNote } from './statementNote'
+import {
+  missingMetrics,
+  missingSector,
+  noFilters,
+  opportunities,
+  rules,
+  shortlist,
+  type Idea,
+} from './opportunities'
 import { OpportunityOutcomes, reasons, ScreenReasons } from './opportunityOutcomes'
 import { modelLimit, reviewOpportunity, type Review } from './opportunityReview'
 import { conflict, type Pair } from './reconciliation'
@@ -12,6 +22,9 @@ import './opportunities.css'
 type Props = {
   rows?: Candidate[]
   euler?: boolean
+  retryEuler?: (code: string) => void
+  missing?: Record<string, string>
+  savePair?: (pair: Pair) => void
   venue: string
   demo: boolean
   busy: boolean
@@ -27,11 +40,30 @@ type Props = {
 }
 
 const issues = {
-  discrepancy: 'Confronto fonti da verificare',
   unsupported: 'Modello non applicabile',
   error: 'Errore di caricamento',
-  incomplete: 'Dati insufficienti',
   excluded: 'Criteri non superati',
+}
+
+function PartialAnalysis({ report }: { report: Report }) {
+  const note = statementNote(report, !!report.yearly.length)
+  return (
+    <span className="quality-note">
+      <small>
+        {report.source ?? 'EODHD'} · {note.context}
+      </small>
+      <b>{note.title}</b>
+      {note.positives.slice(0, 2).map((text) => (
+        <small key={text}>{text}</small>
+      ))}
+      {note.risks.slice(0, 2).map((text) => (
+        <small className="amber" key={text}>
+          {text}
+        </small>
+      ))}
+      <small>Da verificare · {note.watch}</small>
+    </span>
+  )
 }
 
 function Card({
@@ -42,10 +74,12 @@ function Card({
   busy,
   toggle,
   report,
+  source,
   radar,
 }: {
   idea: Idea
   rank: number
+  source?: string
   review: Extract<Review, { status: 'qualified' }>
 } & Pick<Props, 'saved' | 'busy' | 'toggle' | 'report' | 'radar'>) {
   const { code, name, sector, price, date, pe, week, yieldPct, momentum, income } = idea
@@ -56,7 +90,7 @@ function Card({
         <span>{String(rank).padStart(2, '0')}</span>
         <div>
           <h3>{name}</h3>
-          <small>{[code, sector].filter(Boolean).join(' · ')}</small>
+          <small>{[code, sector, source].filter(Boolean).join(' · ')}</small>
         </div>
         <button aria-label={`Segui ${code}`} aria-pressed={following} onClick={() => toggle(code)}>
           <Bookmark size={18} fill={following ? 'currentColor' : 'none'} aria-hidden />
@@ -124,6 +158,9 @@ export function Opportunities({
   record,
   checking,
   euler,
+  retryEuler,
+  missing = {},
+  savePair,
   ...actions
 }: Props) {
   const [filters, setFilters] = useState(noFilters)
@@ -132,7 +169,7 @@ export function Opportunities({
   const [failure, setFailure] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
-  async function verify(batch: Candidate[]) {
+  async function verify(batch: { code: string }[]) {
     if (controller.current || demo || !batch.length) return
     const queue = new AbortController()
     controller.current = queue
@@ -143,23 +180,26 @@ export function Opportunities({
         if (queue.signal.aborted) break
         setProgress(`${code} · ${i + 1} di ${batch.length}`)
         try {
-          const result = await marketData<Report>(
-            { action: euler ? 'eulerReport' : 'report', code },
+          const result = await researchReport(
+            code,
+            ideas.find((i) => i.code === code),
+            !!euler,
+            !!savePair,
+            asOf,
             queue.signal,
           )
-          if (
-            result?.code !== code ||
-            (euler && result.source !== 'Eulerpool') ||
-            !Array.isArray(result.yearly) ||
-            !Array.isArray(result.quarterly)
-          )
-            throw Error('Bilancio non riconducibile al titolo.')
-          if (!queue.signal.aborted) record(code, result)
+          if (queue.signal.aborted) break
+          if (result.pair) savePair?.(result.pair)
+          record(code, result.report)
+          if (result.note) {
+            setFailure(`${code} · ${result.note}`)
+            if (result.stop) break
+          }
         } catch (e) {
           if (!queue.signal.aborted) {
             const message = (e as Error).message
-            record(code, message)
-            if (euler && e instanceof MarketError && e.status === 422) continue
+            if (typeof checks[code] !== 'object') record(code, message)
+            if (e instanceof MarketError && [400, 422].includes(e.status)) continue
             setFailure(`Verifica interrotta su ${code}: ${message}`)
           }
           break
@@ -194,30 +234,61 @@ export function Opportunities({
   }[] = []
   const pending: Idea[] = []
   const rejected: { idea: Idea; reason: string; issue: keyof typeof issues }[] = []
+  const partial: { code: string; reason: string; name?: string; idea?: Idea }[] = []
+  const economic = { ...excluded }
+  let qualityRows = 0
+  for (const key of Object.keys(excluded) as (keyof typeof excluded)[]) {
+    if (!incompleteScreen.has(key)) continue
+    qualityRows += excluded[key]
+    economic[key] = 0
+  }
+  for (const [code, reason] of screenFailures) {
+    if (!incompleteScreen.has(reason)) continue
+    const row = rows?.find((r) => r.code === code)
+    const gaps = row && reason === 'missing' ? missingMetrics(row) : []
+    partial.push({
+      code,
+      reason: gaps.length ? `Da recuperare: ${gaps.join(', ')}.` : reasons[reason],
+      name: row?.name,
+    })
+  }
+  const extras = Object.entries(missing).filter(([code]) => !rows?.some((r) => r.code === code))
+  for (const [code, reason] of extras) partial.push({ code, reason })
+  const screenOnly = qualityRows + extras.length
+  const anonymous = rows?.filter((row) => !row?.code).length ?? 0
   for (const idea of picks) {
     const result = checks[idea.code]
     const unsupported = modelLimit(idea)
-    if (unsupported || typeof result === 'string') {
+    if (unsupported && missingSector(idea.sector)) {
+      partial.push({ code: idea.code, idea, reason: unsupported })
+    } else if (unsupported) {
       rejected.push({
         idea,
-        reason: unsupported ?? String(result),
-        issue: unsupported ? 'unsupported' : 'error',
+        reason: unsupported,
+        issue: 'unsupported',
       })
-    } else if (!result) pending.push(idea)
+    } else if (typeof result === 'string') partial.push({ code: idea.code, idea, reason: issues.error })
+    else if (!result) pending.push(idea)
     else {
       const review = reviewOpportunity(idea, result, asOf)
       const discrepancy = conflict(result, pairs?.[idea.code], asOf)
-      if (discrepancy) rejected.push({ idea, reason: discrepancy, issue: 'discrepancy' })
+      if (discrepancy) partial.push({ code: idea.code, idea, reason: discrepancy })
+      else if (review.status === 'incomplete') partial.push({ code: idea.code, idea, reason: review.reason })
       else if (review.status === 'qualified') selected.push({ idea, review })
       else rejected.push({ idea, reason: review.reason, issue: review.status })
     }
   }
-  const batch = pending.slice(0, euler ? 4 : 8)
+  const qualityCount = screenOnly + partial.filter((item) => item.idea).length
+  const canLoad = (code: string) => validCode(code) && code.endsWith(`.${venue}`)
+  const research = partial.filter(({ code }) => canLoad(code) && !checks[code]).slice(0, 4)
+  const batch = pending.slice(0, euler || savePair ? 4 : 8)
   const filtered = Object.values(filters).some(Boolean)
-  const total = rows?.length ?? 0
+  const total = (rows?.length ?? 0) + extras.length
   function status() {
     if (progress) return `Verifica bilanci · ${progress}`
     if (actions.busy) return 'Analisi in corso…'
+    if (qualityCount && !selected.length && !pending.length)
+      return 'Analisi aperte: i dati mancanti non sono un giudizio negativo sul titolo.'
     if (!rows) return euler ? '' : 'Seleziona un listino e tocca Analizza.'
     if (!total)
       return euler
@@ -237,7 +308,7 @@ export function Opportunities({
   return (
     <div className="opportunities">
       <div className="panel-title">
-        <h2>{euler ? 'Milano · Eulerpool' : 'Opportunità dai bilanci'}</h2>
+        <h2>{euler ? `${venues[venue as keyof typeof venues]} · Eulerpool` : 'Opportunità dai bilanci'}</h2>
         {demo && <small>Simulazione al {dateLabel(asOf)}</small>}
       </div>
       <p>
@@ -255,10 +326,11 @@ export function Opportunities({
         <summary>Metodo{total > 0 && ` · ${ideas.length} candidati su ${total} titoli`}</summary>
         {euler && (
           <p>
-            Il confronto usa soltanto i titoli esaminati in questa prova, non tutto il listino. Il P/E
-            calcolato da prezzo ed EPS e il P/E dichiarato provengono entrambi da Eulerpool. La variazione usa
-            le ultime sei chiusure definitive disponibili in un massimo di dieci giorni, senza ricostruire
-            eventuali sedute mancanti.
+            Il confronto usa soltanto i titoli esaminati della stessa fonte, non tutto il listino. Prezzo ed
+            EPS provengono da Eulerpool o, in caso di recupero, entrambi da EODHD. Se il bilancio è incompleto
+            si prova l’altra fonte, se disponibile. Il secondo P/E è quello del bilancio indicato nella
+            scheda. La variazione usa le ultime sei chiusure definitive disponibili in un massimo di dieci
+            giorni, senza ricostruire eventuali sedute mancanti.
           </p>
         )}
         <p>
@@ -291,11 +363,11 @@ export function Opportunities({
           screener. Anche con EPS −10% a prezzo invariato, il più alto dei due deve restare entro 16× o 35×
           secondo la fascia e, quando disponibile, entro la mediana del settore.
         </p>
-        {venue === 'MI' && !demo && (
+        {!demo && (
           <p>
-            La conferma riguarda la fonte selezionata. Se richiedi il confronto tra i bilanci, la conferma
-            viene sospesa in questa sessione se non si possono verificare identità e periodo, non ci sono voci
-            confrontabili o uno scarto supera il 2%. Le voci mancanti non sono zeri.
+            I bilanci vengono verificati separatamente, senza combinare le voci. In caso di confronto la
+            conferma viene sospesa in questa sessione se non si possono verificare identità e periodo, non ci
+            sono voci confrontabili o uno scarto supera il 2%. Le voci mancanti non sono zeri.
           </p>
         )}
         <p>
@@ -353,8 +425,22 @@ export function Opportunities({
           {failure}
         </p>
       )}
-      {excluded.stale > 0 && excluded.stale < total && (
-        <small className="amber">Esclusi per chiusura non aggiornata: {excluded.stale}.</small>
+      {qualityCount > 0 && !demo && (
+        <small>
+          Analisi da completare · Esamina i bilanci anche senza prezzo o multipli affidabili. La conferma
+          resta sospesa finché mancano riscontri.
+        </small>
+      )}
+      {!demo && savePair && (batch.length > 0 || qualityCount > 0) && (
+        <small>
+          Recupero automatico se necessario · fino a 4 richieste Eulerpool e 1 EODHD per titolo, senza sommare
+          o mediare i dati.
+        </small>
+      )}
+      {!demo && !progress && research.length > 0 && (
+        <button className="secondary" disabled={actions.busy} onClick={() => void verify(research)}>
+          Analizza anche con dati parziali · {research.length}
+        </button>
       )}
       {progress ? (
         <button className="secondary" onClick={() => controller.current?.abort()}>
@@ -368,8 +454,12 @@ export function Opportunities({
               Verifica {batch.length} {batch.length === 1 ? 'bilancio' : 'bilanci'}
             </button>
             <small>
-              {euler ? 'Fino a 4 richieste Eulerpool per titolo.' : 'Una richiesta EODHD per titolo.'} Solo
-              per i candidati filtrati.{' '}
+              {savePair
+                ? ''
+                : euler
+                  ? 'Fino a 4 richieste Eulerpool per titolo.'
+                  : 'Una richiesta EODHD per titolo.'}{' '}
+              Solo per i candidati filtrati.{' '}
               {pending.length > batch.length && `Puoi proseguire a gruppi di ${batch.length}.`}
             </small>
           </div>
@@ -380,19 +470,90 @@ export function Opportunities({
           total={total}
           invalid={invalid}
           counts={{
-            screened: total - ideas.length,
+            screened: total - ideas.length - screenOnly,
+            quality: qualityCount,
             pending: pending.length,
             rejected: rejected.length,
             selected: selected.length,
           }}
         >
           {(active) => {
-            if (active === 'screened') return <ScreenReasons excluded={excluded} rejected={screenFailures} />
+            if (active === 'screened') return <ScreenReasons excluded={economic} rejected={screenFailures} />
+            if (active === 'quality')
+              return (
+                <>
+                  {anonymous > 0 && (
+                    <small>{anonymous} righe senza codice identificabile. Verifica il listino.</small>
+                  )}
+                  <ul className="outcome-list">
+                    {partial.map(({ code, reason, idea, name }) => {
+                      const report = checks[code]
+                      const ready = typeof report === 'object'
+                      const title = idea?.name || name || (ready && report.name)
+                      return (
+                        <li key={code}>
+                          <span>
+                            <b>{code}</b> {title && `· ${title}`}
+                            <small>{reason}</small>
+                            {idea && (
+                              <small>
+                                P/E {fmt(idea.pe)}× · 5 sedute {pct(idea.week)} · {dateLabel(idea.date)}
+                              </small>
+                            )}
+                            {ready && <PartialAnalysis report={report} />}
+                            {typeof report === 'string' && <small className="amber">{report}</small>}
+                          </span>
+                          {!demo && canLoad(code) && (
+                            <>
+                              {ready && (
+                                <button
+                                  className="text-button"
+                                  disabled={actions.busy}
+                                  onClick={() => actions.report(code)}
+                                >
+                                  Bilancio
+                                </button>
+                              )}
+                              <button
+                                className="text-button"
+                                disabled={actions.busy}
+                                onClick={() => void verify([{ code }])}
+                              >
+                                {report ? 'Riprova' : 'Analizza bilancio'}
+                              </button>
+                              {retryEuler && (
+                                <button
+                                  className="text-button"
+                                  disabled={actions.busy}
+                                  onClick={() => retryEuler(code)}
+                                >
+                                  Riesamina con Eulerpool
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
+              )
             if (active === 'selected')
               return (
                 <div className="idea-grid">
                   {selected.map(({ idea, review }, index) => (
-                    <Card key={idea.code} idea={idea} review={review} rank={index + 1} {...actions} />
+                    <Card
+                      key={idea.code}
+                      idea={idea}
+                      review={review}
+                      rank={index + 1}
+                      source={
+                        demo
+                          ? undefined
+                          : `Prezzo ${idea.recoveredBy ?? (euler ? 'Eulerpool' : 'EODHD')} · Bilancio ${(checks[idea.code] as Report).source ?? 'EODHD'}`
+                      }
+                      {...actions}
+                    />
                   ))}
                 </div>
               )
@@ -415,7 +576,7 @@ export function Opportunities({
                         </small>
                       )}
                     </span>
-                    {!demo && issue && issue !== 'error' && typeof checks[idea.code] === 'object' && (
+                    {!demo && issue && typeof checks[idea.code] === 'object' && (
                       <button
                         className="text-button"
                         disabled={actions.busy}
@@ -424,13 +585,13 @@ export function Opportunities({
                         Bilancio
                       </button>
                     )}
-                    {!demo && (!issue || issue === 'error') && (
+                    {!demo && !issue && (
                       <button
                         className="text-button"
                         disabled={actions.busy}
                         onClick={() => void verify([idea])}
                       >
-                        {issue ? 'Riprova' : 'Verifica'}
+                        Verifica
                       </button>
                     )}
                   </li>
@@ -442,9 +603,10 @@ export function Opportunities({
       )}
       {euler && rows && rows.length > 0 && (
         <details className="euler-results" open={rows.length <= 6}>
-          <summary>Dati Eulerpool · {rows.length} titoli analizzati</summary>
+          <summary>Dati di mercato · {rows.length} titoli analizzati</summary>
           <small>
-            Bilancio anche fuori selezione: fino a 4 richieste per titolo. Aprirlo non modifica i criteri.
+            Bilancio anche fuori selezione: fino a 4 richieste Eulerpool{savePair && ' e 1 EODHD'} per titolo.
+            Aprirlo non modifica i criteri.
           </small>
           <ul>
             {rows.map((r) => {
@@ -454,7 +616,8 @@ export function Opportunities({
               return (
                 <li key={r.code}>
                   <span>
-                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'}
+                    <b>{r.code}</b> · {r.name} · {r.sector || 'Settore non disponibile'} ·{' '}
+                    {r.recoveredBy ? 'Recuperato da EODHD' : 'Eulerpool'}
                     <small>
                       {dateLabel(r.date)} · {fmt(r.price)} € · P/E{' '}
                       {r.eps && r.eps > 0 ? `${fmt(r.price / r.eps)}×` : 'n.d.'} · 5 sedute{' '}

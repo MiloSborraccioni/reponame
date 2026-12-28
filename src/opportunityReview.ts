@@ -1,7 +1,7 @@
 import { calendarDate, dateLabel, fmt, pct } from './book.ts'
 import { financialSeries } from './financialMetrics.ts'
 import type { Period, Report } from './market.ts'
-import { rules, type Idea } from './opportunities.ts'
+import { missingSector, rules, type Idea } from './opportunities.ts'
 
 export type Review =
   | { status: 'excluded' | 'incomplete'; reason: string }
@@ -25,8 +25,7 @@ const age = (day: string, period: Period) => (Date.parse(day) - Date.parse(perio
 
 // A bank's deposits and an industrial company's debt cannot be tested on the same basis.
 export function modelLimit({ sector }: Idea) {
-  if (!sector.trim() || /^(?:n\/a|n\.d\.|unknown|other|null|none|-|—)$/i.test(sector.trim()))
-    return 'Settore non identificato: non è possibile scegliere il modello.'
+  if (missingSector(sector)) return 'Settore non identificato: non è possibile scegliere il modello.'
   if (/financ|finanz|bank|banc|insuran|assicur|real estate|immobiliar|\breit/i.test(sector))
     return 'Settore finanziario o immobiliare: servono misure specifiche di capitale e flussi.'
 }
@@ -66,6 +65,11 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   if (limit) return incomplete(limit)
   if (!calendarDate(asOf) || report.code !== idea.code || !calendarDate(report.asOf) || report.asOf > asOf)
     return incomplete('Data o codice dei fondamentali non verificabile.')
+  if (
+    (idea.isin && idea.isin !== report.isin) ||
+    (report.exchange && report.exchange !== idea.code.split('.')[1])
+  )
+    return incomplete('ISIN o sede del bilancio non corrispondono al titolo analizzato.')
   const currency = idea.code.endsWith('.US') ? 'USD' : 'EUR'
   if (report.yearly[0]?.income != null && report.yearly[0].income <= 0)
     return excluded('L’ultimo esercizio non è in utile, nonostante l’EPS positivo dello screener.')

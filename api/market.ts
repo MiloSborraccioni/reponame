@@ -34,7 +34,11 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'market', 20)
   if (denied) return denied
   const input = await payload(req, 2048)
-  if (input?.action === 'eulerScreen' || input?.action === 'eulerReport') {
+  if (
+    input?.action === 'eulerScreen' ||
+    input?.action === 'eulerReport' ||
+    input?.action === 'eulerCatalog'
+  ) {
     try {
       return json(await eulerQuery(input))
     } catch (e) {
@@ -49,7 +53,11 @@ export async function POST(req: Request) {
     if (!pending) return error('Listino o richiesta non validi.', 400)
     return json(await pending)
   } catch (e) {
-    if (e instanceof ProviderError) return error(e.message, 502)
+    if (e instanceof ProviderError) {
+      if (e.status === 429) return error(e.message, 429)
+      if (input?.action === 'report' && [404, 422].includes(e.status)) return error(e.message, 422)
+      return error(e.message, 502)
+    }
     return error('Dati EODHD non disponibili. Verifica ticker, copertura e limiti del piano.', 502)
   }
 }

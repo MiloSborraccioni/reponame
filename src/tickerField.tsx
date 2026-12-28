@@ -72,7 +72,7 @@ export function TickerField({ label, value, list, disabled, change }: Props) {
               : !items
                 ? 'Ricerca nel catalogo…'
                 : items.length
-                  ? 'Scegli la sede · verifica la copertura su EODHD'
+                  ? 'Scegli la sede · copertura da verificare'
                   : 'Nessuna sede compatibile tra i primi risultati. Prova il ticker completo.'}
           </small>
           {items?.map((item) => {

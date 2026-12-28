@@ -52,7 +52,7 @@ export function ReportCheck({
       <strong>
         <GitCompareArrows size={17} /> EODHD × Eulerpool
       </strong>
-      {!base.isin || !validIsin(base.isin) || base.exchange !== 'MI' ? (
+      {!result && (!base.isin || !validIsin(base.isin) || base.exchange !== base.code.split('.')[1]) ? (
         <small>Confronto non disponibile: ISIN o sede non verificabili. Nessuna richiesta inviata.</small>
       ) : !result ? (
         <>
@@ -72,7 +72,7 @@ export function ReportCheck({
       ) : (
         <>
           <small>
-            {base.isin} · {dateLabel(result.date)} · milioni di euro
+            {base.isin} · {dateLabel(result.date)} · milioni di {result.currency}
           </small>
           {!result.latest && (
             <small className="amber">

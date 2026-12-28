@@ -54,7 +54,7 @@ function validEnd(date: string) {
 }
 
 // Periods can be missing. Match fiscal end dates, allowing one week for 52/53-week calendars.
-function priorYear(date: string, periods: readonly Period[]) {
+export function priorYear(date: string, periods: readonly Period[]) {
   const end = new Date(date)
   end.setUTCFullYear(end.getUTCFullYear() - 1)
   return periods.filter((p) => validEnd(p.date) && Math.abs(Date.parse(p.date) - +end) <= 7 * 86400000)

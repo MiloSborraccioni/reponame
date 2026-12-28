@@ -22,11 +22,23 @@ export type Idea = Observation & {
   benchmark: { median: number; peers: number } | null
 }
 
+export function missingSector(sector: string) {
+  return ['', '-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(
+    sector.trim().toLowerCase(),
+  )
+}
+
 function sectorBenchmark(stock: Observation, sample: Observation[]) {
   const sector = stock.sector.trim().toLowerCase()
-  if (!sector || ['-', '—', 'n/a', 'n.d.', 'unknown', 'other', 'null', 'none'].includes(sector)) return null
+  if (missingSector(sector)) return null
   const values = sample
-    .filter((s) => s !== stock && s.date === stock.date && s.sector.trim().toLowerCase() === sector)
+    .filter(
+      (s) =>
+        s !== stock &&
+        s.recoveredBy === stock.recoveredBy &&
+        s.date === stock.date &&
+        s.sector.trim().toLowerCase() === sector,
+    )
     .map((s) => s.pe)
     .sort((a, b) => a - b)
   const peers = values.length
@@ -34,6 +46,15 @@ function sectorBenchmark(stock: Observation, sample: Observation[]) {
   const mid = Math.floor(peers / 2)
   const median = peers % 2 ? values[mid] : values[mid - 1] / 2 + values[mid] / 2
   return { median, peers }
+}
+
+export function missingMetrics({ eps, week, yieldPct }: Candidate) {
+  const gaps = []
+  if (!Number.isFinite(eps)) gaps.push('utile per azione (EPS)')
+  if (week === null || !Number.isFinite(week) || week <= -100) gaps.push('variazione a cinque sedute')
+  if (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
+    gaps.push('rendimento da dividendo')
+  return gaps
 }
 
 // One exclusion per row, in the order checked. Never choose between conflicting quotes.
@@ -88,15 +109,8 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       reject(row, 'stale')
       continue
     }
-    const { eps, week, yieldPct } = row
-    if (
-      eps === null ||
-      !Number.isFinite(eps) ||
-      week === null ||
-      !Number.isFinite(week) ||
-      week <= -100 ||
-      (yieldPct !== null && (!Number.isFinite(yieldPct) || yieldPct < 0 || yieldPct > 100))
-    ) {
+    const { eps, week } = row
+    if (eps === null || week === null || missingMetrics(row).length) {
       reject(row, 'missing')
       continue
     }
