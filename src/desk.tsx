@@ -312,7 +312,7 @@ export function Desk({
         </div>
         {mode !== 'Simula' && !hidden && (
           <button className="radar-link" onClick={() => radar(selected, second)}>
-            <Radar size={17} /> Radar · {radarDemo ? 'Esempio simulato' : selected.symbol}
+            <Radar size={17} /> Storico e bilanci · {radarDemo ? 'Esempio simulato' : selected.symbol}
             {!radarDemo && second && ` / ${second.symbol}`}
             <ChevronRight size={15} />
           </button>

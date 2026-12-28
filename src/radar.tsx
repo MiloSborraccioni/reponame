@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Radar } from 'lucide-react'
 import { dateLabel, fmt, pct, signed, today, tone } from './book'
-import { validCode, validLookup, venues, type ListingMatch } from './market'
+import { statementIssuer, validCode, validLookup, type ListingMatch } from './market'
 import { trace, type Bar } from './priceHistory'
+import { researchHistory, type HistorySeries as Series } from './researchHistory'
+import { prioritizedReport } from './sourcePriority'
 import { marketData } from './marketData'
 import { CatalystsPanel } from './catalysts'
 import { TickerField } from './tickerField'
@@ -11,7 +13,7 @@ import { priceNote } from './marketNotes'
 import { Intraday } from './intraday'
 import './radar.css'
 
-type Series = { code: string; history: Bar[] }
+type Accounts = Awaited<ReturnType<typeof prioritizedReport>>
 const ranges = [1, 3, 6, 12, 36, 60]
 
 function simulated(code: string): Bar[] {
@@ -83,7 +85,7 @@ function Plot({
             className={!underwater ? 'selected' : ''}
             onClick={() => risk(false)}
           >
-            Rendimento
+            {current.adjusted == null ? 'Variazione prezzo' : 'Rendimento'}
           </button>
           <button
             aria-pressed={underwater}
@@ -227,7 +229,7 @@ function Plot({
 function History({ main, peer }: { main: Series; peer?: Series }) {
   const [months, range] = useState(6)
   const [underwater, risk] = useState(false)
-  const points = useMemo(() => trace(main.history, peer?.history, months), [main, peer, months])
+  const points = useMemo(() => trace(main.history, peer?.history, months, main.basis), [main, peer, months])
   const last = points.at(-1)
   return (
     <section className="panel pad radar-chart">
@@ -249,6 +251,24 @@ function History({ main, peer }: { main: Series; peer?: Series }) {
           ))}
         </div>
       </div>
+      {[main, peer].map(
+        (series) =>
+          series?.source && (
+            <div key={series.code}>
+              <small>
+                {series.code} · {series.source} · {series.history.length} sedute ·{' '}
+                {dateLabel(series.history[0].date)} – {dateLabel(series.history.at(-1)!.date)}
+              </small>
+              {series.note && <small className="amber">{series.note}</small>}
+            </div>
+          ),
+      )}
+      {main.basis === 'close' && (
+        <small className="amber">
+          Prezzi non rettificati. Dividendi e frazionamenti possono alterare la variazione e il calo dal
+          massimo.
+        </small>
+      )}
       {points.length > 1 ? (
         <Plot
           key={months}
@@ -270,11 +290,13 @@ function History({ main, peer }: { main: Series; peer?: Series }) {
       )}
       <details>
         <summary>Come leggere il grafico</summary>
-        Rendimenti da chiusure rettificate per dividendi e frazionamenti, dal primo punto visibile alla seduta
-        selezionata. Confronto solo sulle date comuni, in valuta locale, senza effetto cambio. Lo scarto è in
-        punti percentuali. Il calo si misura dal massimo raggiunto nel periodo fino a quella data. La chiusura
-        mostrata è quella non rettificata. Il volume relativo usa le 20 sedute precedenti del titolo. Nessuna
-        ricostruzione del portafoglio.
+        {main.basis === 'close'
+          ? 'Variazione delle chiusure non rettificate'
+          : 'Rendimenti da chiusure rettificate'}
+        , dal primo punto visibile alla seduta selezionata. Confronto solo sulle date comuni, in valuta
+        locale, senza effetto cambio. Lo scarto è in punti percentuali. Il calo si misura dal massimo
+        raggiunto nel periodo fino a quella data. La chiusura mostrata è quella non rettificata. Il volume
+        relativo usa le 20 sedute precedenti del titolo. Nessuna ricostruzione del portafoglio.
       </details>
     </section>
   )
@@ -380,51 +402,78 @@ type RadarProps = {
   saved: string[]
   toggle: (code: string) => void
   report: (code: string) => void
+  services: { market: boolean; eulerpool: boolean }
+  identities: Record<string, string | undefined>
+  statements: (result: Accounts) => ReactNode
 }
 
-export function MarketRadar({ demo, codes, initial, saved, toggle, report }: RadarProps) {
+const simulatedSeries = (code: string): Series => ({ code, basis: 'adjusted', history: simulated(code) })
+
+export function MarketRadar({
+  demo,
+  codes,
+  initial,
+  saved,
+  toggle,
+  report,
+  services,
+  identities,
+  statements,
+}: RadarProps) {
   const [code, setCode] = useState(initial?.[0] ?? codes[0] ?? '')
   const [other, setOther] = useState(initial?.[1] ?? '')
   const [result, setResult] = useState<{ main: Series; peer?: Series } | undefined>(() =>
     demo
       ? {
-          main: { code, history: simulated(code) },
-          peer: other ? { code: other, history: simulated(other) } : undefined,
+          main: simulatedSeries(code),
+          peer: other ? simulatedSeries(other) : undefined,
         }
       : undefined,
   )
   const [busy, wait] = useState(false)
   const [error, warn] = useState('')
+  const [accounts, setAccounts] = useState<Accounts>()
+  const [accountError, warnAccounts] = useState('')
+  const issuer = statementIssuer(code)
+  function clear() {
+    setResult(undefined)
+    setAccounts(undefined)
+    warnAccounts('')
+    warn('')
+  }
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => request.current?.abort(), [])
-  async function load() {
+  async function load(withAccounts = false) {
     if (request.current) return
     const controller = new AbortController()
     request.current = controller
-    setResult(undefined)
+    clear()
     wait(true)
-    warn('')
-    const query = async (ticker: string) => ({
-      code: ticker,
-      history: demo
-        ? simulated(ticker)
-        : await marketData<Bar[]>({ action: 'history', code: ticker }, controller.signal),
-    })
-    try {
+    const query = async (ticker: string) =>
+      demo
+        ? simulatedSeries(ticker)
+        : researchHistory(ticker, services, controller.signal, identities[ticker])
+    async function prices() {
       const main = await query(code)
       if (controller.signal.aborted) return
-      if (!main.history.length) return warn(`Nessuna chiusura rettificata per ${code}. Verifica il listino.`)
-      if (!other) return setResult({ main })
-      try {
-        const peer = await query(other)
-        if (peer.history.length) return setResult({ main, peer })
-        warn(`Nessun dato per ${other}. Mostro solo ${code}.`)
-      } catch (e) {
-        warn(`Confronto ${other} non disponibile. ${(e as Error).message}`)
-      }
       setResult({ main })
-    } catch (e) {
-      warn((e as Error).message)
+      if (!other) return
+      const peer = await query(other)
+      if (main.basis !== peer.basis)
+        return warn(`Confronto sospeso: ${code} e ${other} hanno rettifiche diverse.`)
+      if (!controller.signal.aborted) setResult({ main, peer })
+    }
+    async function financials() {
+      const data = await prioritizedReport(code, services, controller.signal)
+      if (identities[code] && data.report.isin !== identities[code])
+        throw Error('ISIN non confermato per la posizione.')
+      if (!controller.signal.aborted) setAccounts(data)
+    }
+    try {
+      await Promise.all([
+        prices().catch((e) => warn(`Storico · ${e.message}`)),
+        withAccounts && financials().catch((e) => warnAccounts(`Bilanci · ${e.message}`)),
+      ])
     } finally {
       request.current = null
       wait(false)
@@ -433,8 +482,7 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
   function field(label: string, value: string, set: (s: string) => void, optional = false) {
     function edit(v: string) {
       set(v)
-      setResult(undefined)
-      warn('')
+      clear()
     }
     if (!demo)
       return <TickerField label={label} value={value} list="radar-symbols" disabled={busy} change={edit} />
@@ -451,30 +499,30 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
     )
   }
   const selected = result?.main.code
+  const ready = !busy && validCode(code) && (!other || validCode(other)) && code !== other
   return (
     <>
       <section className="panel pad radar-form">
         <div className="radar-row">
           <h2>
-            <Radar size={18} /> Radar azionario
+            <Radar size={18} /> Storico e bilanci
           </h2>
-          <small>{demo ? 'Simulazione · dati fittizi' : 'EODHD · chiusure giornaliere'}</small>
+          <small>{demo ? 'Simulazione · dati fittizi' : 'Fino a 5 anni di prezzi · 8 esercizi'}</small>
         </div>
-        {!demo && (
+        {!demo && services.market && (
           <Lookup
             disabled={busy}
             pick={(value, peer) => {
               if (peer) setOther(value)
               else setCode(value)
-              setResult(undefined)
-              warn('')
+              clear()
             }}
           />
         )}
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (validCode(code) && (!other || validCode(other)) && code !== other) void load()
+            if (ready) void load(!demo)
           }}
         >
           {field('Titolo', code, setCode)}
@@ -484,14 +532,20 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
               <option key={c} value={c} />
             ))}
           </datalist>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || !validCode(code) || (!!other && !validCode(other)) || code === other}
-          >
-            {busy ? 'Caricamento…' : 'Analizza'}
+          <button type="submit" className="primary" disabled={!ready}>
+            {busy ? 'Caricamento…' : demo ? 'Analizza' : 'Analizza titolo'}
           </button>
         </form>
+        {!demo && (
+          <div className="radar-actions">
+            <button className="secondary" disabled={!ready} onClick={() => load()}>
+              Solo storico
+            </button>
+            <button className="secondary" disabled={busy || !validCode(code)} onClick={() => report(code)}>
+              Solo bilanci
+            </button>
+          </div>
+        )}
         {!demo && <Intraday code={code} />}
         {!demo && other !== code && <Intraday code={other} />}
         {code && other === code && (
@@ -499,8 +553,12 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
         )}
         {!demo && (
           <small>
-            Cerca per nome, ticker o ISIN. Controlla il listino: {Object.keys(venues).join(', ')}. Analizza
-            invia solo i codici scelti a EODHD, una chiamata per storico. Uso personale per capitale proprio.
+            Analizza titolo: fino a {Number(services.market) + Number(services.eulerpool)} richieste per
+            storico e {Number(services.market) + 4 * Number(services.eulerpool)} per i bilanci del primo
+            titolo. Solo identificativi, nessun importo del portafoglio.
+            {issuer &&
+              services.market &&
+              ` Bilanci da ${issuer.code} in ${issuer.currency} · stesso ISIN. Prezzi solo da ${code}.`}
           </small>
         )}
         {error && (
@@ -508,10 +566,29 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
             {error}
           </p>
         )}
+        {accountError && (
+          <p role="alert" className="amber">
+            {accountError}
+          </p>
+        )}
       </section>
+      {accounts && (
+        <div className="radar-row">
+          <small>
+            {accounts.report.name} · {accounts.report.yearly.length} esercizi ·{' '}
+            {accounts.report.quarterly.length} periodi infrannuali
+          </small>
+          <button
+            className="text-button"
+            onClick={() => document.getElementById('radar-accounts')?.scrollIntoView({ block: 'start' })}
+          >
+            Vai ai bilanci ↓
+          </button>
+        </div>
+      )}
       {result && selected && (
         <>
-          <History {...result} />
+          <History key={selected + ':' + (result.peer?.code ?? '')} {...result} />
           <div className="radar-actions">
             <button
               className="secondary"
@@ -521,13 +598,21 @@ export function MarketRadar({ demo, codes, initial, saved, toggle, report }: Rad
               <Bookmark size={16} fill={saved.includes(selected) ? 'currentColor' : 'none'} />
               {saved.includes(selected) ? 'Seguito' : 'Segui'} {selected}
             </button>
-            <button className="secondary" onClick={() => report(selected)}>
-              Bilancio <ArrowUpRight size={16} />
-            </button>
+            {demo && (
+              <button className="secondary" onClick={() => report(selected)}>
+                Bilancio <ArrowUpRight size={16} />
+              </button>
+            )}
           </div>
-          <CatalystsPanel key={selected} code={selected} demo={demo} />
         </>
       )}
+      {accounts && (
+        <div id="radar-accounts">
+          {accounts.note && <p className="amber">{accounts.note}</p>}
+          {statements(accounts)}
+        </div>
+      )}
+      {selected && (demo || services.market) && <CatalystsPanel key={selected} code={selected} demo={demo} />}
     </>
   )
 }

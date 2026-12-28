@@ -80,6 +80,32 @@
 .radar-actions button {
   flex: auto;
 }
+.radar-form .radar-actions button {
+  flex: 1 1 120px;
+}
+#radar-accounts {
+  scroll-margin-top: 95px;
+  min-width: 0;
+}
+.growth-strip {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #28546b;
+  border-radius: 14px;
+  background: linear-gradient(115deg, #0b2b3b, #0b1729);
+  box-shadow: inset 0 1px #74dfff22, 0 10px 20px #02081426;
+}
+.growth-strip .tabs {
+  margin: 0;
+}
+.growth-strip .radar-legend {
+  justify-content: space-between;
+  gap: 10px;
+}
+.growth-strip strong {
+  color: var(--cyan);
+}
 .radar-row {
   justify-content: space-between;
 }

@@ -3,7 +3,7 @@ import './marketTransit.css'
 
 const stops = [
   { name: 'Mondo', icon: Globe2, hint: 'Atlante dei listini' },
-  { name: 'Radar', icon: Radar, hint: 'Storico e notizie' },
+  { name: 'Radar', icon: Radar, hint: 'Storico, bilanci e notizie' },
   { name: 'Titoli', icon: Building2, hint: 'Società e strumenti' },
   { name: 'Fonti', icon: Database, hint: 'Piano dati' },
   { name: 'Opportunità', icon: ScanSearch, hint: 'Idee da approfondire' },

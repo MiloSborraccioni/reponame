@@ -4,6 +4,7 @@ export type Bar = {
   close: number | null
   volume: number | null
 }
+export type ChartBar = Bar | { date: string; close: number; volume: number | null; adjusted?: never }
 
 export type Usage = { used: number; limit: number; date: string | null }
 
@@ -18,9 +19,17 @@ export function monthsBefore(date: string, count: number) {
 
 // Align on actual sessions only. Never forward-fill a closed market or compare
 // nominal prices across currencies. Volume baselines use the original venue.
-export function trace(history: Bar[], benchmark: Bar[] | undefined, months: number) {
+export function trace(
+  history: ChartBar[],
+  benchmark: ChartBar[] | undefined,
+  months: number,
+  basis: 'adjusted' | 'close' = 'adjusted',
+) {
   if (!history.length) return []
-  const peers = benchmark && new Map(benchmark.map((bar) => [bar.date, bar.adjusted]))
+  const value = (bar: ChartBar) => bar[basis] ?? NaN
+  const valid = (bar: ChartBar) => Number.isFinite(value(bar)) && value(bar) > 0
+  if (!history.every(valid) || (benchmark && !benchmark.every(valid))) return []
+  const peers = benchmark && new Map(benchmark.map((bar) => [bar.date, value(bar)]))
   const start = monthsBefore(history.at(-1)!.date, months)
   const sessions = history
     .map((bar, index) => ({ bar, index, other: peers?.get(bar.date) }))
@@ -28,10 +37,11 @@ export function trace(history: Bar[], benchmark: Bar[] | undefined, months: numb
   let high = 0
   let loss = 0
   return sessions.map(({ bar, index, other }) => {
-    const change = 100 * (bar.adjusted / sessions[0].bar.adjusted - 1)
+    const level = value(bar)
+    const change = 100 * (level / value(sessions[0].bar) - 1)
     const comparison = other === undefined ? null : 100 * (other / sessions[0].other! - 1)
-    high = Math.max(high, bar.adjusted)
-    const drawdown = 100 * (bar.adjusted / high - 1)
+    high = Math.max(high, level)
+    const drawdown = 100 * (level / high - 1)
     loss = Math.min(loss, drawdown)
     const previous = history.slice(Math.max(0, index - 20), index)
     const average =
@@ -40,6 +50,7 @@ export function trace(history: Bar[], benchmark: Bar[] | undefined, months: numb
         : null
     return {
       ...bar,
+      level,
       change,
       comparison,
       drawdown,

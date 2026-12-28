@@ -28,14 +28,17 @@ export function Navigator({
         return
       }
     }
-    if (['dossier', 'grafico', 'valutazione', 'tesi', 'documenti'].includes(dest)) {
+    if (
+      ['dossier', 'grafico', 'valutazione', 'tesi', 'documenti', 'fondamentali', 'bilanci'].includes(dest)
+    ) {
       if (matches.length === 1) {
         visit(dest, matches[0])
         return
       }
       if (
         rows.length &&
-        (matches.length > 1 || dest === 'dossier' || dest === 'grafico' || dest === 'valutazione')
+        (matches.length > 1 ||
+          ['dossier', 'grafico', 'valutazione', 'fondamentali', 'bilanci'].includes(dest))
       ) {
         choose(dest)
         return
@@ -106,6 +109,7 @@ export function Navigator({
           {[
             'Chi guadagna oggi?',
             rows[0] ? `Apri il grafico di ${rows[0].symbol}` : 'Mostrami i grafici',
+            rows[0] ? `Storico e bilanci di ${rows[0].symbol}` : 'Mostrami i bilanci',
             'Quanto rischio corro?',
             'Mostrami gli avvisi',
           ].map((text) => (
@@ -116,7 +120,7 @@ export function Navigator({
               onClick={() => {
                 setQuestion(text)
                 const dest = localDestination(text)
-                visit(dest, dest === 'grafico' ? rows[0] : undefined)
+                visit(dest, dest === 'grafico' || dest === 'fondamentali' ? rows[0] : undefined)
               }}
             >
               {text}

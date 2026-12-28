@@ -397,12 +397,21 @@ function App({ first }: { first: Book }) {
     selectChart(id || undefined)
     go(12)
   }
+  function research(code?: string, tab = 'Radar') {
+    go(7, tab)
+    setRadarCodes(code === undefined ? undefined : [code])
+  }
   function visit(dest: Destination, row?: Position) {
     if (dest === 'nessuna') return
     if (dest === 'seduta') return show('Seduta')
     if (dest === 'avvisi') return show('Avvisi')
     if (dest === 'quotazioni') return go(7, 'Quotazioni')
     if (dest === 'grafico') return chart(row?.id ?? '')
+    if (dest === 'fondamentali' || dest === 'bilanci')
+      return research(
+        row ? (session.codes[row.id] ?? '') : undefined,
+        dest === 'bilanci' ? 'Bilanci' : 'Radar',
+      )
     if (dest === 'dossier' || dest === 'tesi') return row ? open(row) : go(2)
     if (dest === 'valutazione') return row ? estimate(row) : go(6)
     if (dest === 'documenti') setSymbol(row?.id ?? '')
@@ -1172,8 +1181,20 @@ function App({ first }: { first: Book }) {
               session={session}
               hidden={hidden}
               chart={chart}
+              research={research}
               configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
             />
+          )}
+          {dialog === 'Dossier' && chosen && session.codes[chosen.id] && !book.demo && (
+            <button
+              className="secondary vault-link"
+              onClick={() => {
+                if (leaveDossier()) research(session.codes[chosen.id])
+              }}
+            >
+              <Radar size={17} />
+              Storico e bilanci · {chosen.symbol}
+            </button>
           )}
           {dialog === 'Dossier' && chosen && (
             <button

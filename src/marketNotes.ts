@@ -10,7 +10,8 @@ export function priceNote(
   index: number,
   peer?: string,
 ): Note {
-  const { adjusted, change, comparison, date, loss, drawdown, relativeVolume } = points[index]
+  const { level, adjusted, change, comparison, date, loss, drawdown, relativeVolume } = points[index]
+  const raw = adjusted == null
   const context = `${code} · ${dateLabel(points[0].date)} – ${dateLabel(date)}`
   const positives: string[] = []
   const risks: string[] = []
@@ -43,7 +44,7 @@ export function priceNote(
     evidence.push(`${peer}: ${pct(comparison)} sulle date comuni. ${interpretation}`)
   }
   if (drawdown === 0 && change > 0)
-    positives.push('La chiusura rettificata coincide con il massimo raggiunto nel periodo.')
+    positives.push(`La chiusura${raw ? '' : ' rettificata'} coincide con il massimo raggiunto nel periodo.`)
   if (loss < 0) {
     const recovery =
       drawdown === 0
@@ -56,9 +57,9 @@ export function priceNote(
   // Use only observed intervals (common dates if a peer is present). A move between
   // two points need not be a single trading day on either exchange.
   const start = points[Math.max(0, index - 5)]
-  const recent = 100 * (adjusted / start.adjusted - 1)
+  const recent = 100 * (level / start.level - 1)
   const previous = points[index - 1]
-  const last = 100 * (adjusted / previous.adjusted - 1)
+  const last = 100 * (level / previous.level - 1)
   const recentPeer =
     start.comparison !== null && comparison !== null && start.comparison > -100
       ? 100 * ((100 + comparison) / (100 + start.comparison) - 1)
@@ -73,8 +74,9 @@ export function priceNote(
     context,
     title: `${code} ${direction} (${pct(change)})${relative}.`,
     summary: `${window} ${drawdown < 0 ? `Dal massimo: ${pct(drawdown)}.` : 'Chiusura sul massimo del periodo.'}`,
-    limit:
-      'Prezzi rettificati in valuta locale. Né il prezzo né i volumi identificano la causa del movimento.',
+    limit: raw
+      ? 'Solo variazione del prezzo locale: dividendi e frazionamenti non sono rettificati.'
+      : 'Prezzi rettificati in valuta locale. Né il prezzo né i volumi identificano la causa del movimento.',
     positives,
     risks,
     watch: volume

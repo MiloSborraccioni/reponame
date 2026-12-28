@@ -344,6 +344,9 @@
   border-top: 1px solid var(--line);
   padding: 10px 0;
 }
+.day-line {
+  width: 100%;
+}
 .day-line b {
   white-space: nowrap;
   text-align: right;
