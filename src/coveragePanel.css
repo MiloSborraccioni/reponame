@@ -1,3 +1,15 @@
+.market-feed .feed-choice {
+  min-height: 44px;
+  gap: 8px;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+}
+.market-feed .feed-choice input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cyan);
+}
 .coverage-panel {
   container-type: inline-size;
   min-width: 0;
