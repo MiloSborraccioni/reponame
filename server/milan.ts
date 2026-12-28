@@ -1,13 +1,15 @@
 import { crc32 } from 'node:zlib'
 import { unzipSync } from 'fflate'
 import { milanDirectory } from './directory.ts'
-import type { Quote } from '../src/market.ts'
+import { marketDate, type Quote } from '../src/market.ts'
 import type { MilanBoard } from '../src/milan.ts'
+import type { OfficialPrice } from '../src/official.ts'
+import { sessionDates } from '../src/session.ts'
 
-// MiFIR delayed post-trade publication. One public file, no user identifiers,
-// provider credentials, symbols or portfolio values in the request.
-const url =
-  'https://marketdata.euronext.com/data-reporting-service/trades-file/download/EQUITIES/SINCE_PREVIOUS_TRADING_DAY/MIL'
+// The combined MiFIR file can be truncated. Fetch the two public archives
+// separately without sending symbols, credentials or portfolio data.
+const url = 'https://marketdata.euronext.com/data-reporting-service/trades-file/download/EQUITIES'
+type Period = 'CURRENT_TRADING_DAY' | 'PREVIOUS_TRADING_DAY'
 const maxZip = 24 * 1024 * 1024
 const maxCsv = 200 * 1024 * 1024
 const file = 'Trades_Equities.csv'
@@ -16,10 +18,10 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw Error('File Euronext non disponibile o non valido.')
 }
 
-async function download() {
-  const response = await fetch(url, {
+async function download(period: Period, now: number) {
+  const response = await fetch(`${url}/${period}/MIL`, {
     redirect: 'error',
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(10_000),
     cache: 'no-store',
   })
   check(response.ok && response.body && Number(response.headers.get('content-length')) <= maxZip)
@@ -36,7 +38,7 @@ async function download() {
     }
     chunks.push(value)
   }
-  return parseMilanFile(Buffer.concat(chunks, size), Date.now())
+  return parseMilanFile(Buffer.concat(chunks, size), now)
 }
 
 // Decode modest chunks rather than materialising hundreds of thousands of
@@ -98,9 +100,14 @@ export function parseMilanFile(zip: Buffer, now: number) {
     venue = column('Venue')
   const missing = column('MissingPrice'),
     contingent = column('MmtContingentTransactionIndicator')
-  const codes = new Map<string, string>()
+  const domestic = new Map<string, string>()
+  const gem = new Map<string, string>()
   for (const item of milanDirectory()) {
-    if (item.isin) codes.set(item.isin, codes.has(item.isin) ? '' : item.symbol)
+    if (!item.isin) continue
+    // Identical rows and a second listing on GEM are not ambiguous.
+    const codes = item.symbol.startsWith('1') ? gem : domestic
+    const existing = codes.get(item.isin)
+    codes.set(item.isin, existing === undefined || existing === item.symbol ? item.symbol : '')
   }
   const latest = new Map<string, Quote>()
   const blocked = new Set<string>()
@@ -110,15 +117,10 @@ export function parseMilanFile(zip: Buffer, now: number) {
     const cells = line.slice(1, -1).split('","')
     check(cells.length === header.length)
     const isin = cells[id]
-    const code = codes.get(isin)
     const segment = cells[venue]
-    if (
-      !code ||
-      (segment !== 'MTAA' && segment !== 'EXGM' && segment !== 'BGEM') ||
-      (segment === 'BGEM') !== code.startsWith('1') ||
-      cells[currency] !== 'EUR'
-    )
-      continue
+    if (segment !== 'MTAA' && segment !== 'EXGM' && segment !== 'BGEM') continue
+    const code = (segment === 'BGEM' ? gem : domestic).get(isin)
+    if (!code || cells[currency] !== 'EUR') continue
     // Keep only ordinary order-book trades. Don't guess the effective print
     // for an instrument with a correction/cancellation or ambiguous venue.
     const current = latest.get(code)
@@ -142,41 +144,85 @@ export function parseMilanFile(zip: Buffer, now: number) {
     const utc = cells[time]
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(utc)) continue
     const timestamp = Date.parse(utc)
-    if (!(timestamp <= now && now - timestamp <= 5 * 86400000) || (current && timestamp < current.timestamp))
-      continue
+    if (!(timestamp <= now) || (current && timestamp < current.timestamp)) continue
     if (!new Date(timestamp).toISOString().startsWith(utc.slice(0, 19))) continue
     latest.set(code, { code, isin, segment, source: 'Euronext', price: value, previous: null, timestamp })
   }
-  for (const code of blocked) latest.delete(code)
+  // Five Rome calendar days, not 120 hours: the previous session on
+  // 28 December can still be 23 December even after the closing bell.
+  const oldest = Date.parse(marketDate('.MI', now)) - 5 * 86400000
+  for (const [code, quote] of latest) {
+    if (blocked.has(code) || Date.parse(marketDate(code, quote.timestamp)) < oldest) latest.delete(code)
+  }
   return latest
 }
 
-type Batch = { prices: Map<string, Quote>; checkedAt: number; unavailable: boolean }
-let cache: Promise<Batch> | undefined
-let expires = 0
-function trades() {
-  if (!cache || Date.now() >= expires) {
-    expires = Date.now() + 15 * 60000
-    cache = download()
-      .then((prices) => ({ prices, checkedAt: Date.now(), unavailable: false }))
+type Batch = { prices?: Map<string, Quote>; checkedAt: number }
+const cache = new Map<Period, { date: string; expires: number; result: Promise<Batch> }>()
+
+function trades(period: Period, now: number, date: string): Promise<Batch> {
+  const cached = cache.get(period)
+  if (cached && cached.date === date && now < cached.expires) return cached.result
+  const entry = {
+    date,
+    expires: now + (period === 'CURRENT_TRADING_DAY' ? 60_000 : 15 * 60_000),
+    result: download(period, now)
+      .then((prices) => ({ prices, checkedAt: Date.now() }))
       .catch(() => {
-        expires = Date.now() + 60000
-        return { prices: new Map<string, Quote>(), checkedAt: Date.now(), unavailable: true }
-      })
+        entry.expires = now + 30_000
+        return { checkedAt: Date.now() }
+      }),
   }
-  return cache
+  cache.set(period, entry)
+  return entry.result
 }
 
-function recent(batch: Batch, code: string) {
-  const quote = batch.prices.get(code)
-  return quote && Date.now() - quote.timestamp <= 5 * 86400000 ? quote : undefined
+async function milanTrades(now: number) {
+  const date = marketDate('.MI', now)
+  const [current, previous] = await Promise.all([
+    trades('CURRENT_TRADING_DAY', now, date),
+    trades('PREVIOUS_TRADING_DAY', now, date),
+  ])
+  return {
+    checkedAt: Math.max(current.checkedAt, previous.checkedAt),
+    unavailable: !current.prices && !previous.prices,
+    quote(code: string, session?: string) {
+      let latest: Quote | undefined
+      for (const batch of [current, previous]) {
+        const q = batch.prices?.get(code)
+        if (!q || q.timestamp > now || (session !== undefined && marketDate(code, q.timestamp) !== session))
+          continue
+        if (!latest || q.timestamp > latest.timestamp) latest = q
+      }
+      return latest
+    },
+  }
+}
+
+export async function milanPrices(codes: string[], now: number): Promise<OfficialPrice[]> {
+  const catalog = new Map(milanDirectory().map((item) => [item.symbol, item.isin]))
+  const requested = [...new Set(codes)].filter((code) => catalog.get(code))
+  if (!requested.length) return []
+  const batch = await milanTrades(now)
+  return requested.map((code) => {
+    const isin = catalog.get(code)!
+    const date = sessionDates(code, now).date
+    const quote = batch.quote(code, date)
+    const result: OfficialPrice = { code, isin, source: 'Euronext' }
+    if (quote?.isin === isin) result.trade = { price: quote.price, timestamp: quote.timestamp }
+    else
+      result.issue = batch.unavailable
+        ? 'File Euronext non disponibili'
+        : `Nessuno scambio verificato per il ${date}`
+    return result
+  })
 }
 
 export async function milanBoard(prices: boolean): Promise<MilanBoard> {
   const items = milanDirectory()
   if (!prices) return { items, status: 'catalog' }
-  const batch = await trades()
-  const priced = items.map((item) => ({ ...item, quote: recent(batch, item.symbol) }))
+  const batch = await milanTrades(Date.now())
+  const priced = items.map((item) => ({ ...item, quote: batch.quote(item.symbol) }))
   return {
     items: priced,
     checkedAt: batch.checkedAt,
@@ -188,13 +234,13 @@ export async function milanListing(code: string) {
   if (!code.endsWith('.MI')) return
   const item = milanDirectory().find((item) => item.symbol === code)
   if (!item?.isin) return
-  const batch = await trades()
+  const batch = await milanTrades(Date.now())
   return {
     name: item.name,
     isin: item.isin,
     currency: item.currency,
     code,
-    quote: recent(batch, code),
+    quote: batch.quote(code),
     unavailable: batch.unavailable,
   }
 }
