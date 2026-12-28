@@ -11,7 +11,6 @@ import {
   priceSource,
   listing,
   listingVenue,
-  markedBook,
   matchesPosition,
   priceFloor,
   quoteDate,
@@ -24,6 +23,7 @@ import {
 import { CoveragePanel } from './coveragePanel'
 import { marketData, minutes } from './marketData'
 import { useLive } from './useLive'
+import { quoteCoverage } from './quoteCoverage'
 import { freshFx, regionOf } from './liveData'
 
 const sessionKey = 'meridian.feed.v1'
@@ -52,7 +52,6 @@ export function useQuotes(book: Book, enabled: boolean) {
   const changed = !book.demo && !!feed?.suspended
   const active = enabled && !book.demo && !changed ? feed : null
   const hasUsd = book.stocks.some((s) => s.currency === 'USD')
-  const live = useLive(active, savedFeed)
   const [recovered, recover] = useState<{ feed: Feed; quote: Quote }[]>([])
   // Radar still needs suggestions for every holding. Only active.mapping may be sent automatically.
   const mapping = feedMapping(book, active?.mapping)
@@ -74,6 +73,9 @@ export function useQuotes(book: Book, enabled: boolean) {
     }
     setSession({ book, feed })
   }, [book, session, feed])
+  // A full sale narrows the persisted consent above. Verify it only after
+  // the write, otherwise the surviving symbols never reconnect.
+  const live = useLive(active, savedFeed)
   useEffect(() => {
     function reset(e: StorageEvent) {
       if (e.key === sessionKey || e.key === null) {
@@ -247,26 +249,27 @@ export function useQuotes(book: Book, enabled: boolean) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [active, quotes, now, fx])
-  const missing = [...codes].filter((code) => !observations.has(code))
   const converted = fx ? { ...book, fx: fx.rate, fxDate: marketDate('EURUSD', fx.timestamp) } : book
-  const marked = active ? markedBook(converted, active.mapping, quotes, now, active.allowLocal) : null
-  const used = quotes.filter((q) => marked && !marked.local.includes(q.code))
+  const { marked, subtotal, missing, used } = active
+    ? quoteCoverage(converted, active, quotes, now)
+    : { marked: null, subtotal: null, missing: [], used: [] }
   const prints = used.filter((q) => q.source === 'Cboe' && now - q.timestamp <= 60000)
   const oldest = Math.min(...used.map((q) => q.timestamp))
   const sources = [...new Set(used.map((q) => q.source ?? 'EODHD'))].join(' + ')
-  const label = marked
+  const label = used.length
     ? [
-        marked.local.length &&
+        !marked && 'Copertura parziale · totale di archivio',
+        marked?.local.length &&
           `Totale misto · locali: ${marked.local.length > 15 ? marked.local.length : marked.local.join(', ')}`,
         `Entro 15 min: ${used.length}/${book.stocks.length}`,
-        prints.length > 0 && `Diretta ${prints.length}/${book.stocks.length}`,
+        prints.length > 0 && !live.error && `Diretta ${prints.length}/${book.stocks.length}`,
         sources,
         `da ${clock(oldest)} (Roma)`,
         hasUsd &&
           (fx
             ? `EUR/USD medio ${fmt(fx.rate, 5)} · EODHD ${clock(fx.timestamp)} Roma`
             : `Cambio di archivio del ${dateLabel(book.fxDate)}`),
-        marked.traded && 'Operazioni recenti: P/L di seduta non ricostruibile',
+        marked?.traded && 'Operazioni recenti: P/L di seduta non ricostruibile',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -276,6 +279,9 @@ export function useQuotes(book: Book, enabled: boolean) {
         dateLabel(book.quoteDate ?? book.asOf)
   return {
     marked,
+    subtotal,
+    freshCount: used.length,
+    requested: !book.demo && !!feed,
     fx,
     active,
     live,
@@ -296,7 +302,10 @@ export function useQuotes(book: Book, enabled: boolean) {
     configure,
     blocked,
     onConflict,
-    refresh: () => retry((n) => n + 1),
+    refresh: () => {
+      live.retry()
+      retry((n) => n + 1)
+    },
   }
 }
 export type Quotes = ReturnType<typeof useQuotes>

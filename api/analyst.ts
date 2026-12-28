@@ -1,5 +1,5 @@
 import { authorize, error, json, payload } from '../server/access.ts'
-import { openAIKey } from '../server/openai.ts'
+import { openAIKey } from '../server/credentials.ts'
 import { analystModel, deskNames, desks, isDesk, type Desk } from '../src/analystModel.ts'
 
 export const maxDuration = 90

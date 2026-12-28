@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "tsx --test tests/*.test.ts",
+    "verify:premium": "node --env-file-if-exists=.env.local --import tsx tools/verify-premium.ts",
     "start": "tsx server.mjs",
     "snapshot": "node tools/ecb-snapshot.mjs"
   },

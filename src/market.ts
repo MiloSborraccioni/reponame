@@ -316,6 +316,7 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
   // Keep each instrument's price return, but never present that as the holder's P/L.
   const firstDate = [...dates].sort()[0]
   const traded =
+    (book.quantityChangeDate !== undefined && book.quantityChangeDate >= firstDate) ||
     stocks.some((s) => s.opened && dates.has(s.opened)) ||
     book.trades.some((t) => t.type !== 'Dividendo' && t.date >= firstDate)
   const sameSession =

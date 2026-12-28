@@ -30,24 +30,33 @@ export function modelLimit({ sector }: Idea) {
     return 'Settore finanziario o immobiliare: servono misure specifiche di capitale e flussi.'
 }
 
-// Use the same unique fiscal-year match (including 52/53-week calendars) as Bilanci.
-function comparison(periods: Period[], asOf: string, currency: string) {
+export function validPeriodDates(p: Period, asOf: string) {
+  return (
+    calendarDate(p.date) &&
+    p.date <= asOf &&
+    (p.filed === null || (calendarDate(p.filed) && p.filed >= p.date && p.filed <= asOf))
+  )
+}
+
+// An ambiguous or not-yet-filed loss is a coverage gap, not an economic verdict.
+function validLatest(periods: Period[], asOf: string, currency: string) {
   const current = periods[0]
-  if (!current || periods[1]?.date === current.date || current.currency !== currency) return
+  return (
+    current &&
+    current.currency === currency &&
+    validPeriodDates(current, asOf) &&
+    periods.slice(1).every((p) => p.date < current.date)
+  )
+}
+
+// Use the same unique fiscal-year match (including 52/53-week calendars) as Bilanci.
+function comparison(periods: Period[], asOf: string) {
+  const current = periods[0]
   const sales = financialSeries(periods, 'revenue').points.at(-1)!
   const profit = financialSeries(periods, 'income').points.at(-1)!
   const margin = financialSeries(periods, 'operatingMargin').points.at(-1)!
   const prior = periods.find((p) => p.date === sales.previous?.date)
-  if (!prior) return
-  if (
-    [current, prior].some(
-      (p) =>
-        !calendarDate(p.date) ||
-        p.date > asOf ||
-        (p.filed !== null && (!calendarDate(p.filed) || p.filed < p.date || p.filed > asOf)),
-    )
-  )
-    return
+  if (!prior || !validPeriodDates(prior, asOf)) return
   if (sales.change === null || profit.change === null || margin.value === null || margin.change === null)
     return
   return {
@@ -71,10 +80,12 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   )
     return incomplete('ISIN o sede del bilancio non corrispondono al titolo analizzato.')
   const currency = idea.code.endsWith('.US') ? 'USD' : 'EUR'
-  if (report.yearly[0]?.income != null && report.yearly[0].income <= 0)
+  if (!validLatest(report.yearly, report.asOf, currency) || age(asOf, report.yearly[0]) > 550)
+    return incomplete(`Ultimo esercizio in ${currency} assente, ambiguo o datato.`)
+  if (report.yearly[0].income != null && report.yearly[0].income <= 0)
     return excluded('L’ultimo esercizio non è in utile, nonostante l’EPS positivo dello screener.')
-  const annual = comparison(report.yearly, report.asOf, currency)
-  if (!annual || age(asOf, annual.current) > 550)
+  const annual = comparison(report.yearly, report.asOf)
+  if (!annual)
     return incomplete(
       `Servono due esercizi omologhi in ${currency}, con utili confrontabili e ultimo esercizio entro 550 giorni.`,
     )
@@ -113,13 +124,14 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   const latest = report.quarterly[0]
   if (latest && !calendarDate(latest.date)) return incomplete('Data del trimestre non valida.')
   if (latest && latest.date > current.date) {
+    if (!validLatest(report.quarterly, report.asOf, currency) || age(asOf, latest) > 210)
+      return incomplete(`Ultimo trimestre in ${currency} ambiguo o datato.`)
     if (latest.income !== null && latest.income <= 0)
       return excluded(
         `Il trimestre al ${dateLabel(latest.date)} non è in utile: la crescita annua non basta.`,
       )
-    const q = comparison(report.quarterly, report.asOf, currency)
-    if (!q || age(asOf, latest) > 210)
-      return incomplete('Ultimo trimestre datato o non confrontabile con quello di un anno prima.')
+    const q = comparison(report.quarterly, report.asOf)
+    if (!q) return incomplete('Ultimo trimestre datato o non confrontabile con quello di un anno prima.')
     interim = `Trimestre al ${dateLabel(latest.date)}: ricavi ${pct(q.sales)}, utile ${pct(q.profit)} e margine operativo ${fmt(q.margin)}% (${fmt(q.delta)} pp a/a).`
     if (q.sales < 0 || q.profit < 0 || q.margin <= 0 || q.delta < -1)
       return excluded(`${interim} Il trimestre non conferma la tenuta dei risultati.`)

@@ -14,6 +14,7 @@ import {
   type QuoteMap,
 } from '../src/market.ts'
 import { agenda } from '../src/priorities.ts'
+import { quoteCoverage } from '../src/quoteCoverage.ts'
 
 const a: Stock = {
   exchange: 'MI',
@@ -45,6 +46,50 @@ const quote = { code: 'CUSTOM.MI', price: 100, previous: 98, timestamp: now }
 const selected = { 'MI:AAA': quote.code }
 const full: Feed = { id: feedIdentity(book.stocks), mapping: { ...selected, 'MI:BBB': 'BBB.MI' } }
 const mixed: Feed = { ...full, mapping: selected, allowLocal: true, selectedOnly: true }
+
+test('copertura: il subtotale fresco rimane disponibile senza consenso a un totale misto', () => {
+  const result = quoteCoverage(book, full, [quote], now)
+  assert.equal(result.marked, null)
+  assert.deepEqual(result.missing, ['BBB.MI'])
+  assert.deepEqual(result.used, [quote])
+  assert.equal(result.subtotal, 1000)
+  const partial = quoteCoverage(book, mixed, [quote], now)
+  assert.equal(partial.subtotal, 1000)
+  assert.equal(analyze(partial.marked!).nav, 1800)
+  assert.deepEqual(partial.missing, [])
+  const mismatch = { ...quote, source: 'Eulerpool' as const, isin: 'IT0004176001', session: 'open' as const }
+  for (const invalid of [mismatch, { ...quote, timestamp: now - 900001 }]) {
+    const rejected = quoteCoverage(book, full, [invalid], now)
+    assert.equal(rejected.subtotal, null)
+    assert.deepEqual(rejected.missing, [quote.code, 'BBB.MI'])
+  }
+})
+
+test('avvisi: un prezzo di archivio nel flusso non fa scattare soglie, le revisioni restano attive', () => {
+  const marked = markedBook(book, selected, [quote], now, true)!
+  const rows = analyze(marked, marked.marks).rows
+  const day = '2026-01-06'
+  const thesis = {
+    strategy: 'Growth',
+    idea: 'A',
+    watch: 'B',
+    invalid: 'C',
+    target: '95',
+    floor: '85',
+    state: 'Valida',
+    review: day,
+  }
+  const plan = agenda(rows, { 'MI:AAA': thesis, 'MI:BBB': thesis }, day)
+  assert.match(plan.items[0].label, /Obiettivo raggiunto/)
+  assert.match(plan.items[1].label, /Revisione oggi/)
+  assert.doesNotMatch(plan.items[1].label, /inferiore/)
+  const expired = agenda(
+    analyze(book, new Map()).rows,
+    { 'MI:AAA': { ...thesis, target: '70', floor: '' } },
+    day,
+  )
+  assert.doesNotMatch(expired.items[0].label, /Obiettivo raggiunto/)
+})
 
 test('la vendita totale conserva solo i codici già autorizzati e il rischio delle posizioni rimaste', () => {
   for (const feed of [full, mixed]) {

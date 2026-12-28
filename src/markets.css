@@ -108,6 +108,93 @@
   line-height: 1.5;
   text-align: left;
 }
+.sub-monitor,
+.sub-error {
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.sub-monitor summary,
+.sub-actions,
+.sub-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding-block: 6px;
+}
+.sub-monitor summary::-webkit-details-marker {
+  display: none;
+}
+.sub-monitor summary svg:first-child {
+  color: var(--cyan);
+}
+.sub-monitor summary svg:last-child {
+  margin-left: auto;
+}
+.sub-monitor[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.sub-monitor summary:focus-visible {
+  outline: 2px solid var(--cyan);
+}
+.sub-monitor b {
+  color: var(--text);
+}
+.sub-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 10px;
+  margin-block: 8px 12px;
+}
+.sub-results > div {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 10px;
+  padding: 14px;
+}
+.sub-results strong {
+  display: block;
+  margin: 8px 0 3px;
+  font-size: 14px;
+}
+.sub-operation {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.sub-monitor .text-button {
+  min-height: 44px;
+  margin-right: 12px;
+  white-space: normal;
+  text-align: left;
+}
+.sub-monitor .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 10px;
+}
+.sub-monitor input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--mint);
+}
+.sub-actions {
+  margin-block: 6px 12px;
+}
+@media (max-width: 560px) {
+  .sub-monitor summary span {
+    order: 1;
+    width: 100%;
+  }
+  .sub-monitor summary {
+    row-gap: 2px;
+  }
+}
 .markets .intraday-check {
   display: block;
   grid-column: 1/-1;

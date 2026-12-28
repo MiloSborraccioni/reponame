@@ -1,12 +1,13 @@
 import { authorize, error, payload } from '../server/access.ts'
 import { liveResponse } from '../server/live.ts'
+import { eodToken } from '../server/credentials.ts'
 import { allowedCodes } from '../src/liveData.ts'
 
 export const maxDuration = 60
 export async function POST(req: Request) {
   const denied = await authorize(req, 'live', 5)
   if (denied) return denied
-  const token = process.env.EODHD_API_TOKEN?.trim()
+  const token = eodToken()
   if (!token) return error('Collega EODHD in App Secrets per verificare la diretta.', 503)
   const query = await payload(req, 2048)
   if (!allowedCodes(query?.codes, true) || Object.keys(query).length !== 1)
