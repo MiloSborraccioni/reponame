@@ -342,7 +342,7 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
     cap,
     eps,
     yieldPct,
-    week: (Number(last.adjusted_close) / Number(sessions[5].adjusted_close) - 1) * 100,
+    week: (price / Number(sessions[5].adjusted_close) - 1) * 100,
   }
 }
 
