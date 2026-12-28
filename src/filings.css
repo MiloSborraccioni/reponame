@@ -1,0 +1,79 @@
+.filings,
+.filing-grid,
+.filing-block {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.filings {
+  grid-column: 1 / -1;
+  line-height: 1.5;
+  background:
+    radial-gradient(ellipse at 93% 0, #183435, transparent 50%), var(--card);
+}
+.filing-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.filing-block {
+  align-content: start;
+  padding: 15px;
+  gap: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 1px #ffffff22,
+    0 5px 12px #0003;
+}
+.filing-head,
+.filing-line,
+.filing-block form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.filing-block a,
+.filing-head small,
+.filing-head svg {
+  color: var(--mint);
+  justify-self: start;
+}
+.filing-head svg {
+  transform: perspective(100px) rotateY(-24deg) rotateZ(10deg);
+  filter: drop-shadow(-4px 3px #26776a) drop-shadow(-5px 4px #145045);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .filing-head svg,
+  .filing-block {
+    transition: transform 0.3s;
+  }
+  .filings:focus-within .filing-head svg {
+    transform: rotateZ(-5deg);
+  }
+  .filing-block:focus-within {
+    transform: translateY(-3px);
+  }
+}
+.filings :is(input:not([hidden]), textarea, select),
+.filing-block svg[role] {
+  width: 100%;
+  min-width: 0;
+}
+.filing-block form input {
+  flex: 1 1 80px;
+}
+.filings summary {
+  cursor: pointer;
+}
+.filing-block a,
+.filing-block label {
+  font-size: 13px;
+}
+.filings button,
+.filings select,
+.filings input {
+  min-height: 42px;
+}
