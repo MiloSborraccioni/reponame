@@ -63,6 +63,8 @@ test('avvio: archivio danneggiato, anche se JSON valido, non viene sovrascritto 
       { stocks: [], demo: false },
       { ...b, stocks: [null] },
       { ...b, fx: 0 },
+      { ...b, fx: 1e-307 },
+      { ...b, quantityChangeDate: '2026-02-30' },
       { ...b, stocks: [...b.stocks, ...b.stocks] },
       { ...b, trades: [null] },
       { ...b, snapshots: [{ date: '2026-02-30', value: 1 }] },

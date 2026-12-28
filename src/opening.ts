@@ -1,4 +1,4 @@
-import { calendarDate, makeBook, readCSV, stockKey, type Book, type Thesis } from './book.ts'
+import { calendarDate, makeBook, readCSV, stockKey, validFx, type Book, type Thesis } from './book.ts'
 import { attachActivity, parseActivity } from './activity.ts'
 import { withArchiveLock } from './archiveWrite.ts'
 
@@ -16,11 +16,11 @@ export function readArchive(raw: string): Book {
   const invalid = 'Archivio locale incompleto o non valido. I dati sono conservati: non cancellarli.'
   if (
     typeof b?.demo !== 'boolean' ||
-    !positive(b.fx) ||
-    !Number.isFinite(1 / b.fx) ||
+    !validFx(b.fx) ||
     !dated(b.fxDate) ||
     !dated(b.asOf) ||
     (b.quoteDate !== undefined && !dated(b.quoteDate)) ||
+    (b.quantityChangeDate !== undefined && !calendarDate(b.quantityChangeDate)) ||
     !Array.isArray(b.stocks) ||
     !b.stocks.every(
       (s) =>
@@ -40,7 +40,8 @@ export function readArchive(raw: string): Book {
         t &&
         calendarDate(t.date) &&
         [t.symbol, t.name, t.type, t.note].every(text) &&
-        [t.qty, t.price, t.fx].every(positive) &&
+        [t.qty, t.price].every(positive) &&
+        validFx(t.fx) &&
         [t.cash, t.fee, t.realized].every(Number.isFinite),
     ) ||
     !Array.isArray(b.snapshots) ||

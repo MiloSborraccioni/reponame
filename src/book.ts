@@ -65,6 +65,7 @@ export type Book = {
   fxDate: string
   asOf: string
   quoteDate?: string
+  quantityChangeDate?: string
   theses: Record<string, Thesis>
   trades: Execution[]
   snapshots: { date: string; value: number }[]
@@ -88,32 +89,45 @@ export const calendarDate = (s: unknown): s is string =>
   /^\d{4}-\d{2}-\d{2}$/.test(s) &&
   Number.isFinite(Date.parse(s)) &&
   new Date(s).toISOString().slice(0, 10) === s
-export const dateLabel = (date: string) =>
-  date
-    ? new Date(date + 'T12:00:00Z').toLocaleDateString('it-IT', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'Europe/Rome',
-      })
-    : 'Senza data'
-export const total = (xs: number[]) => xs.reduce((s, x) => s + x, 0)
+export function dateLabel(date: string) {
+  if (!date) return 'Senza data'
+  const monthly = /^\d{4}-\d{2}$/.test(date)
+  const iso = monthly ? `${date}-01` : date
+  return new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', {
+    day: monthly ? undefined : 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Europe/Rome',
+  })
+}
+
+// Neumaier summation retains small contributions when gains and losses cancel.
+export function total(xs: number[]) {
+  let sum = 0
+  let correction = 0
+  for (const x of xs) {
+    const next = sum + x
+    correction += Math.abs(sum) >= Math.abs(x) ? sum - next + x : x - next + sum
+    sum = next
+  }
+  return sum + correction
+}
 export const stockKey = (s: Stock) => `${s.exchange}:${s.symbol}`
 export type PriceMark = { source: string; timestamp: number }
 export function analyze({ stocks, fx }: Book, marks?: Map<string, PriceMark>) {
   const values = stocks.map((s) => (s.quantity * s.price) / (s.currency === 'USD' ? fx : 1))
+  const bases = stocks.map((s) => (s.quantity * s.cost) / (s.currency === 'USD' ? fx : 1))
   const nav = total(values)
   const rows = stocks
     .map((s, i) => {
-      const value = values[i],
-        basis = (s.cost * s.quantity) / (s.currency === 'USD' ? fx : 1)
+      const value = values[i]
       return {
         ...s,
         ...(marks ? { marketMark: marks.get(stockKey(s)), archived: !marks.has(stockKey(s)) } : {}),
         id: stockKey(s),
         value,
         weight: nav ? (value / nav) * 100 : 0,
-        pl: value - basis,
+        pl: value - bases[i],
         ret: 100 * (s.price / s.cost - 1),
       }
     })
@@ -125,7 +139,7 @@ export function analyze({ stocks, fx }: Book, marks?: Map<string, PriceMark>) {
     nav,
     pl,
     day,
-    basis: nav - pl,
+    basis: total(bases),
     top: total(rows.slice(0, 3).map((s) => s.weight)),
     usd: total(rows.filter((s) => s.currency === 'USD').map((s) => s.value)),
   }
@@ -154,6 +168,8 @@ export function csv(stocks: Stock[]) {
 }
 const number = (v: string) => Number(v.trim().replace(',', '.'))
 const positive = (n: number) => Number.isFinite(n) && n > 0 && n <= 1e12
+// The rate and its reciprocal must both be in the supported range.
+export const validFx = (fx: number) => positive(fx) && positive(1 / fx)
 export function readCSV(text: string): Stock[] {
   if (text.length > 2_000_000) throw Error('File troppo grande (massimo 2 MB).')
   const { data, errors, meta } = Papa.parse<Record<string, string>>(text.trim(), {
@@ -206,7 +222,7 @@ export function readCSV(text: string): Stock[] {
 }
 
 export function makeBook(stocks: Stock[], fx: number, fxDate: string, asOf = '', demo = false): Book {
-  if (!positive(fx)) throw Error('Cambio EUR/USD non valido.')
+  if (!validFx(fx)) throw Error('Cambio EUR/USD non valido.')
   const book: Book = {
     stocks,
     fx,
@@ -222,6 +238,8 @@ export function makeBook(stocks: Stock[], fx: number, fxDate: string, asOf = '',
 }
 function recordValue(book: Book) {
   if (!book.asOf) return book
+  if (book.stocks.some((s) => s.opened && s.opened > book.asOf))
+    throw Error('La data della rilevazione precede l’apertura di una posizione.')
   const snapshots = book.snapshots.filter((p) => p.date !== book.asOf)
   snapshots.push({ date: book.asOf, value: analyze(book).nav })
   return { ...book, snapshots }
@@ -272,9 +290,12 @@ function reconcileResearch(book: Book, stocks: Stock[]): Book {
 
 export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string, date: string) {
   if (book.asOf && date < book.asOf) throw Error('La data precede l’ultima rilevazione.')
-  if (!positive(fx)) throw Error('Cambio EUR/USD non valido.')
+  if (!validFx(fx)) throw Error('Cambio EUR/USD non valido.')
+  const before = new Map(book.stocks.map((s) => [stockKey(s), s]))
+  let quantityChanged = stocks.length !== before.size
   const reconciled = stocks.map((s) => {
-    const prev = book.stocks.find((x) => stockKey(x) === stockKey(s))
+    const prev = before.get(stockKey(s))
+    if (prev?.quantity !== s.quantity) quantityChanged = true
     if (prev && prev.currency !== s.currency)
       throw Error(`Valuta variata per ${s.symbol}. Crea un nuovo portafoglio.`)
     if (prev?.isin && s.isin && s.isin !== prev.isin)
@@ -292,7 +313,33 @@ export function updated(book: Book, stocks: Stock[], fx: number, fxDate: string,
     fxDate,
     asOf: date,
     quoteDate: date,
+    // A CSV replacement can change exposure without proving an execution.
+    // Retain explicit daily amounts and the marker across same-day price edits.
+    ...(quantityChanged && date && { quantityChangeDate: date }),
   })
+}
+
+// Sum decimal amounts (or price × quantity pairs) before the one division
+// for FX or average cost. Use the input precision, not a fixed share/cent grid.
+function ledgerValue(divisor: number, ...terms: [number, number?][]) {
+  function decimal(n: number) {
+    const [mantissa, exponent = '0'] = String(n).split('e')
+    const places = mantissa.split('.')[1]?.length ?? 0
+    return { units: BigInt(mantissa.replace('.', '')), power: Number(exponent) - places }
+  }
+  const products = terms.map(([a, b = 1]) => {
+    const x = decimal(a)
+    const y = decimal(b)
+    return { units: x.units * y.units, power: x.power + y.power }
+  })
+  const d = decimal(divisor)
+  const power = Math.min(d.power, ...products.map((p) => p.power))
+  const scaled = (n: ReturnType<typeof decimal>) => n.units * 10n ** BigInt(n.power - power)
+  const sum = products.reduce((acc, p) => acc + scaled(p), 0n)
+  const denominator = Number(scaled(d))
+  if (divisor === 1 || !Number.isFinite(denominator) || !Number.isFinite(Number(sum)))
+    return Number(`${sum}e${power}`) / divisor
+  return Number(sum) / denominator
 }
 
 // Snapshot accounting: the opening price already includes any historical costs.
@@ -303,25 +350,26 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
   if (!s || (!old && t.type !== 'Acquisto') || stockKey(s) !== t.symbol) throw Error('Titolo non valido.')
   if (!calendarDate(t.date) || t.date > today() || t.date < book.asOf || (old?.opened && t.date < old.opened))
     throw Error('Data non valida: inserisci operazioni in ordine cronologico, non future.')
-  if (![t.qty, t.price, t.fx].every(positive) || !Number.isFinite(t.fee) || t.fee < 0)
+  if (!positive(t.qty) || !positive(t.price) || !validFx(t.fx) || !Number.isFinite(t.fee) || t.fee < 0)
     throw Error('Controlla prezzo, quantità, cambio e costi.')
   const buy = t.type === 'Acquisto',
     div = t.type === 'Dividendo'
   const held = old?.quantity ?? 0
-  // 0.3 − 0.1 is slightly smaller than 0.2. Only absorb round-off at
-  // the scale of this holding, never discard a fixed minimum quantity.
+  // Allow the original floating-point tolerance for holdings in older archives.
   const full = Math.abs(held - t.qty) <= 2 * Number.EPSILON * held
   if (!buy && t.qty > held && !full) throw Error('Quantità superiore alla posizione disponibile.')
-  const qty = div ? held : buy ? held + t.qty : full ? 0 : held - t.qty
-  const gross = t.price * t.qty,
-    fx = s.currency === 'USD' ? t.fx : 1
-  const cash = ((buy ? -1 : 1) * gross - t.fee) / fx
-  const realized = buy ? 0 : div ? cash : ((t.price - s.cost) * t.qty - t.fee) / fx
+  const qty = div ? held : !buy && full ? 0 : ledgerValue(1, [held], [buy ? t.qty : -t.qty])
+  const fx = s.currency === 'USD' ? t.fx : 1
+  const cash = ledgerValue(fx, [buy ? -t.price : t.price, t.qty], [-t.fee])
+  const realized = buy ? 0 : div ? cash : ledgerValue(fx, [t.price, t.qty], [-s.cost, t.qty], [-t.fee])
+  const cost = buy ? ledgerValue(qty, [held, s.cost], [t.price, t.qty], [t.fee]) : s.cost
+  if (![cash, realized, cost].every(Number.isFinite) || cost <= 0)
+    throw Error('Importi fuori intervallo: controlla prezzo, quantità, cambio e costi.')
   const row = {
     ...s,
     ...(!old && { opened: t.date }),
     quantity: qty,
-    cost: buy ? (held * s.cost + gross + t.fee) / qty : s.cost,
+    cost,
   }
   const stocks = book.stocks.filter((x) => stockKey(x) !== t.symbol)
   if (qty > 0) stocks.push(row)
@@ -336,9 +384,11 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
 
 export function stress(rows: Position[], sector: string, shock: number, dollar: number) {
   return rows.map((s) => {
-    const equity = sector === 'Tutti' || sector === s.sector ? shock / 100 : 0
-    const fx = s.currency === 'USD' ? dollar / 100 : 0
-    return { ...s, impact: s.value * ((1 + equity) * (1 + fx) - 1) }
+    const equity = sector === 'Tutti' || sector === s.sector ? shock : 0
+    const fx = s.currency === 'USD' ? dollar : 0
+    // Keep the cross-term, without subtracting nearly equal factors around 1.
+    const basisPoints = 100 * equity + (100 + equity) * fx
+    return { ...s, impact: (s.value * basisPoints) / 10000 }
   })
 }
 
@@ -362,14 +412,17 @@ export function scenarios(a: Assumptions, price: number) {
     const growth = a.growth + 5 * step,
       multiple = a.multiple * (1 + 0.2 * step)
     const exit = a.eps * (1 + growth / 100) ** a.years * multiple
-    const value = exit / (1 + a.discount / 100) ** a.years
+    // Cancel equal growth/discount before compounding. A numerical tie at
+    // the quote must not move the entire holding into a different risk bucket.
+    const value = a.eps * multiple * ((100 + growth) / (100 + a.discount)) ** a.years
+    const relativeGap = (value - price) / price
     return {
       name: ['Prudente', 'Base', 'Espansivo'][i],
       growth,
       multiple,
       exit,
       value,
-      gap: 100 * (value / price - 1),
+      gap: Math.abs(relativeGap) <= (a.years + 2) * Number.EPSILON ? 0 : 100 * relativeGap,
     }
   })
 }
