@@ -1,0 +1,80 @@
+{
+  "namq_10_gdp": {
+    "updated": 1798020000000,
+    "retrieved": 1798477391554,
+    "latest": {
+      "EA21": {
+        "period": "2026-Q3",
+        "value": 0.4,
+        "flag": ""
+      },
+      "IT": {
+        "period": "2026-Q3",
+        "value": 0.1,
+        "flag": ""
+      },
+      "DE": {
+        "period": "2026-Q3",
+        "value": 0.1,
+        "flag": "p"
+      },
+      "FR": {
+        "period": "2026-Q3",
+        "value": -0.2,
+        "flag": ""
+      }
+    }
+  },
+  "une_rt_m": {
+    "updated": 1797933600000,
+    "retrieved": 1798477391552,
+    "latest": {
+      "EA21": {
+        "period": "2026-10",
+        "value": 6.6,
+        "flag": ""
+      },
+      "IT": {
+        "period": "2026-10",
+        "value": 6.5,
+        "flag": ""
+      },
+      "DE": {
+        "period": "2026-10",
+        "value": 4.1,
+        "flag": ""
+      },
+      "FR": {
+        "period": "2026-10",
+        "value": 8.3,
+        "flag": ""
+      }
+    }
+  },
+  "sts_inpr_m": {
+    "updated": 1797501600000,
+    "retrieved": 1798477391553,
+    "latest": {
+      "EA21": {
+        "period": "2026-10",
+        "value": 0.2,
+        "flag": "i"
+      },
+      "IT": {
+        "period": "2026-10",
+        "value": 0.2,
+        "flag": ""
+      },
+      "DE": {
+        "period": "2026-10",
+        "value": -3.2,
+        "flag": ""
+      },
+      "FR": {
+        "period": "2026-10",
+        "value": 1.7,
+        "flag": ""
+      }
+    }
+  }
+}
