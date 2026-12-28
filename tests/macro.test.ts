@@ -129,6 +129,8 @@ test('calendari: fine riunione, cambio mese, proiezioni e conteggio senza effett
 })
 
 test('feed parziali: cache condivisa, righe vuote o non numeriche escluse e nessun dato USA inventato', async (t) => {
+  const start = Date.now()
+  const clock = t.mock.method(Date, 'now', () => start)
   const { readExtras } = await import(new URL('../server/macroExtras.mjs', import.meta.url).href)
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.includes('type=daily_treasury_yield_curve')) {
@@ -150,4 +152,37 @@ test('feed parziali: cache condivisa, righe vuote o non numeriche escluse e ness
     assert.equal(row.ten, 4.1)
   }
   assert.deepEqual([data.tips, data.eur2, data.events], [[], [], []])
+  clock.mock.mockImplementation(() => start + 61_000)
+  const next = readExtras()
+  assert.notEqual(next, pending)
+  await next
+})
+
+test('macro: una serie o un comunicato mancanti non nascondono le altre fonti e la cache riprova', async (t) => {
+  const { macroData, readSeries } = await import(new URL('../server/macro.mjs', import.meta.url).href)
+  const start = Date.now()
+  const clock = t.mock.method(Date, 'now', () => start)
+  let partial = true
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (partial && (url.includes('SR_10Y') || url.includes('federalreserve')))
+      return new Response(null, { status: 503 })
+    if (url.includes('/service/data/')) {
+      const key = url.split('/service/data/')[1].split('?')[0].replace('/', '.')
+      return new Response(
+        `KEY,TIME_PERIOD,OBS_VALUE\nWRONG,2026-01-01,99\n${key},2026-01-02,1\n${key},2026-01-03,2`,
+      )
+    }
+    const item = `<item><title>Test</title><link>${url}</link><pubDate>2026-01-01</pubDate></item>`
+    return new Response(`<rss><channel>${item}${item}</channel></rss>`)
+  })
+  await assert.rejects(readSeries())
+  const first = await macroData()
+  assert.equal(first.series.length, 5)
+  assert.equal(first.series[0].points.length, 2)
+  assert.equal(first.news.length, 2)
+  partial = false
+  clock.mock.mockImplementation(() => start + 61_000)
+  const next = await macroData()
+  assert.equal(next.series.length, 6)
+  assert.equal(next.news.length, 4)
 })

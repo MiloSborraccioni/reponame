@@ -375,19 +375,26 @@ function App({ first }: { first: Book }) {
         : await fetch('/api/macro', {
             signal: AbortSignal.timeout(25000),
           }).then((res) => res.json())
-      const valid =
-        Array.isArray(data.series) &&
-        ecb.every((s, i) => s.key === data.series[i]?.key && data.series[i].points?.length > 1)
-      if (valid) setSeries(data.series)
-      if (data.news?.length) setNews(data.news)
+      const incoming: typeof ecb = Array.isArray(data.series) ? data.series : []
+      const headlines: typeof releases = Array.isArray(data.news) ? data.news : []
+      const updates = new Map(
+        incoming.filter((item) => item?.points?.length > 1).map((item) => [item.key, item]),
+      )
+      const next = series.map((s) => updates.get(s.key) ?? s)
+      const sources = new Set(headlines.map((n) => n.source))
+      const nextNews = [...headlines, ...news.filter((n) => !sources.has(n.source))].sort((a, b) =>
+        b.date.localeCompare(a.date),
+      )
+      const valid = series.every((s) => updates.has(s.key)) && sources.has('BCE') && sources.has('Fed')
+      if (incoming.length) setSeries(next)
+      if (headlines.length) setNews(nextNews)
       const time = new Date().toLocaleTimeString('it-IT', {
         timeZone: 'Europe/Rome',
       })
       const changed =
-        JSON.stringify(series) !== JSON.stringify(data.series) ||
-        JSON.stringify(news) !== JSON.stringify(data.news)
+        JSON.stringify(series) !== JSON.stringify(next) || JSON.stringify(news) !== JSON.stringify(nextNews)
       setStatus(
-        valid && data.news?.length
+        valid
           ? `Controllo ${time} (Roma) · ${changed ? 'dati aggiornati' : 'nessuna variazione'}${device ? '' : ' · cache 15 min'}`
           : 'Aggiornamento parziale · verifica le date',
       )
