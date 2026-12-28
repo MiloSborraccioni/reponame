@@ -1,4 +1,5 @@
 import { authorize, error, json, payload } from '../server/access.ts'
+import { openAIKey } from '../server/openai.ts'
 import { analystModel } from '../src/analystModel.ts'
 
 export const maxDuration = 90
@@ -6,7 +7,7 @@ export const maxDuration = 90
 export async function POST(req: Request) {
   const denied = await authorize(req, 'analyst', 4)
   if (denied) return denied
-  const token = process.env.OPENAI_API_KEY
+  const token = openAIKey()
   if (!token) return error('Analista online non configurato.', 503)
   const { question, context } = (await payload(req, 56000)) ?? {}
   if (

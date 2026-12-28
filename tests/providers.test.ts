@@ -91,6 +91,7 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   })
   delete process.env.EODHD_API_TOKEN
   delete process.env.OPENAI_API_KEY
+  delete process.env.OPENAI_KEY
   delete process.env.FACTSET_API_KEY
   delete process.env.LSEG_CLIENT_SECRET
   delete process.env.TRADING_ECONOMICS_API_KEY
@@ -105,12 +106,15 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
   assert.equal((await POST(req({}))).status, 503)
   assert.equal((await ask(req({}))).status, 503)
   assert.equal((await ask(req({}, 'cross-site'))).status, 403)
-  process.env.OPENAI_API_KEY = 'fixture'
+  process.env.OPENAI_KEY = ' fixture-alias '
+  assert.equal((await (await GET(req({}))).json()).ai, true)
   process.env.EODHD_API_TOKEN = 'fixture'
   assert.equal((await ask(req({ question: 'x'.repeat(1001), context: 'demo' }))).status, 400)
   let modelAccess = true
+  const auth: (string | null)[] = []
   const mock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.includes('openai.com')) {
+      auth.push(new Headers(init.headers).get('authorization'))
       const body = JSON.parse(String(init.body))
       assert.equal(body.store, false)
       assert.equal(body.model, 'gpt-6.3-astra')
@@ -131,9 +135,11 @@ test('nessuna chiamata senza chiavi, consenso di origine e formato obbligatori',
     answer: 'Analisi',
     model: 'gpt-6.3-astra-2026-12-11',
   })
+  process.env.OPENAI_API_KEY = 'fixture'
   modelAccess = false
   const denied = await ask(req(question))
   assert.equal(denied.status, 502)
   assert.match((await denied.json()).error, /GPT-6.3 Astra/)
+  assert.deepEqual(auth, ['Bearer fixture-alias', 'Bearer fixture'])
   assert.equal(mock.mock.callCount(), 3)
 })

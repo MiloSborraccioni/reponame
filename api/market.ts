@@ -4,6 +4,7 @@ import { getIdentity } from '../cursor/identity.ts'
 import { configured } from '../server/factset.ts'
 import { lsegConfigured } from '../server/lseg.ts'
 import { calendarConfigured } from '../server/calendar.ts'
+import { openAIKey } from '../server/openai.ts'
 
 export async function GET(req: Request) {
   const viewer = await getIdentity(req)
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
       ? { privateOpening: true }
       : {}),
     market: active && !!process.env.EODHD_API_TOKEN,
-    ai: active && !!process.env.OPENAI_API_KEY,
+    ai: active && !!openAIKey(),
     institutional: active && configured(),
     lseg: active && lsegConfigured(),
     calendar: active && calendarConfigured(),
