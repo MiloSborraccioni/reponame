@@ -12,7 +12,7 @@ import type { Session } from '../src/sessionDesk.tsx'
 
 const css = registerHooks({
   load(url, context, next) {
-    return url.endsWith('/bridgeFocus.css')
+    return url.endsWith('.css')
       ? { format: 'module', source: '', shortCircuit: true }
       : next(url, context)
   },
@@ -74,7 +74,7 @@ test('Sintesi: valore dal carico e data dei prezzi, senza simulare una seduta', 
   assert.match(html, /data-mode="archive".*Rilevazione · 1 dic 2026/)
   assert.match(html, /Nessuna variazione disponibile/)
   assert.match(html, /Storico e bilanci/)
-  assert.match(html, /aria-live="polite"[^>]*>ENGIE.*60,0%/)
+  assert.match(html, /aria-live="polite".*>ENGIE.*60,0%/)
   assert.doesNotMatch(html, /Diretta|Intraday|Recupera seduta|20 dic 2026/)
   assert.match(render({ ...book, quoteDate: undefined, fromPhoto: true }), /Prezzi senza data/)
 })
@@ -96,7 +96,7 @@ test('Importi nascosti: nessun controvalore, peso o parziale in euro nel markup'
   const html = render(book, true, true)
   assert.match(html, /Mostra importi/)
   assert.match(html, /Parziale · 1\/2 titoli/)
-  assert.doesNotMatch(html, /€|1\.050,00|capital-map|capital-slice|\+5,00%/)
+  assert.doesNotMatch(html, /€|1\.050,00|capital-map|flow-art|class="leaders"|\+5,00%/)
 })
 
 test('Copertura intraday completa ma totale di seduta sospeso dopo un’operazione', () => {
