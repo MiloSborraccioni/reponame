@@ -328,7 +328,7 @@ function App({ first }: { first: Book }) {
   )
   const visibleBook = useMemo(() => {
     if (feed.marked) return feed.marked
-    if (!feed.requested) return book
+    if (book.demo) return book
     // The archive is still useful without any recent trades, but its daily
     // change is not a measurement of the current session.
     return {
@@ -339,10 +339,10 @@ function App({ first }: { first: Book }) {
         dayEUR: undefined,
       })),
     }
-  }, [feed.marked, feed.requested, book])
+  }, [feed.marked, book])
   const stats = useMemo(
-    () => analyze(visibleBook, feed.marked?.marks ?? (feed.requested ? new Map() : undefined)),
-    [visibleBook, feed.requested],
+    () => analyze(visibleBook, feed.marked?.marks ?? (book.demo ? undefined : new Map())),
+    [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
   const chosen = stats.rows.find((s) => s.id === symbol)
@@ -866,7 +866,13 @@ function App({ first }: { first: Book }) {
             <div className="panel metrics">
               <Metric
                 name={
-                  partial ? (feed.marked ? 'Controvalore misto' : 'Controvalore di archivio') : 'Controvalore'
+                  book.demo
+                    ? 'Controvalore'
+                    : !feed.marked
+                      ? 'Controvalore di archivio'
+                      : partial
+                        ? 'Stima mista'
+                        : 'Controvalore intraday'
                 }
                 value={eur(stats.nav)}
               />
