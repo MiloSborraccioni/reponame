@@ -7,6 +7,7 @@ import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'
+import { MarketTransit } from './marketTransit'
 import { FinancialLens } from './financialLens'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
@@ -291,25 +292,16 @@ function Explorer({
   )
   return (
     <>
-      <div className="statusrow market-nav">
-        <div className="tabs">
-          {['Mondo', 'Radar', 'Titoli', 'Fonti', 'Opportunità', 'Bilanci', 'Quotazioni'].map((k) => (
-            <button
-              key={k}
-              disabled={busy}
-              className={k === tab ? 'selected' : ''}
-              onClick={() => {
-                setTab(k)
-                if (k === 'Opportunità') setScreener(false)
-                warn('')
-              }}
-            >
-              {k}
-            </button>
-          ))}
-        </div>
-        <small>
-          {tab === 'Mondo'
+      <MarketTransit
+        tab={tab}
+        busy={busy}
+        choose={(k) => {
+          setTab(k)
+          if (k === 'Opportunità') setScreener(false)
+          warn('')
+        }}
+        source={
+          tab === 'Mondo'
             ? 'Atlante dei listini'
             : tab === 'Fonti'
               ? 'Piano dati'
@@ -321,9 +313,9 @@ function Explorer({
                     ? 'EODHD · richieste a consumo'
                     : examples
                       ? 'Esempi simulati · nessun dato di mercato'
-                      : 'EODHD non configurato'}
-        </small>
-      </div>
+                      : 'EODHD non configurato'
+        }
+      />
       {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
       {listingDetail && (
         <Modal title="Scheda del listino" onClose={() => inspect(undefined)}>

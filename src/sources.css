@@ -88,9 +88,6 @@
     font-size: 11px;
   }
 }
-.markets .market-nav .tabs {
-  flex-wrap: wrap;
-}
 .lseg-table table {
   min-width: 100%;
   width: max-content;

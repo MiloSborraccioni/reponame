@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
+  AudioLines,
   Bell,
   BookOpen,
   ChartNoAxesCombined,
@@ -9,6 +10,7 @@ import {
   ExternalLink,
   Globe2,
   Layers,
+  Plus,
   ScanEye,
   Send,
   ShieldCheck,
@@ -31,6 +33,7 @@ import { flag } from './panels'
 import type ecb from './ecb.json'
 import type releases from './news.json'
 import './analyst.css'
+import './briefMixer.css'
 import { analystModel } from './analystModel'
 
 function Topic({
@@ -367,6 +370,114 @@ const questions = [
   ],
 ]
 
+type Draft = { text: string; busy: boolean; update: (text: string) => void }
+
+function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
+  const [channel, tune] = useState(0)
+  if (!b.holdings.length) return null
+  // Evidence is local. Only the fixed question, never a readout, can enter the draft.
+  const signals = [
+    {
+      name: `Top ${Math.min(3, b.holdings.length)}`,
+      value: b.top,
+      title: 'Concentrazione',
+      detail: `Calo del 10% ${b.holdings.length === 1 ? 'del titolo' : `dei primi ${Math.min(3, b.holdings.length)} titoli`}: ${impact(b.top, -10)} sul totale a cambi e altri prezzi invariati.`,
+      prompt: 'Come verificare se le posizioni principali sono esposte agli stessi rischi?',
+    },
+    {
+      name: 'USD',
+      value: b.usd,
+      title: 'Quotazioni in dollari',
+      detail: b.usd
+        ? `Dollaro a −5% in euro: ${impact(b.usd, -5)} sul totale a prezzi locali invariati. Ricavi e coperture esclusi.`
+        : 'Nessun titolo quotato in dollari. Il rischio sui ricavi in valuta resta da verificare.',
+      prompt: 'Come distinguere il rischio di cambio diretto da quello sui ricavi?',
+    },
+    {
+      name: 'Avvisi',
+      value: b.alertWeight,
+      title: 'Tesi con avvisi',
+      detail: b.alerts.length
+        ? `Posizioni da verificare: ${b.alerts.length} su ${b.holdings.length}. Controlla stato, soglie e date nel briefing.`
+        : 'Nessun avviso attivo su stato, soglie o date. Il controllo usa gli ultimi prezzi disponibili.',
+      prompt:
+        'Come ordinare per priorità gli avvisi senza confondere un movimento di prezzo con una tesi invalidata?',
+    },
+    {
+      name: 'Lacune',
+      value: b.undefinedWeight,
+      title: 'Senza tesi scritta',
+      detail: `Dossier con un’idea scritta: ${b.holdings.filter((h) => h.defined).length} su ${b.holdings.length}. La quota misura il peso dei dossier ancora da completare.`,
+      prompt:
+        'Suggerisci una traccia per una tesi verificabile, con indicatori e condizioni di invalidazione.',
+    },
+    {
+      name: 'Stime',
+      value: b.coverage,
+      title: 'Copertura delle stime',
+      detail: b.valued.length
+        ? `Modelli validi: ${b.valued.length}. Le stime base inferiori al prezzo riguardano il ${percent(b.belowPrice)} del totale.`
+        : 'Nessun modello valido. Senza stime non si può confrontare il prezzo con lo scenario base.',
+      prompt: 'Quali ipotesi di crescita e di sconto conviene verificare per prime in una valutazione?',
+    },
+  ]
+  const active = signals[channel]
+  const added = draft?.text.includes(active.prompt)
+  const next = draft?.text ? `${draft.text}\n${active.prompt}` : active.prompt
+  const tooLong = next.length > questionLimit
+  return (
+    <section className="brief-mixer" aria-label="Mixer del briefing">
+      <div className="bm-console">
+        <div className="bm-title">
+          <h2>
+            <AudioLines size={18} /> Mixer del briefing
+          </h2>
+          <small>{b.demo ? 'Demo' : 'Locale'}</small>
+        </div>
+        <small>Peso sul totale · Seleziona un canale</small>
+        <div className="bm-channels" role="group" aria-label="Peso delle posizioni per tema">
+          {signals.map(({ name, value, title }, i) => (
+            <button
+              type="button"
+              key={name}
+              aria-pressed={channel === i}
+              aria-label={`${title}: ${percent(value)}`}
+              onClick={() => tune(i)}
+            >
+              <b>{percent(value)}</b>
+              <span className="bm-meter" aria-hidden="true">
+                <i style={{ height: `${value}%` }} />
+                <strong style={{ bottom: `${value}%` }} />
+              </span>
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="bm-readout">
+        <div aria-live="polite" aria-atomic="true">
+          <div className="bm-title">
+            <b>{active.title}</b>
+            <strong>{percent(active.value)}</strong>
+          </div>
+          <small>{active.detail}</small>
+          <p>{active.prompt}</p>
+        </div>
+        {draft && (
+          <button type="button" disabled={draft.busy || added || tooLong} onClick={() => draft.update(next)}>
+            {!added && !tooLong && <Plus size={16} />}
+            {added
+              ? 'Domanda in bozza'
+              : tooLong
+                ? 'Spazio insufficiente nella bozza'
+                : 'Aggiungi alla bozza'}
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
   const [question, setQuestion] = useState('')
   const [symbols, setSymbols] = useState(true)
@@ -414,93 +525,96 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
     }
   }
   return (
-    <section className="panel pad">
-      <h2>
-        <Sparkles /> {analystModel.name} <span className="tag">OpenAI</span>
-      </h2>
-      <small>
-        Ragionamento alto · API a pagamento. Solo dopo conferma invierai la domanda, percentuali aggregate,
-        indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli nella
-        domanda.
-      </small>
-      {!question && !busy && (
-        <div className="analyst-prompts" role="group" aria-label="Prepara una domanda">
-          {questions.map(([name, text]) => (
-            <button key={name} onClick={() => setQuestion(text)}>
-              {name} <ArrowRight size={14} />
-            </button>
-          ))}
-        </div>
-      )}
-      <label>
-        <span className="statusrow">
-          Domanda{' '}
-          <span>
-            {question.length}/{questionLimit}
+    <>
+      <SignalMixer b={b} draft={{ text: question, busy, update: setQuestion }} />
+      <section className="panel pad">
+        <h2>
+          <Sparkles /> {analystModel.name} <span className="tag">OpenAI</span>
+        </h2>
+        <small>
+          Ragionamento alto · API a pagamento. Solo dopo conferma invierai la domanda, percentuali aggregate,
+          indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli
+          nella domanda.
+        </small>
+        {!question && !busy && (
+          <div className="analyst-prompts" role="group" aria-label="Prepara una domanda">
+            {questions.map(([name, text]) => (
+              <button key={name} onClick={() => setQuestion(text)}>
+                {name} <ArrowRight size={14} />
+              </button>
+            ))}
+          </div>
+        )}
+        <label>
+          <span className="statusrow">
+            Domanda{' '}
+            <span>
+              {question.length}/{questionLimit}
+            </span>
           </span>
-        </span>
-        <textarea
-          placeholder="Quali concentrazioni dovrei verificare e perché?"
-          rows={3}
-          value={question}
-          maxLength={questionLimit}
-          disabled={busy}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => setQuestion(e.target.value)}
-        />
-      </label>
-      {!!b.holdings.length && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={symbols}
+          <textarea
+            placeholder="Quali concentrazioni dovrei verificare e perché?"
+            rows={3}
+            value={question}
+            maxLength={questionLimit}
             disabled={busy}
-            onChange={(e) => setSymbols(e.target.checked)}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setQuestion(e.target.value)}
           />
-          Includi simboli, settori e pesi (massimo 15 posizioni)
         </label>
-      )}
-      <button
-        className="secondary"
-        disabled={busy || !question.trim() || question.length > questionLimit}
-        onClick={() => setReview({ question: question.trim(), context })}
-      >
-        <ScanEye /> {busy ? 'In attesa di OpenAI…' : 'Rivedi prima di inviare'} <ArrowRight />
-      </button>
-      {review && review.question === question.trim() && review.context === context && (
-        <Review data={review} close={() => setReview(undefined)} send={() => send(review)} />
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error} Il briefing locale resta disponibile.
-        </p>
-      )}
-      {result && (
-        <div className="brief-answer" role="status">
-          <b>{result.data.question}</b>
-          <small>Modello restituito da OpenAI: {result.model}</small>
-          <small className="amber">
-            L’IA può sbagliare o inventare riferimenti. Controlla i dati e le fonti.
-          </small>
-          <p>{result.answer}</p>
-          <details>
-            <summary>Contesto inviato e riferimenti</summary>
-            <pre>{result.data.context}</pre>
-            {result.data.context === context && <References markets={markets} />}
-          </details>
-          <button
-            className="text-button"
-            onClick={() => {
-              setResult(undefined)
-              setQuestion('')
-            }}
-          >
-            Cancella risposta e domanda
-          </button>
-        </div>
-      )}
-    </section>
+        {!!b.holdings.length && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={symbols}
+              disabled={busy}
+              onChange={(e) => setSymbols(e.target.checked)}
+            />
+            Includi simboli, settori e pesi (massimo 15 posizioni)
+          </label>
+        )}
+        <button
+          className="secondary"
+          disabled={busy || !question.trim() || question.length > questionLimit}
+          onClick={() => setReview({ question: question.trim(), context })}
+        >
+          <ScanEye /> {busy ? 'In attesa di OpenAI…' : 'Rivedi prima di inviare'} <ArrowRight />
+        </button>
+        {review && review.question === question.trim() && review.context === context && (
+          <Review data={review} close={() => setReview(undefined)} send={() => send(review)} />
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error} Il briefing locale resta disponibile.
+          </p>
+        )}
+        {result && (
+          <div className="brief-answer" role="status">
+            <b>{result.data.question}</b>
+            <small>Modello restituito da OpenAI: {result.model}</small>
+            <small className="amber">
+              L’IA può sbagliare o inventare riferimenti. Controlla i dati e le fonti.
+            </small>
+            <p>{result.answer}</p>
+            <details>
+              <summary>Contesto inviato e riferimenti</summary>
+              <pre>{result.data.context}</pre>
+              {result.data.context === context && <References markets={markets} />}
+            </details>
+            <button
+              className="text-button"
+              onClick={() => {
+                setResult(undefined)
+                setQuestion('')
+              }}
+            >
+              Cancella risposta e domanda
+            </button>
+          </div>
+        )}
+      </section>
+    </>
   )
 }
 
@@ -521,6 +635,7 @@ export function Analyst({
   const markets = marketBrief(series, news)
   return (
     <div className={enabled ? 'analyst online' : 'analyst'}>
+      {!enabled && <SignalMixer b={b} />}
       <Briefing b={b} book={book} markets={markets} />
       <div className="brief-side">
         {enabled ? (

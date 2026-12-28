@@ -1,0 +1,147 @@
+.lot-tabs,
+.lot-months,
+.lot-card summary,
+.lot-total,
+.lot-search {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.lot-tabs {
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 14px;
+  padding: 4px;
+  background: #081420;
+  border-radius: 12px;
+}
+.lot-tabs button,
+.lot-months button {
+  padding: 8px 4px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lot-tabs button[aria-pressed='true'],
+.lot-months button[aria-pressed='true'] {
+  background: #103346;
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px #246076;
+}
+.lot-history.panel {
+  gap: 14px;
+  padding: clamp(12px, 4vw, 24px);
+}
+.lot-history .panel-title {
+  padding: 0;
+  flex-wrap: wrap;
+}
+.lot-total {
+  gap: 4px;
+  font-size: 13px;
+}
+.lot-total strong {
+  font-size: clamp(24px, 6vw, 32px);
+}
+.lot-months {
+  gap: 2px;
+}
+.lot-months button {
+  display: grid;
+  grid-template-columns: 5.2em 1fr 7em;
+  gap: 8px;
+  align-items: center;
+  padding-inline: 8px;
+  text-align: left;
+}
+.lot-months b,
+.lot-card summary > span:nth-child(2),
+.lot-card dd {
+  text-align: right;
+}
+.lot-bar {
+  background: var(--line);
+  border-radius: 3px;
+}
+.lot-bar i {
+  display: block;
+  height: 6px;
+  border-radius: inherit;
+  background: currentColor;
+}
+.lot-search {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.lot-search input {
+  font-size: 16px;
+  min-height: 44px;
+}
+.lot-history small,
+.lot-card dt {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.lot-history .lot-card {
+  border-top: 1px solid var(--line);
+  padding: 0;
+}
+.lot-card summary {
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  list-style: none;
+  padding: 14px 0;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lot-card summary::-webkit-details-marker {
+  display: none;
+}
+.lot-card summary > span {
+  display: grid;
+  gap: 3px;
+}
+.lot-card[open] svg {
+  transform: rotate(180deg);
+}
+.lot-card dl {
+  margin: 0 0 14px;
+  background: #081420;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 13px;
+}
+.lot-card dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+}
+.lot-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 760px) {
+  .lot-card summary > span {
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 14px;
+  }
+  .lot-card summary > span:first-child {
+    grid-template-columns: 1fr 1fr 1.4fr;
+  }
+  .lot-card summary > span:nth-child(2) {
+    grid-template-columns: 100px 66px 90px;
+  }
+  dialog .lot-card summary > span {
+    grid-template-columns: auto;
+    grid-auto-flow: row;
+    gap: 3px;
+  }
+}

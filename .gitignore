@@ -18,3 +18,4 @@ DerivedData/
 *.p12
 registro-meridian*.json
 diario*.json
+storico-posizioni*.json

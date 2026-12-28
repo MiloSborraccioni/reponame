@@ -1,0 +1,214 @@
+.panel.shock-flow {
+  --sf-price: #ffc477;
+  --sf-usd: #bd9bff;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: clamp(12px, 2vw, 26px);
+  border-color: #2b455e;
+  background:
+    radial-gradient(ellipse at 60% 90%, #45297a38, transparent 60%),
+    linear-gradient(120deg, #112338, #061422 68%);
+  overflow-wrap: anywhere;
+}
+.shock-flow h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+.shock-flow h2 svg {
+  color: var(--sf-price);
+}
+.sf-console,
+.sf-chart {
+  min-width: 0;
+}
+.sf-impact {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 5px 0;
+  font-family: var(--mono);
+}
+.sf-impact strong {
+  font:
+    650 clamp(22px, 2.6vw, 36px) 'Inter Variable',
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.sf-playback {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  font: 13px var(--mono);
+}
+.sf-playback button {
+  min-height: 44px;
+  border: 1px solid #ffdba485;
+  border-radius: 13px;
+  color: var(--sf-price);
+  background: #ffc47717;
+}
+.sf-playback button:active,
+.shock-flow[data-playing='true'] .sf-playback button {
+  background: var(--sf-price);
+  color: #061422;
+}
+.sf-playback input {
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  accent-color: var(--sf-price);
+  cursor: ew-resize;
+}
+.sf-network {
+  display: grid;
+  grid-template-columns: clamp(61px, 18%, 108px) 1fr clamp(108px, 42%, 210px);
+  min-height: 134px;
+  background: radial-gradient(#6185a43a 0.9px, transparent 1px) center / 13px 13px;
+}
+.sf-inputs,
+.sf-nodes {
+  display: grid;
+  grid-auto-rows: 1fr;
+  align-items: center;
+}
+.sf-inputs span {
+  position: relative;
+  text-align: center;
+  background: #0c1827;
+  color: var(--sf-price);
+  padding: 7px 0;
+  font-size: 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: inset 0 0 16px color-mix(in srgb, currentColor 12%, transparent);
+}
+.sf-inputs span + span {
+  color: var(--sf-usd);
+}
+.sf-inputs b {
+  display: block;
+  font: 13px var(--mono);
+}
+.sf-inputs span::after,
+.sf-river i {
+  content: '';
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  top: 50%;
+  left: 100%;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  box-shadow:
+    0 0 0 2px currentColor,
+    0 0 12px 1px currentColor;
+}
+.sf-river {
+  position: relative;
+  color: #60829b;
+}
+.sf-river i {
+  width: 4px;
+  height: 4px;
+  left: 72%;
+}
+.sf-river svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sf-river path {
+  vector-effect: non-scaling-stroke;
+}
+.sf-pulse {
+  stroke: #fff;
+  stroke-dasharray: 9 91;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: sf-transmit 1.4s ease-out 2;
+}
+.shock-flow[data-playing='true'] .sf-pulse {
+  animation: sf-transmit 1.1s linear infinite;
+}
+@keyframes sf-transmit {
+  12%,
+  88% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -94;
+  }
+}
+.sf-nodes button {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  gap: 1px;
+  margin-block: 2px;
+  min-height: 45px;
+  min-width: 0;
+  padding: 4px 7px;
+  background: linear-gradient(100deg, #162d43, #0a1828);
+  border: 1px solid #304961;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.sf-nodes button:is(:hover, :focus-visible) {
+  border-color: var(--cyan);
+}
+.sf-nodes span {
+  font-family: var(--mono);
+}
+.sf-key,
+.sf-key > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--sub);
+  font: 11px var(--mono);
+}
+.sf-key {
+  gap: 4px;
+  margin-top: 4px;
+}
+.sf-key small {
+  font:
+    11px 'Inter Variable',
+    sans-serif;
+}
+.sf-key > div {
+  flex: none;
+}
+.sf-key button {
+  width: 40px;
+  height: 44px;
+  color: var(--text);
+}
+@media (min-width: 760px) {
+  .panel.shock-flow {
+    grid-template-columns: minmax(250px, 0.65fr) minmax(0, 1.35fr);
+    gap: 4%;
+  }
+  .sf-nodes button {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shock-flow .sf-pulse,
+  .shock-flow[data-playing='true'] .sf-pulse {
+    animation: none;
+  }
+}

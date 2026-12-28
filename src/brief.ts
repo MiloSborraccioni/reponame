@@ -16,7 +16,7 @@ export function portfolioBrief(book: Book, stats: Analysis, flag: (s: Position, 
     return {
       s,
       alert: flag(s, thesis),
-      defined: Boolean(thesis?.idea.trim()),
+      defined: Boolean(thesis?.idea?.trim()),
       estimates,
     }
   })

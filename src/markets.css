@@ -11,16 +11,8 @@
   min-height: 38px;
 }
 .markets .panel-title,
-.market-nav,
 .financials .statusrow {
   flex-wrap: wrap;
-}
-.markets .market-nav .tabs {
-  padding-bottom: 0;
-  border: 0;
-}
-.markets .market-nav {
-  margin: 0;
 }
 .markets tr {
   cursor: default;

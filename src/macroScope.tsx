@@ -4,7 +4,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChartNoAxesCombined,
   ExternalLink,
+  Layers,
   Pause,
   Pin,
   PinOff,
@@ -16,10 +18,17 @@ import { type Analysis, dateLabel, eur, fmt, signed, tone } from './book'
 import type ecb from './ecb.json'
 import { historyTrace, nearestObservation, usdTranslation, type MacroSeries } from './macroHistory'
 import './macroScope.css'
+import { Relief, reliefLayers, RidgeKeys } from './bceRelief'
 
 type Trace = ReturnType<typeof historyTrace>
 type Dot = Trace['dots'][number]
 type Props = { series: typeof ecb; stats: Analysis; selected?: string; setSelected: (key: string) => void }
+type View = {
+  layers: ReturnType<typeof reliefLayers>
+  relief: boolean
+  setRelief: (value: boolean) => void
+  choose: (key: string) => void
+}
 
 const month = new Intl.DateTimeFormat('it-IT', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const period = (date: string) =>
@@ -57,12 +66,14 @@ function TraceChart({
   anchor,
   item,
   seek,
+  view,
 }: {
   trace: Trace
   current: Dot
   anchor: Dot | null
   item: MacroSeries
   seek: (i: number) => void
+  view: View
 }) {
   const id = useId()
   const { dots, path, low, high, ticks } = trace
@@ -76,7 +87,7 @@ function TraceChart({
   }
   return (
     <div
-      className="ms-plot"
+      className={view.relief ? 'ms-plot bce-relief' : 'ms-plot'}
       role="slider"
       tabIndex={0}
       aria-label={`Cronologia ${name}, una rilevazione per passo`}
@@ -119,53 +130,59 @@ function TraceChart({
         seek(next[e.key])
       }}
     >
-      {ticks.map((y) => (
-        <div className="ms-grid" key={y} style={{ top: `${y}%` }}>
-          {Math.abs(y - current.y) > 13 && (
-            <span>{quote(high.value - ((y - 10) / 80) * (high.value - low.value), unit)}</span>
+      {view.relief ? (
+        <Relief layers={view.layers} current={current} anchor={anchor} />
+      ) : (
+        <>
+          {ticks.map((y) => (
+            <div className="ms-grid" key={y} style={{ top: `${y}%` }}>
+              {Math.abs(y - current.y) > 13 && (
+                <span>{quote(high.value - ((y - 10) / 80) * (high.value - low.value), unit)}</span>
+              )}
+            </div>
+          ))}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id={id} x2="0" y2="1" gradientUnits="objectBoundingBox">
+                <stop stopColor="#48efff" stopOpacity=".42" />
+                <stop offset=".7" stopColor="#1685f8" stopOpacity=".15" />
+                <stop offset="1" stopColor="#1685f8" stopOpacity="0" />
+              </linearGradient>
+              <clipPath id={`${id}-past`}>
+                <rect width={current.x} height="100" />
+              </clipPath>
+            </defs>
+            <path d={path} fill="none" stroke="#507492" vectorEffect="non-scaling-stroke" />
+            <g clipPath={`url(#${id}-past)`}>
+              <path d={`${path}V100H0Z`} fill={`url(#${id})`} />
+              <path
+                d={path}
+                fill="none"
+                stroke="var(--cyan)"
+                strokeWidth="2.2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          </svg>
+          {anchor && (
+            <div className="ms-anchor" style={{ left: `${anchor.x}%` }}>
+              <i style={{ top: `${anchor.y}%` }} />
+            </div>
           )}
-        </div>
-      ))}
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={id} x2="0" y2="1" gradientUnits="objectBoundingBox">
-            <stop stopColor="#48efff" stopOpacity=".42" />
-            <stop offset=".7" stopColor="#1685f8" stopOpacity=".15" />
-            <stop offset="1" stopColor="#1685f8" stopOpacity="0" />
-          </linearGradient>
-          <clipPath id={`${id}-past`}>
-            <rect width={current.x} height="100" />
-          </clipPath>
-        </defs>
-        <path d={path} fill="none" stroke="#507492" vectorEffect="non-scaling-stroke" />
-        <g clipPath={`url(#${id}-past)`}>
-          <path d={`${path}V100H0Z`} fill={`url(#${id})`} />
-          <path
-            d={path}
-            fill="none"
-            stroke="var(--cyan)"
-            strokeWidth="2.2"
-            vectorEffect="non-scaling-stroke"
-          />
-        </g>
-      </svg>
-      {anchor && (
-        <div className="ms-anchor" style={{ left: `${anchor.x}%` }}>
-          <i style={{ top: `${anchor.y}%` }} />
-        </div>
+          <div className="ms-needle" style={{ left }} />
+          <div className="ms-level" style={{ top }}>
+            <span>{quote(current.value, unit)}</span>
+          </div>
+          <div className="ms-target" style={{ top, left }} />
+        </>
       )}
-      <div className="ms-needle" style={{ left }} />
-      <div className="ms-level" style={{ top }}>
-        <span>{quote(current.value, unit)}</span>
-      </div>
-      <div className="ms-target" style={{ top, left }} />
     </div>
   )
 }
 
-function Explorer({ item, stats }: { item: MacroSeries; stats: Analysis }) {
+function Explorer({ item, stats, view }: { item: MacroSeries; stats: Analysis; view: View }) {
   const { key, name, unit, points } = item
-  const trace = useMemo(() => historyTrace(item), [item])
+  const trace = view.layers[0]
   const { dots, low, high } = trace
   const end = dots.length - 1
   const [index, setIndex] = useState(end)
@@ -233,13 +250,25 @@ function Explorer({ item, stats }: { item: MacroSeries; stats: Analysis }) {
             </small>
           </div>
         </div>
-        <TraceChart
-          trace={trace}
-          current={current}
-          anchor={pin === null ? null : base}
-          item={item}
-          seek={seek}
-        />
+        <div className="bce-views" role="group" aria-label="Vista dello storico">
+          <button aria-pressed={view.relief} onClick={() => view.setRelief(true)}>
+            <Layers size={16} /> Onde
+          </button>
+          <button aria-pressed={!view.relief} onClick={() => view.setRelief(false)}>
+            <ChartNoAxesCombined size={16} /> Grafico
+          </button>
+        </div>
+        <div className="bce-scene">
+          <TraceChart
+            trace={trace}
+            current={current}
+            anchor={pin === null ? null : base}
+            item={item}
+            seek={seek}
+            view={view}
+          />
+          {view.relief && <RidgeKeys layers={view.layers} choose={view.choose} />}
+        </div>
         <div className="ms-axis">
           <time dateTime={dots[0].date}>{period(dots[0].date)}</time>
           <span>
@@ -247,6 +276,11 @@ function Explorer({ item, stats }: { item: MacroSeries; stats: Analysis }) {
           </span>
           <time dateTime={dots[end].date}>{period(dots[end].date)}</time>
         </div>
+        {view.relief && (
+          <small className="bce-caption">
+            Altezze normalizzate per serie (min–max). Le date si riferiscono solo all’onda in primo piano.
+          </small>
+        )}
         <div className="ms-transport">
           <small>Scorri sul grafico · {dots.length} rilevazioni</small>
           <div role="group" aria-label="Riproduzione dello storico">
@@ -342,8 +376,12 @@ function Explorer({ item, stats }: { item: MacroSeries; stats: Analysis }) {
 
 export function MacroScope({ series, stats, selected, setSelected }: Props) {
   const active = useRef<HTMLButtonElement>(null)
-  const items = series.filter((s) => s.points.length)
+  const [relief, setRelief] = useState(true)
+  const items = useMemo(() => series.filter((s) => s.points.length), [series])
   const item = items.find((s) => s.key === selected) ?? items[0]
+  const layers = useMemo(() => (item ? reliefLayers(items, item) : []), [items, item])
+  const keyFocus = useRef(false)
+  const scope = useRef<HTMLElement>(null)
   useEffect(() => {
     const button = active.current
     const strip = button?.parentElement
@@ -352,10 +390,21 @@ export function MacroScope({ series, stats, selected, setSelected }: Props) {
       button.getBoundingClientRect().left -
       strip.getBoundingClientRect().left -
       (strip.clientWidth - button.offsetWidth) / 2
+    if (keyFocus.current) {
+      scope.current
+        ?.querySelector<HTMLButtonElement>('.bce-keys [aria-pressed="true"]')
+        ?.focus({ preventScroll: true })
+      keyFocus.current = false
+    }
   }, [item?.key])
   if (!item) return null
+  function choose(key: string) {
+    if (key === item.key) return
+    keyFocus.current = true
+    setSelected(key)
+  }
   return (
-    <section className="panel macro-scope" aria-label="Serie storiche BCE">
+    <section ref={scope} className="panel macro-scope" aria-label="Serie storiche BCE">
       <h2>
         <AudioLines size={18} /> Serie storiche BCE <small>Ultimi valori</small>
       </h2>
@@ -390,7 +439,12 @@ export function MacroScope({ series, stats, selected, setSelected }: Props) {
           )
         })}
       </div>
-      <Explorer key={`${item.key}:${item.points.map((p) => p.date).join()}`} item={item} stats={stats} />
+      <Explorer
+        key={`${item.key}:${item.points.map((p) => p.date).join()}`}
+        item={item}
+        stats={stats}
+        view={{ layers, relief, setRelief, choose }}
+      />
     </section>
   )
 }

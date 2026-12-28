@@ -1,0 +1,97 @@
+.bce-views {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin: 0 auto 10px;
+  width: fit-content;
+  background: #05121f;
+  border: 1px solid var(--ms-line);
+  border-radius: 12px;
+}
+.bce-views button {
+  color: var(--sub);
+  border-radius: 9px;
+  padding-inline: 14px;
+  font-size: 12px;
+  font-weight: 570;
+  min-height: 38px;
+}
+.bce-views [aria-pressed='true'] {
+  background: linear-gradient(135deg, #164358, #0e3042);
+  color: #8dffe2;
+  box-shadow: inset 0 1px 0 #91fff54a;
+}
+.bce-scene {
+  position: relative;
+}
+.ms-plot.bce-relief {
+  height: clamp(270px, 55cqi, 334px);
+  margin-right: 51px;
+  background:
+    radial-gradient(#87d6ff2e 0.75px, transparent 1px) 0 0 / 11px 11px,
+    radial-gradient(ellipse at 55% 43%, #1867a23b, transparent 73%);
+}
+.bce-relief .ms-needle {
+  bottom: 0;
+  height: 55%;
+  border-color: #88ffdf;
+  box-shadow: 0 0 12px 1px #3affd973;
+}
+.bce-relief .ms-needle::after {
+  border-bottom-color: #88ffdf;
+}
+.bce-relief .ms-target {
+  border-color: #037765;
+  box-shadow:
+    0 0 0 4px #51ffda47,
+    0 0 0 5px #8effe8c7,
+    0 0 24px 7px #45ffca7a;
+}
+.bce-keys {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44px;
+}
+.bce-keys button {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  height: 44px;
+  margin-top: -22px;
+  font: 500 12px var(--mono);
+  border-radius: 8px;
+}
+.bce-keys button::before {
+  content: '';
+  position: absolute;
+  inset: 9px 0;
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0.24;
+}
+.bce-keys [aria-pressed='true']::before {
+  opacity: 0.85;
+  background: #4effd41f;
+  box-shadow: 0 0 15px #4effd421;
+}
+.bce-caption {
+  font-size: 11px;
+  margin-top: 9px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bce-ridge {
+    transition: translate 280ms ease-out;
+    animation: ridge-rise 420ms ease-out;
+  }
+  @keyframes ridge-rise {
+    from {
+      opacity: 0;
+      transform: translateY(5%);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bce-ridge {
+    --pan: 16%;
+  }
+}

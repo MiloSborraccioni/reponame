@@ -43,11 +43,15 @@ import { Calendar } from './calendar'
 import { Eurostat } from './eurostat'
 import { device, nativeAction } from './ios'
 import { cashMonths, contributions, type Driver } from './flows'
+import { HistoryJournal } from './lotHistory'
+import { ThesisDeck } from './thesisDeck'
+import { ShockFlow } from './shockFlow'
+import { Replay } from './journalReplay'
 import './holdings.css'
 
 type View = { book: Book; stats: Analysis; open: (s: Position) => void }
 const earnings = (s: Position) => (s.currency === 'EUR' ? '€' : '$')
-export function Instrument({ s }: { s: Position }) {
+export function Instrument({ s, showDate = false }: { s: Position; showDate?: boolean }) {
   return (
     <div className="instrument">
       <Logo s={s.symbol} />
@@ -56,6 +60,7 @@ export function Instrument({ s }: { s: Position }) {
         <small>
           {s.symbol} <em>·</em> {s.exchange}
         </small>
+        {showDate && s.opened && <small>Dal {dateLabel(s.opened)}</small>}
       </b>
     </div>
   )
@@ -303,7 +308,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
                 <tr key={s.id} onClick={() => open(s)}>
                   <td>
                     <button>
-                      <Instrument s={s} />
+                      <Instrument s={s} showDate />
                       <span className="holding-figures">
                         <span className="holding-main">
                           <span className="holding-sr">{positionLabels[metric]} </span>
@@ -421,53 +426,56 @@ export function ThesisList({ book, stats, open }: View) {
     (state === 'Avvisi' ? !!flag(s, book.theses[s.id]) : (book.theses[s.id]?.state ?? blank.state) === state)
   const matches = stats.rows.filter((s) => matchesState(s, filter))
   return (
-    <section className="panel">
-      <div className="panel-title">
-        <h2>Dossier di investimento</h2>
-        <small aria-live="polite">
-          {filter} · {matches.length}
+    <>
+      <ThesisDeck key={filter} book={book} rows={matches} open={open} flag={flag} />
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Dossier di investimento</h2>
+          <small aria-live="polite">
+            {filter} · {matches.length}
+          </small>
+        </div>
+        <div className="thesis-strip" aria-label="Esposizione per stato della tesi" role="group">
+          {['Tutte', 'Avvisi', 'Da definire', 'In revisione', 'Valida', 'Invalidata'].map((state) => {
+            const list = stats.rows.filter((s) => matchesState(s, state))
+            const weight = total(list.map((s) => s.weight))
+            return (
+              <button key={state} aria-pressed={filter === state} onClick={() => setFilter(state)}>
+                {state} · {list.length}
+                <strong>{fmt(weight, 1)}%</strong>
+                <span>
+                  <i style={{ width: `${weight}%` }} />
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <small className="flow-hint">
+          Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
         </small>
-      </div>
-      <div className="thesis-strip" aria-label="Esposizione per stato della tesi" role="group">
-        {['Tutte', 'Avvisi', 'Da definire', 'In revisione', 'Valida', 'Invalidata'].map((state) => {
-          const list = stats.rows.filter((s) => matchesState(s, state))
-          const weight = total(list.map((s) => s.weight))
+        {matches.map((s) => {
+          const th = book.theses[s.id] ?? blank
           return (
-            <button key={state} aria-pressed={filter === state} onClick={() => setFilter(state)}>
-              {state} · {list.length}
-              <strong>{fmt(weight, 1)}%</strong>
-              <span>
-                <i style={{ width: `${weight}%` }} />
+            <button key={s.id} className="thesis" onClick={() => open(s)}>
+              <Instrument s={s} />
+              <span className="idea">
+                {th.idea || 'Definisci la tesi per questo titolo'}
+                <small>{th.watch || s.sector}</small>
               </span>
+              <span>
+                {th.strategy}
+                <small>{th.review ? 'Revisione: ' + dateLabel(th.review) : 'Nessuna scadenza'}</small>
+              </span>
+              <span className={'tag ' + (flag(s, th) ? 'amber' : th.state === 'Valida' ? 'green' : '')}>
+                {flag(s, th) || th.state}
+              </span>
+              <ChevronRight size={16} />
             </button>
           )
         })}
-      </div>
-      <small className="flow-hint">
-        Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
-      </small>
-      {matches.map((s) => {
-        const th = book.theses[s.id] ?? blank
-        return (
-          <button key={s.id} className="thesis" onClick={() => open(s)}>
-            <Instrument s={s} />
-            <span className="idea">
-              {th.idea || 'Definisci la tesi per questo titolo'}
-              <small>{th.watch || s.sector}</small>
-            </span>
-            <span>
-              {th.strategy}
-              <small>{th.review ? 'Revisione: ' + dateLabel(th.review) : 'Nessuna scadenza'}</small>
-            </span>
-            <span className={'tag ' + (flag(s, th) ? 'amber' : th.state === 'Valida' ? 'green' : '')}>
-              {flag(s, th) || th.state}
-            </span>
-            <ChevronRight size={16} />
-          </button>
-        )
-      })}
-      {!matches.length && <p className="empty">Nessuna tesi per questo filtro.</p>}
-    </section>
+        {!matches.length && <p className="empty">Nessuna tesi per questo filtro.</p>}
+      </section>
+    </>
   )
 }
 export function Risk({ stats, open, initial }: View & { initial?: { sector: string; move: number } }) {
@@ -478,6 +486,13 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
   const impact = total(rows.map((s) => s.impact))
   return (
     <>
+      <ShockFlow
+        {...{ stats, sector, shock, usd, open }}
+        onMove={(price, dollar) => {
+          setShock(price)
+          setUsd(dollar)
+        }}
+      />
       <div className="metrics panel">
         <Metric
           name="Prime 3 posizioni"
@@ -652,7 +667,29 @@ export function Macro({
     </>
   )
 }
-export function Journal({ book, trade }: { book: Book; trade: () => void }) {
+type JournalProps = { book: Book; trade: () => void }
+export function Journal({ manual, ...props }: JournalProps & { manual: boolean }) {
+  const { activity } = props.book
+  const register = (
+    <>
+      <Replay key={props.book.trades.length} book={props.book} manual />
+      <ManualJournal {...props} />
+    </>
+  )
+  if (!activity) return register
+  return (
+    <HistoryJournal
+      key={props.book.trades.length}
+      activity={activity}
+      replay={<Replay book={props.book} manual={false} />}
+      manual={manual}
+      download={(data) => saveFile('storico-posizioni.json', data)}
+    >
+      {register}
+    </HistoryJournal>
+  )
+}
+function ManualJournal({ book, trade }: JournalProps) {
   const [month, setMonth] = useState(''),
     [tactical, setTactical] = useState(false)
   const scope = book.trades.filter((t) => !tactical || t.tactical)
@@ -750,7 +787,11 @@ export function Journal({ book, trade }: { book: Book; trade: () => void }) {
           <div className="empty">
             <ChartNoAxesCombined size={32} />
             <h2>Nessuna operazione registrata per la selezione</h2>
-            <p>Una fotografia delle posizioni non contiene lo storico degli eseguiti.</p>
+            <p>
+              {book.activity
+                ? 'Qui compaiono solo le operazioni inserite a mano.'
+                : 'Una fotografia delle posizioni non contiene lo storico degli eseguiti.'}
+            </p>
             <button className="secondary" onClick={trade}>
               Registra operazione
             </button>
