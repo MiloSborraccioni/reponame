@@ -50,6 +50,7 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { SubscriptionMonitor } from './subscriptionMonitor'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart, Spark } from './visuals'
@@ -264,6 +265,8 @@ function App({ first }: { first: Book }) {
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
   const [privateOpening, allowOpening] = useState(false)
+  const [accessIssue, setAccessIssue] = useState(false)
+  const [accessAttempt, retryAccess] = useState(0)
   const [historyFailed, setHistoryFailed] = useState(false)
   const [historyAttempt, retryHistory] = useState(0)
   useEffect(() => {
@@ -408,14 +411,34 @@ function App({ first }: { first: Book }) {
   useEffect(() => {
     if (location.protocol === 'file:') return
     let checked = 0
+    let current: AbortController | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
     const update = () => {
-      if (document.hidden || !navigator.onLine) return
-      void fetch('/api/market', { cache: 'no-store' })
+      if (document.hidden || !navigator.onLine || current) return
+      clearTimeout(retry)
+      const controller = (current = new AbortController())
+      void fetch('/api/market', {
+        cache: 'no-store',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
+      })
         .then((r) => {
+          if (controller.signal.aborted) return
+          if (r.status >= 400 && r.status < 500 && r.status !== 408) failures = 3
+          if ([401, 403].includes(r.status) || r.redirected) {
+            allowOpening(false)
+            setAccess(offline)
+            failures = 3
+            throw Error()
+          }
           if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error()
           return r.json()
         })
         .then((a) => {
+          if (controller.signal.aborted) return
+          if (typeof a?.market !== 'boolean') throw Error()
+          failures = 0
+          setAccessIssue(false)
           allowOpening(a.privateOpening === true && a.preview !== true)
           setAccess({
             market: a.market === true,
@@ -427,8 +450,14 @@ function App({ first }: { first: Book }) {
           })
         })
         .catch(() => {
-          allowOpening(false)
-          setAccess(offline)
+          if (controller.signal.aborted) return
+          // A failed status refresh is not evidence of credential revocation.
+          // Do not tear down working price streams during a transient outage.
+          setAccessIssue(true)
+          if (failures < 3) retry = setTimeout(update, [3000, 10000, 30000][failures++])
+        })
+        .finally(() => {
+          current = undefined
         })
       if (Date.now() - checked >= 900000) {
         checked = Date.now()
@@ -440,11 +469,13 @@ function App({ first }: { first: Book }) {
     window.addEventListener('online', update)
     document.addEventListener('visibilitychange', update)
     return () => {
+      current?.abort()
+      clearTimeout(retry)
       clearInterval(timer)
       window.removeEventListener('online', update)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [])
+  }, [accessAttempt])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -560,6 +591,19 @@ function App({ first }: { first: Book }) {
           setMacroKey(key)
         }}
       />
+      {accessIssue && (
+        <div className="wrap sub-error" role="status">
+          Stato dei servizi non verificato. Controlla rete e accesso all’app.
+          <button className="text-button" onClick={() => retryAccess((n) => n + 1)}>
+            Riprova
+          </button>
+        </div>
+      )}
+      {privateOpening && !device && !localSource && (
+        <div className="wrap" hidden={accessIssue}>
+          <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
+        </div>
+      )}
       <main className="wrap" key={page} data-section={page}>
         <div className="page-heading">
           <div className="title">

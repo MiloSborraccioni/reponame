@@ -17,7 +17,7 @@ async function listen(codes: string[], signal: AbortSignal, receive: (event: Liv
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     const message = typeof data?.error === 'string' ? data.error : unavailable
-    if ([401, 403, 429].includes(response.status)) throw new Refused(message)
+    if (response.status < 500 && response.status !== 408) throw new Refused(message)
     throw Error(message)
   }
   if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
@@ -56,9 +56,16 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     let refused = false
     let current: AbortController | undefined
     let heartbeat = 0
+    let reconnect: ReturnType<typeof setTimeout> | undefined
+    let attempts = 0
     function pause() {
+      clearTimeout(reconnect)
       current?.abort()
       current = undefined
+    }
+    function recover() {
+      if (refused || attempts >= 2 || !codes.some((c) => !rejected[channelOf(c)])) return
+      reconnect = setTimeout(run, [3000, 12000][attempts++])
     }
     async function run() {
       pause()
@@ -123,6 +130,9 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
           if (controller.signal.aborted || selected.every((c) => rejected[channelOf(c)])) return
           if (!renew || !selected.some((c) => healthy.has(channelOf(c)) && !rejected[channelOf(c)]))
             throw Error(unavailable)
+          // A complete healthy stream cycle restores the retry budget, not
+          // merely opening a connection which immediately drops again.
+          attempts = 0
         }
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -133,6 +143,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
             status: { ...rejected },
             error: err instanceof Error && !(err instanceof TypeError) ? err.message : unavailable,
           }))
+          recover()
         }
       }
     }
@@ -141,6 +152,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
     retry.current = () => {
       if (current && !Object.keys(rejected).length) return
       refused = false
+      attempts = 0
       rejected = {}
       void run()
     }
@@ -153,6 +165,7 @@ export function useLive(active: Feed | null, readConsent: () => Feed | null) {
           status: { ...rejected },
           error: 'Nessun segnale dal server. Verifica rete e supporto dello streaming.',
         }))
+        recover()
       } else
         set((s) =>
           s.ticks.some((q) => now - q.timestamp > intradayLimit)
