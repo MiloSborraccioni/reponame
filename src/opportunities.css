@@ -1,0 +1,123 @@
+.opportunities,
+.idea-grid,
+.idea {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.opportunities small {
+  line-height: 1.55;
+}
+.opportunities button,
+.opportunities input,
+.opportunities select {
+  min-height: 44px;
+}
+.opportunities summary {
+  color: var(--text);
+  padding-block: 11px;
+  font-size: 13px;
+  border-block-start: 1px solid var(--line);
+}
+.opportunities details + details,
+.opportunities details + .idea-status {
+  margin-top: -12px;
+}
+.opportunities details p,
+.idea-filters {
+  margin-bottom: 12px;
+}
+.opportunities ul {
+  list-style: none;
+  padding: 0;
+}
+.opportunities li,
+.idea-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.opportunities li b {
+  font-family: var(--mono);
+  color: var(--text);
+}
+.idea-status {
+  flex-wrap: wrap;
+}
+.idea-links,
+.idea-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.idea-filters label:first-child {
+  grid-column: 1 / -1;
+}
+.idea-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.idea {
+  background: #0e131b;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  grid-template-rows: auto auto 1fr auto;
+}
+.idea-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+}
+.idea-heading > span {
+  font: 15px var(--mono);
+  color: var(--mint);
+}
+.idea h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.idea-heading button {
+  border-radius: 50%;
+  color: var(--sub);
+}
+.idea-heading button:hover,
+.idea-heading button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #16352f;
+}
+.idea strong {
+  font-size: 13px;
+}
+.idea dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  font-size: 12px;
+  margin: 10px 0 7px;
+  padding: 10px 0;
+  border-block: 1px solid var(--weak);
+  color: var(--sub);
+}
+.idea dl > div:nth-child(2) {
+  text-align: center;
+}
+.idea dl > div:last-child {
+  text-align: right;
+}
+.idea dd {
+  margin: 4px 0 0;
+  font: 15px var(--mono);
+  color: var(--text);
+}
+@media (min-width: 620px) {
+  .idea-filters {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+  .idea-filters label:first-child {
+    grid-column: auto;
+  }
+}
