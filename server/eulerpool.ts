@@ -112,6 +112,7 @@ export function eulerCandidate(item: Equity, metrics: unknown, candles: unknown,
   const price = Number(last.adjusted_close)
   return {
     code: directoryCode(item),
+    isin: item.isin,
     name: item.name,
     sector: item.sector,
     date: last.date,
@@ -240,9 +241,16 @@ export async function eulerQuery(input: unknown) {
   metricsFor(item, metrics)
   if (action === 'eulerScreen') return eulerCandidate(item, metrics, await load('candles', item), today)
   const bundle = await load('kpi', item)
+  // A missing supplementary series must not erase the issuer's annual accounts.
+  // Preserve quota, authorization and identity failures as errors.
+  const optional = (resource: Resource) =>
+    load(resource, item).catch((e) => {
+      if (e instanceof EulerError && e.status === 422) return []
+      throw e
+    })
   const [cash, quarters] = await Promise.all([
-    load('cashflowstatement', item),
-    load('fundamentals-quarterly', item),
+    optional('cashflowstatement'),
+    optional('fundamentals-quarterly'),
   ])
   return eulerReport(item, metrics, bundle, cash, quarters, today)
 }

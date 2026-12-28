@@ -54,6 +54,7 @@ const labels = {
   screened: 'Scartati in preselezione',
   pending: 'Da verificare',
   rejected: 'Non confermate',
+  quality: 'Analisi da completare',
   selected: 'Confermate',
 }
 type Outcome = keyof typeof labels

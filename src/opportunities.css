@@ -90,6 +90,22 @@
 .outcomes [data-outcome='pending'] {
   --tone: var(--cyan);
 }
+.outcomes [data-outcome='quality'] {
+  --tone: #c3adff;
+}
+.outcome-buttons button:last-child {
+  grid-column: 1 / -1;
+}
+.quality-note {
+  padding: 12px;
+  border-left: 3px solid #b6a1ff;
+  background: var(--weak);
+  border-radius: 7px;
+  margin-top: 8px;
+}
+.quality-note > b {
+  font-size: 13px;
+}
 .outcomes [data-outcome='rejected'] {
   --tone: #f4ba6b;
 }
@@ -233,7 +249,10 @@
 }
 @media (min-width: 620px) {
   .outcome-buttons {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .outcome-buttons button:last-child {
+    grid-column: auto;
   }
   .idea-filters {
     grid-template-columns: 2fr 1fr 1fr;

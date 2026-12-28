@@ -294,6 +294,7 @@ function Explorer({
   const euler = europe && !catalog && (trialMode || !enabled)
   const [coverage, setCoverage] = useState<{
     received: number
+    recoverable?: string[]
     wrongVenue: number
     wrongCurrency: number
     invalid: number
@@ -306,8 +307,10 @@ function Explorer({
   const day = today()
   const gaps = useMemo(
     () =>
-      europe && eulerpool && screenResults ? screenPriority(screenResults, venue, day, checks).codes : [],
-    [europe, eulerpool, screenResults, venue, day, checks],
+      europe && eulerpool && screenResults
+        ? [...screenPriority(screenResults, venue, day, checks).codes, ...(coverage?.recoverable ?? [])]
+        : [],
+    [europe, eulerpool, screenResults, venue, day, checks, coverage],
   )
   const pendingReport = useRef<AbortController | null>(null)
   useEffect(() => () => pendingReport.current?.abort(), [])
@@ -628,6 +631,16 @@ function Explorer({
             <Opportunities
               key={`euler-${venue}`}
               euler
+              savePair={savePair}
+              missing={{
+                ...Object.fromEntries(
+                  gaps.map((code) => [
+                    code,
+                    'Dati EODHD da verificare. Analisi possibile anche prima di recuperare i prezzi.',
+                  ]),
+                ),
+                ...trial.errors,
+              }}
               rows={trial.rows.length ? trial.rows : undefined}
               demo={false}
               venue={venue}
@@ -664,7 +677,10 @@ function Explorer({
                 search={setTrialQuery}
               />
               {trialReport && (
-                <Modal title="Bilancio · Eulerpool" onClose={() => setTrialReport(undefined)}>
+                <Modal
+                  title={`Bilancio · ${trialReport.source ?? 'EODHD'}`}
+                  onClose={() => setTrialReport(undefined)}
+                >
                   <Statements
                     data={trialReport}
                     demo={false}
@@ -678,6 +694,13 @@ function Explorer({
           {!catalog && !euler && (
             <Opportunities
               key={venue}
+              savePair={savePair}
+              missing={Object.fromEntries(
+                (coverage?.recoverable ?? []).map((code) => [
+                  code,
+                  'Prezzo, data, valuta o capitalizzazione da verificare.',
+                ]),
+              )}
               retryEuler={europe && eulerpool ? openTrial : undefined}
               rows={screenResults}
               venue={venue}

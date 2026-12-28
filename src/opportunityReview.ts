@@ -66,6 +66,11 @@ export function reviewOpportunity(idea: Idea, report: Report, asOf: string): Rev
   if (limit) return incomplete(limit)
   if (!calendarDate(asOf) || report.code !== idea.code || !calendarDate(report.asOf) || report.asOf > asOf)
     return incomplete('Data o codice dei fondamentali non verificabile.')
+  if (
+    (idea.isin && idea.isin !== report.isin) ||
+    (report.exchange && report.exchange !== idea.code.split('.')[1])
+  )
+    return incomplete('ISIN o sede del bilancio non corrispondono al titolo analizzato.')
   const currency = idea.code.endsWith('.US') ? 'USD' : 'EUR'
   if (report.yearly[0]?.income != null && report.yearly[0].income <= 0)
     return excluded('L’ultimo esercizio non è in utile, nonostante l’EPS positivo dello screener.')

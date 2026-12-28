@@ -80,6 +80,7 @@ export const validLookup = (query: unknown): query is string =>
   typeof query === 'string' && /^[\p{L}\d][\p{L}\d .&'-]{0,59}$/u.test(query)
 export type Candidate = {
   code: string
+  isin?: string
   name: string
   sector: string
   date: string

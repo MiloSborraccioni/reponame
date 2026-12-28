@@ -3,9 +3,11 @@ import { priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
-import { opportunities } from './opportunities.ts'
+import { opportunities, type Idea } from './opportunities.ts'
 import { modelLimit, reviewOpportunity } from './opportunityReview.ts'
 import type { Pair } from './reconciliation.ts'
+
+export const incompleteScreen = new Set(['missing', 'invalid', 'stale', 'duplicate', 'peers'])
 
 // Missing data are a reason to change source; a valid negative result is not.
 export function screenPriority(
@@ -23,12 +25,7 @@ export function screenPriority(
       gaps.add(idea.code)
   }
   for (const [code, reason] of rejected) {
-    if (
-      validCode(code) &&
-      code.endsWith(`.${venue}`) &&
-      ['missing', 'invalid', 'stale', 'duplicate'].includes(reason)
-    )
-      gaps.add(code)
+    if (validCode(code) && code.endsWith(`.${venue}`) && incompleteScreen.has(reason)) gaps.add(code)
   }
   const empty = excluded.invalid + excluded.stale + excluded.missing + excluded.duplicate === rows.length
   return { codes: [...gaps], empty }
@@ -81,8 +78,56 @@ export function reportGap(report: Report, day: string) {
 
 type Result = { report: Report; note?: string; pair?: Pair }
 
-// Only for a user-initiated opening of an individual report. The EODHD
-// screener and the Eulerpool sample always perform their own independent checks.
+async function loadReport(code: string, euler: boolean, signal?: AbortSignal) {
+  if (!validCode(code)) throw Error('Codice non valido.')
+  signal?.throwIfAborted()
+  const r = await marketData<Report>({ action: euler ? 'eulerReport' : 'report', code }, signal)
+  if (
+    r?.code !== code ||
+    (r.source === 'Eulerpool') !== euler ||
+    !Array.isArray(r.yearly) ||
+    !Array.isArray(r.quarterly)
+  )
+    throw Error('Bilancio non riconducibile al titolo.')
+  return r
+}
+
+// Retry a coverage gap once, never shop for a better economic verdict.
+// The alternate statement must stand on its own; don't fill cells across vendors.
+export async function researchReport(
+  code: string,
+  idea: Idea | undefined,
+  euler: boolean,
+  alternate: boolean,
+  day: string,
+  signal: AbortSignal,
+): Promise<Result> {
+  let first: Report | undefined
+  try {
+    first = await loadReport(code, euler, signal)
+    if (!alternate) return { report: first }
+    const review = idea && reviewOpportunity(idea, first, day)
+    if (review ? review.status !== 'incomplete' : !reportGap(first, day)) return { report: first }
+  } catch (e) {
+    if (!alternate || !(e instanceof MarketError) || ![422, 502].includes(e.status)) throw e
+  }
+  try {
+    const other = await loadReport(code, !euler, signal)
+    const pair = first ? { base: first, other } : undefined
+    if (
+      first &&
+      ((first.isin && other.isin !== first.isin) ||
+        (other.yearly.length < 2 && first.yearly.length > other.yearly.length) ||
+        (first.yearly[0] && other.yearly[0]?.date < first.yearly[0].date))
+    )
+      return { report: first, pair }
+    return { report: other, pair }
+  } catch (e) {
+    if (!first || signal.aborted) throw e
+    return { report: first, note: `Recupero non riuscito: ${(e as Error).message}` }
+  }
+}
+
 export async function prioritizedReport(
   code: string,
   services: { market: boolean; eulerpool: boolean },
@@ -90,18 +135,7 @@ export async function prioritizedReport(
 ): Promise<Result> {
   if (!validCode(code)) throw Error('Codice non valido.')
   const day = marketDate(code, Date.now())
-  async function load(euler: boolean) {
-    signal?.throwIfAborted()
-    const r = await marketData<Report>({ action: euler ? 'eulerReport' : 'report', code }, signal)
-    if (
-      r?.code !== code ||
-      (r.source === 'Eulerpool') !== euler ||
-      !Array.isArray(r.yearly) ||
-      !Array.isArray(r.quarterly)
-    )
-      throw Error('Bilancio non riconducibile al titolo.')
-    return r
-  }
+  const load = (euler: boolean) => loadReport(code, euler, signal)
   if (!services.market) {
     if (!services.eulerpool) throw Error('Nessuna fonte disponibile.')
     const report = await load(true)

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { prioritizedReport, reportGap, screenPriority } from '../src/sourcePriority.ts'
+import { prioritizedReport, reportGap, researchReport, screenPriority } from '../src/sourcePriority.ts'
+import { opportunities } from '../src/opportunities.ts'
+import { reviewOpportunity } from '../src/opportunityReview.ts'
 import { conflict, reconcile } from '../src/reconciliation.ts'
 import type { Report } from '../src/market.ts'
 
@@ -43,6 +45,44 @@ const row = {
   yieldPct: null,
 }
 const both = { market: true, eulerpool: true }
+
+test('recupero bidirezionale in Opportunità: ripete il controllo intero senza aggirare risultati negativi o divergenze', async (t) => {
+  const idea = opportunities([{ ...row, isin: base.isin }], 'PA', day).ideas[0]
+  const partial = { ...base, yearly: [{ ...base.yearly[0], fcf: null }, base.yearly[1]] }
+  let eod = partial as Report
+  let eu = euler
+  let status = 200
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    calls.push(action)
+    return action === 'eulerReport' ? Response.json(eu) : Response.json(eod, { status })
+  })
+  const run = (first = false) =>
+    researchReport(row.code, idea, first, true, day, new AbortController().signal)
+  const result = await run()
+  assert.equal(reviewOpportunity(idea, result.report, day).status, 'qualified')
+  assert.equal(conflict(result.report, result.pair, day), undefined)
+  assert.deepEqual(calls.splice(0), ['report', 'eulerReport'])
+  eod = { ...base, yearly: [{ ...base.yearly[0], income: -1 }, base.yearly[1]] }
+  assert.equal(reviewOpportunity(idea, (await run()).report, day).status, 'excluded')
+  assert.deepEqual(calls.splice(0), ['report'])
+  eu = { ...partial, source: 'Eulerpool' }
+  eod = base
+  assert.deepEqual((await run(true)).report, base)
+  assert.deepEqual(calls.splice(0), ['eulerReport', 'report'])
+  eod = { ...base, isin: 'IT0003128367' }
+  const mismatch = await run(true)
+  assert.match(conflict(mismatch.report, mismatch.pair, day)!, /ISIN/)
+  assert.equal(reviewOpportunity(idea, eod, day).status, 'incomplete')
+  eu = euler
+  status = 502
+  assert.deepEqual((await run()).report, euler)
+  status = 429
+  calls.length = 0
+  await assert.rejects(run())
+  assert.deepEqual(calls, ['report'])
+})
 
 test('priorità ai buchi del listino, non a P/E elevati, perdite reali o banche', () => {
   const bad = { ...row, eps: null }
