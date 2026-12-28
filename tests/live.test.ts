@@ -34,7 +34,7 @@ test('diretta privata: consenso limitato ai codici, richieste non valide non apr
   assert.equal((await send({ codes: ['ABC.MI'] })).status, 503)
 })
 test('scambi: controlli di sede, seduta, data, sequenza e P/L', () => {
-  const now = Date.now()
+  const now = Date.parse('2026-01-07T15:30Z')
   const symbols = new Map([
     ['PRY.MI', 'PRY.MI'],
     ['AAPL', 'AAPL.US'],

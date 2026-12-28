@@ -1,26 +1,10 @@
 import { regionOf, wireSymbol, type Region } from '../src/liveData.ts'
 import { intradayLimit, intradayQuote, type Quote } from '../src/market.ts'
+import { regularTime } from '../src/marketHours.ts'
+export { regularTime }
 
 // /history returns closed one-minute bars from the same venue as the trade
 // stream. Use the start of the minute, never the time the response arrived.
-const zoneClock = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  })
-const clocks = { us: zoneClock('America/New_York'), eu: zoneClock('Europe/Rome') }
-
-export function regularTime(code: string, t: number) {
-  const region = regionOf(code)
-  const text = clocks[region].format(t)
-  if (/Sat|Sun/.test(text)) return false
-  const hm = text.slice(-5)
-  return region === 'us' ? hm >= '09:30' && hm < '16:00' : hm >= '09:00' && hm < '17:30'
-}
-
 export function minuteQuote(data: unknown, code: string, now: number): Quote | undefined {
   if (!Array.isArray(data)) return
   const symbol = wireSymbol(code)
@@ -36,7 +20,8 @@ export function minuteQuote(data: unknown, code: string, now: number): Quote | u
       bar.t <= (best?.timestamp ?? 0) ||
       !Number.isFinite(bar.v) ||
       bar.v <= 0 ||
-      !regularTime(code, bar.t)
+      (bar.ms !== undefined && bar.ms !== 'open') ||
+      (bar.session !== undefined && bar.session !== 'open')
     )
       continue
     const q: Quote = {

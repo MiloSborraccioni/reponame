@@ -195,6 +195,7 @@ function EodControls({ explore, navigate }: Pick<SourcesProps, 'explore' | 'navi
   )
 }
 
+import { MeterDesk } from './meterDesk'
 export function Sources({ book, services, explore, navigate }: SourcesProps) {
   const [index, select] = useState(0)
   const [key, name, url, , text, where, keys, cta] = products[index]
@@ -202,6 +203,7 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
   return (
     <>
       <ProviderCheck book={book} services={services} />
+      <MeterDesk />
       <div className="source-desk">
         <small>Web privata · Chiave e quota non confermano la copertura dei singoli titoli.</small>
         <section className="panel pad source-plan" aria-label="EODHD">

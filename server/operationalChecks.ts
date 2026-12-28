@@ -1,12 +1,36 @@
 import { analystModel } from '../src/analystModel.ts'
 import { intradayQuote } from '../src/market.ts'
 import type { Check, Provider } from '../src/subscriptions.ts'
-import { EulerError, eulerTrade } from './eulerpool.ts'
+import { blockingStatus, EulerError, eulerTrade } from './eulerpool.ts'
 import { minuteBatch, regularTime } from './minutes.ts'
 
-type Operation = Pick<Check, 'operation' | 'observedAt'>
+type Operation = Pick<Check, 'operation' | 'observedAt' | 'inputTokens' | 'outputTokens'>
 const code = 'PRY.MI'
-const denied = [401, 402, 403, 429]
+export function denial(status: number) {
+  switch (status) {
+    case 401:
+      return 'unauthorized'
+    case 402:
+      return 'quota'
+    case 403:
+      return 'forbidden'
+    case 429:
+      return 'limit'
+  }
+}
+
+// An HTTP 429 from Responses can also mean exhausted billing credit.
+// Inspect only the error envelope; never expose it to the browser.
+export function failureStatus(status: number, data: Record<string, unknown> | null) {
+  if (status === 401 || status === 402 || status >= 500) return status
+  const detail = JSON.stringify([data?.error, data?.code, data?.status, data?.statusCode, data?.message])
+  const blocked = blockingStatus(detail)
+  if (blocked) return blocked
+  for (const field of [data?.status, data?.code, data?.statusCode]) {
+    if (/^[45]\d\d$/.test(String(field))) return Number(field)
+  }
+  return status
+}
 
 // No portfolio data, user-supplied text or model selection. Model visibility
 // alone does not demonstrate that Responses accepts a billable request.
@@ -24,8 +48,9 @@ async function generation(token: string): Promise<Operation> {
       input: 'Reply only with OK.',
     }),
   })
-  if (!response.ok) return { operation: denied.includes(response.status) ? 'denied' : 'unavailable' }
-  const data = await response.json()
+  const data = await response.json().catch(() => null)
+  const status = failureStatus(response.status, data)
+  if (!response.ok || status >= 400) return { operation: denial(status) ?? 'unavailable' }
   const messages = Array.isArray(data?.output)
     ? data.output.filter((item: { type?: string }) => item?.type === 'message')
     : []
@@ -41,7 +66,10 @@ async function generation(token: string): Promise<Operation> {
     content.length === 1 &&
     content[0]?.type === 'output_text' &&
     content[0].text?.trim() === 'OK'
-  return { operation: valid ? 'passed' : 'invalid' }
+  const inputTokens = data?.usage?.input_tokens
+  const outputTokens = data?.usage?.output_tokens
+  const measured = [inputTokens, outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0)
+  return { operation: valid ? 'passed' : 'invalid', ...(measured ? { inputTokens, outputTokens } : {}) }
 }
 
 export async function exercise(name: Provider, token: string): Promise<Operation> {
@@ -61,7 +89,8 @@ export async function exercise(name: Provider, token: string): Promise<Operation
     return { operation: 'passed', observedAt: quote.timestamp }
   } catch (e) {
     if (e instanceof EulerError) {
-      if (denied.includes(e.providerStatus ?? e.status)) return { operation: 'denied' }
+      const operation = denial(e.providerStatus ?? e.status)
+      if (operation) return { operation }
       if (e.status === 422) return { operation: 'stale' }
     }
     return { operation: e instanceof SyntaxError ? 'invalid' : 'unavailable' }

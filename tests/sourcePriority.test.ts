@@ -5,6 +5,8 @@ import { opportunities } from '../src/opportunities.ts'
 import { reviewOpportunity } from '../src/opportunityReview.ts'
 import { conflict, reconcile } from '../src/reconciliation.ts'
 import type { Report } from '../src/market.ts'
+import { auditInstrument } from '../src/portfolioAudit.ts'
+import { statementFacts } from '../src/statementFacts.ts'
 
 const day = '2026-05-18'
 const period = {
@@ -33,8 +35,31 @@ const base: Report = {
   growth: null,
 }
 const euler: Report = { ...base, source: 'Eulerpool' }
+test('bilanci annuali coerenti non nascondono un trimestre discordante', () => {
+  const quarter = { ...period, date: '2026-03-31' }
+  const a = { ...base, quarterly: [quarter] }
+  const b = { ...euler, quarterly: [{ ...quarter, fcf: 2 }] }
+  assert.match(conflict(a, { base: a, other: b }, day)!, /trimestre.*Free cash flow/)
+  assert.equal(statementFacts([a, b], 'quarterly', quarter.date, '2027-05-01').facts![0].selected, undefined)
+})
+test('mappa per voce: alternativa, conflitto, identità e date, senza alterare i dati', () => {
+  const date = base.yearly[0].date
+  const partial = { ...euler, yearly: [{ ...euler.yearly[0], income: null, assets: 100 }] }
+  const facts = statementFacts([base, partial], 'yearly', date, day).facts!
+  assert.equal(facts[0].selected?.source, 'Eulerpool')
+  assert.equal(facts[1].selected?.source, 'EODHD')
+  assert.equal(facts[2].selected, undefined)
+  assert.equal(partial.yearly[0].income, null)
+  const bad = { ...base, yearly: [base.yearly[0], base.yearly[0]] }
+  assert.equal(statementFacts([bad], 'yearly', date, day).facts![0].selected, undefined)
+  assert.ok(statementFacts([base, { ...euler, isin: 'IT0003128367' }], 'yearly', date, day).error)
+  assert.ok(statementFacts([base], 'yearly', date, day, 'IT0003128367').error)
+  assert.equal(statementFacts([base], 'quarterly', date, day).facts![0].selected, undefined)
+  assert.ok(statementFacts([base], 'yearly', date, '2028-01-01').stale)
+})
 const row = {
   code: base.code,
+  isin: base.isin,
   name: base.name,
   sector: 'Produzione',
   eps: 1,
@@ -45,6 +70,89 @@ const row = {
   yieldPct: null,
 }
 const both = { market: true, eulerpool: true }
+
+test('confronto del portafoglio: sede, priorità, riscontro parziale e blocco su errore definitivo', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(day))
+  const calls: string[] = []
+  const item = { code: base.code, currency: 'EUR', isin: base.isin, name: base.name }
+  const signal = new AbortController().signal
+  let reply = () => Response.json(euler)
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    assert.deepEqual(Object.keys(body).sort(), ['action', 'code'])
+    calls.push(body.action)
+    return body.action === 'eulerReport' ? reply() : Response.json(base)
+  })
+  const good = await auditInstrument(item, signal)
+  assert.equal(good.comparison?.comparable, 5)
+  assert.match(good.verdict, /^Eulerpool/)
+  assert.deepEqual(calls.splice(0), ['eulerReport', 'report'])
+  reply = () => Response.json({ ...euler, exchange: undefined })
+  const partial = await auditInstrument(item, signal)
+  assert.equal(partial.conflict, false)
+  assert.match(partial.verdict, /^EODHD/)
+  reply = () => Response.json({ ...euler, yearly: [{ ...euler.yearly[0], income: 8 }, euler.yearly[1]] })
+  assert.match((await auditInstrument(item, signal)).verdict, /Divergenza/)
+  reply = () => Response.json({}, { status: 404 })
+  assert.match((await auditInstrument(item, signal)).verdict, /^EODHD/)
+  calls.length = 0
+  reply = () => Response.json({ ...euler, isin: 'US0378331005' })
+  assert.equal((await auditInstrument(item, signal)).conflict, true)
+  assert.deepEqual(calls.splice(0), ['eulerReport'])
+  reply = () => Response.json({}, { status: 403 })
+  assert.equal((await auditInstrument(item, signal)).stop, true)
+  assert.deepEqual(calls.splice(0), ['eulerReport'])
+  await assert.rejects(auditInstrument({ ...item, currency: 'USD' }, signal))
+  await assert.rejects(auditInstrument(item, AbortSignal.abort()))
+  assert.equal(calls.length, 0)
+})
+
+test('errori temporanei: una sola alternativa; dinieghi e limiti non si aggirano', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(day))
+  const idea = opportunities([row], 'PA', day).ideas[0]
+  const signal = new AbortController().signal
+  let status = 0
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    calls.push(action)
+    if (action === 'eulerReport') return Response.json(euler)
+    if (!status) throw new TypeError('Failed to fetch')
+    return Response.json({ error: 'Errore' }, { status })
+  })
+  const run = () => researchReport(row.code, idea, false, true, day, signal)
+  for (status of [0, 503, 504]) {
+    assert.deepEqual((await run()).report, euler)
+    assert.deepEqual(calls.splice(0), ['report', 'eulerReport'])
+  }
+  for (status of [401, 402, 403, 429]) {
+    await assert.rejects(run())
+    assert.deepEqual(calls.splice(0), ['report'])
+  }
+})
+
+test('un’identità non verificabile sospende la selezione e attiva la seconda fonte', async (t) => {
+  const idea = opportunities([row], 'PA', day).ideas[0]
+  let first = base
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) =>
+    Response.json(JSON.parse(String(init.body)).action === 'report' ? first : euler),
+  )
+  for (const patch of [
+    { isin: undefined },
+    { isin: 'FR0000121015' },
+    { exchange: undefined },
+    { exchange: 'MI' },
+  ]) {
+    first = { ...base, ...patch }
+    assert.ok(reportGap(first, day))
+    assert.equal(reviewOpportunity(idea, first, day).status, 'incomplete')
+    const result = await researchReport(row.code, idea, false, true, day, new AbortController().signal)
+    assert.deepEqual(result.report, euler)
+    assert.ok(conflict(result.report, result.pair, day))
+  }
+  assert.equal(reviewOpportunity({ ...idea, isin: undefined }, base, day).status, 'incomplete')
+  assert.deepEqual(screenPriority([{ ...row, isin: undefined }], 'PA', day, {}).codes, [row.code])
+})
 
 test('recupero bidirezionale in Opportunità: ripete il controllo intero senza aggirare risultati negativi o divergenze', async (t) => {
   const idea = opportunities([{ ...row, isin: base.isin }], 'PA', day).ideas[0]
@@ -131,42 +239,43 @@ test('esercizi e trimestri devono avere un unico periodo omologo e date di depos
   assert.ok(reportGap({ ...base, yearly: [...base.yearly, base.yearly[1]] }, day))
 })
 
-test('bilanci: nessuna doppia richiesta su un dato chiaro e recupero senza mescolare le serie', async (t) => {
+test('bilanci UE: priorità a Eulerpool, recupero EODHD senza mescolare le serie', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse(day))
-  let first = base
-  let second = euler
+  let first = euler
+  let second = base
   let status = 200
   const calls: string[] = []
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     const { action } = JSON.parse(String(init.body))
     calls.push(action)
-    if (action === 'eulerReport') return Response.json(second)
+    if (action === 'report') return Response.json(second)
     return Response.json(first, { status })
   })
-  assert.deepEqual((await prioritizedReport(base.code, both)).report, base)
-  assert.deepEqual(calls.splice(0), ['report'])
-  first = { ...base, yearly: [{ ...base.yearly[0], fcf: null }, base.yearly[1]] }
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, euler)
+  assert.deepEqual(calls.splice(0), ['eulerReport'])
+  first = { ...euler, yearly: [{ ...base.yearly[0], fcf: null }, base.yearly[1]] }
   const result = await prioritizedReport(base.code, both)
-  assert.deepEqual(calls.splice(0), ['report', 'eulerReport'])
+  assert.deepEqual(calls.splice(0), ['eulerReport', 'report'])
   assert.deepEqual(result.report, second)
   assert.equal(result.pair?.base.yearly[0].fcf, null)
   assert.equal(reconcile(first, second, day).comparable, 4)
-  second = { ...euler, pe: null }
+  second = { ...base, pe: null }
   assert.deepEqual((await prioritizedReport(base.code, both)).report, second)
-  second = { ...euler, yearly: euler.yearly.slice(1) }
+  second = { ...base, yearly: base.yearly.slice(1) }
   assert.deepEqual((await prioritizedReport(base.code, both)).report, first)
-  second = { ...euler, isin: 'IT0003128367' }
+  second = { ...base, isin: 'IT0003128367' }
   const clash = await prioritizedReport(base.code, both)
   assert.match(clash.note!, /ISIN discordanti/)
   assert.deepEqual(clash.report, first)
   assert.match(conflict(first, clash.pair, day)!, /ISIN/)
-  second = euler
+  second = base
   status = 502
-  assert.deepEqual((await prioritizedReport(base.code, both)).report, euler)
+  assert.deepEqual((await prioritizedReport(base.code, both)).report, base)
   calls.length = 0
-  status = 429
-  await assert.rejects(prioritizedReport(base.code, both))
-  assert.deepEqual(calls.splice(0), ['report'])
+  for (status of [401, 402, 403, 429]) {
+    await assert.rejects(prioritizedReport(base.code, both))
+    assert.deepEqual(calls.splice(0), ['eulerReport'])
+  }
   status = 200
   await prioritizedReport(base.code, { ...both, market: false })
   await prioritizedReport(base.code, { ...both, eulerpool: false })

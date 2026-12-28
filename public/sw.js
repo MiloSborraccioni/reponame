@@ -27,6 +27,26 @@ async function load() {
 }
 self.addEventListener('install', (event) => event.waitUntil(load()))
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    self.registration.showNotification('Meridian', {
+      body: 'Apri Intelligence per consultare gli aggiornamenti.',
+      tag: 'meridian-intelligence',
+      icon: '/icon-192.png',
+    }),
+  )
+})
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    (async () => {
+      const [window] = await self.clients.matchAll({ type: 'window' })
+      if (!window) return self.clients.openWindow('/#intelligence')
+      window.postMessage('open-intelligence')
+      return window.focus()
+    })(),
+  )
+})
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (

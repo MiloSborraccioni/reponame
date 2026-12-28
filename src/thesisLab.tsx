@@ -1,10 +1,18 @@
+import { measuredFetch } from './meter.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { analystModel } from './analystModel'
+import { CommitteeRoom } from './committeeRoom'
 import { fmt, pct, type Book, type Position, type Thesis } from './book'
 import { marketDate } from './market'
 import type { Services } from './procurement'
 import { prioritizedReport } from './sourcePriority'
+import { statementDelta, statementKey, statementSnapshot } from './statementHistory'
+import { StatementMap } from './statementMap'
+import type { Report } from './market'
+import { changes, metrics, monitor } from './thesisMonitor'
+import { editSection, outline, sectionText } from './thesisLabFields'
+import { savedScenarios } from './valuationPaths'
 import {
   archivedPriceDate,
   checkStatements,
@@ -29,6 +37,7 @@ import './thesisLab.css'
 type Props = {
   book: Book
   expanded?: boolean
+  onRecord?: (reports: Statements | undefined) => void
   s: Position
   thesis: Thesis
   apply: (next: Thesis) => void
@@ -37,6 +46,185 @@ type Props = {
 type Field = keyof Draft
 type Answer = { review: Review; model: string; input: string }
 const defaults = { shareDraft: false, shareReports: false }
+
+function Outline({ thesis, apply, busy }: Pick<Props, 'thesis' | 'apply'> & { busy: boolean }) {
+  const filled = outline.filter((section) => sectionText(thesis, section).trim()).length
+  return (
+    <details>
+      <summary>
+        Traccia guidata · {filled}/{outline.length} voci
+      </summary>
+      <div className="tl-stack">
+        <small>
+          Scrivi i tuoi criteri, non ordini. Ogni voce aggiorna una riga della bozza in «Tesi» o «Indicatori».
+          Solo «Salva tesi» crea una revisione.
+        </small>
+        {outline.map((section) => {
+          const [field, label, hint] = section
+          return (
+            <label key={label} className="tl-field">
+              {label} · {draftFields[field]}
+              <small>{hint}</small>
+              <textarea
+                rows={2}
+                autoComplete="off"
+                spellCheck={false}
+                value={sectionText(thesis, section)}
+                disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault()
+                }}
+                onChange={(e) => apply(editSection(thesis, section, e.target.value))}
+              />
+            </label>
+          )
+        })}
+        <small>
+          Aggiorna la voce trimestrale a ogni pubblicazione e confrontala nel monitor con la revisione
+          precedente.
+        </small>
+      </div>
+    </details>
+  )
+}
+
+function Monitor({
+  book,
+  s,
+  thesis,
+  apply,
+  reports,
+  busy,
+  modeled,
+}: Omit<Props, 'services'> & {
+  reports?: Statements
+  busy: boolean
+  modeled: boolean
+}) {
+  const revisions = book.revisions?.[s.id] ?? []
+  const [index, select] = useState(() =>
+    revisions.length > 1 && !changes(revisions[0], thesis).length ? 1 : 0,
+  )
+  const before = revisions[index]
+  const delta = before ? changes(before, thesis) : []
+  const scenario = modeled ? savedScenarios(book.models?.[s.id], s.price) : []
+  const state = monitor(thesis, reports, scenario[0]?.gap < 0, before?.date)
+  const [period, setPeriod] = useState('Trimestre')
+  const [metric, setMetric] = useState<string>(metrics.salesYoY)
+  const [value, setValue] = useState('0')
+  const line = `[Test] ${period} · ${metric} < ${value.replace('.', ',')}%`
+  return (
+    <div className="tl-monitor tl-stack">
+      <div aria-live="polite">
+        <small>Monitor locale · Bozza</small>
+        <strong>{state.status}</strong>
+        {state.pressure.map((item) => (
+          <small key={String(item)} className="amber">
+            {item}
+          </small>
+        ))}
+      </div>
+      <small>
+        {reports?.conflict
+          ? 'Fonti discordanti · Test sospesi'
+          : reports
+            ? `${reports.source} al ${reports.asOf} · ${reports.gaps.length ? 'Copertura parziale' : 'Periodi disponibili'}`
+            : 'Bilanci non caricati'}{' '}
+        · Il prezzo e le parole chiave non invalidano la tesi. Conferma ogni condizione manualmente.
+      </small>
+      {scenario.length > 0 && (
+        <div>
+          <div className="tl-paths">
+            {scenario.map((p) => (
+              <div key={p.name}>
+                <small>{p.name}</small>
+                <b className={p.gap < 0 ? 'red' : 'green'}>{pct(p.gap)}</b>
+              </div>
+            ))}
+          </div>
+          <small>
+            Scarto valore/prezzo · Crescita ±5 pp e P/E ±20% · Fonte locale: {book.models![s.id].source}
+          </small>
+        </div>
+      )}
+      {state.rules.map((r, i) => (
+        <div key={i}>
+          <b>{r.line}</b>
+          <small className={r.breached ? 'amber' : ''}>{r.status}</small>
+        </div>
+      ))}
+      <details>
+        <summary>Aggiungi test di invalidazione</summary>
+        <div className="tl-stack">
+          <small>
+            Una riga per test. Confronto con l’ultimo periodo verificato, senza interpretare le altre
+            condizioni. Salva la tesi per conservarlo.
+          </small>
+          <label>
+            Periodo
+            <select value={period} onChange={(e) => setPeriod(e.target.value)}>
+              <option>Trimestre</option>
+              <option>Esercizio</option>
+            </select>
+          </label>
+          <label>
+            Indicatore
+            <select value={metric} onChange={(e) => setMetric(e.target.value)}>
+              {Object.values(metrics).map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Inferiore a (%)
+            <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={
+              busy || !/^-?\d{1,5}([.,]\d{1,2})?$/.test(value) || state.rules.some((r) => r.line === line)
+            }
+            onClick={() =>
+              apply({
+                ...thesis,
+                invalid: [thesis.invalid, line].filter(Boolean).join('\n'),
+              })
+            }
+          >
+            Aggiungi alla bozza
+          </button>
+        </div>
+      </details>
+      {before ? (
+        <div>
+          <label>
+            Confronta la bozza con
+            <select value={index} onChange={(e) => select(Number(e.target.value))}>
+              {revisions.map((r, i) => (
+                <option key={i} value={i}>
+                  {r.date} · Revisione {revisions.length - i}
+                </option>
+              ))}
+            </select>
+          </label>
+          {delta.length ? (
+            delta.map((d) => (
+              <p key={d.field}>
+                <b>{d.field}</b> · {d.before || '—'} → {d.after || '—'}
+              </p>
+            ))
+          ) : (
+            <small>Nessuna modifica alla tesi.</small>
+          )}
+          <small>Le revisioni conservano il testo e le soglie, non i bilanci o i prezzi storici.</small>
+        </div>
+      ) : (
+        <small>Salva una prima revisione per confrontare le modifiche.</small>
+      )}
+    </div>
+  )
+}
 
 function Proposal({
   draft,
@@ -121,8 +309,16 @@ export function ThesisLab(props: Props) {
   return <Session key={key} {...props} />
 }
 
-function Session({ book, s, thesis, apply, services, expanded }: Props) {
+function Session({ book, s, thesis, apply, services, expanded, onRecord }: Props) {
   const [reports, setReports] = useState<Statements>()
+  const [originals, setOriginals] = useState<Report[]>([])
+  const history = book.statementHistory?.[statementKey(s)] ?? []
+  const snapshot = reports && statementSnapshot(s, reports, thesis.invalid)
+  const latest = snapshot ?? history[0]
+  const [when, select] = useState('')
+  const older = history.filter((x) => x !== latest)
+  const baseline = older.find((x) => x.captured === when) ?? older[0]
+  const deltas = latest && baseline ? statementDelta(baseline, latest) : []
   const [choices, setChoices] = useState<Choices>(defaults)
   const [consent, setConsent] = useState('')
   const [answer, setAnswer] = useState<Answer>()
@@ -130,7 +326,8 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
   const [pending, setPending] = useState<'report' | 'ai'>()
   const running = useRef<AbortController | null>(null)
   const inserted = useRef<Thesis | null>(null)
-  const busy = !!pending
+  const [panelBusy, lock] = useState(false)
+  const busy = !!pending || panelBusy
   const code = reportCode(s)
   const priceDate = archivedPriceDate(book, s)
   const evidence = thesisEvidence(book, s, thesis, reports)
@@ -181,13 +378,20 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
     if (running.current || !code || book.demo || !(services.market || services.eulerpool)) return
     const controller = start('report')
     setReports(undefined)
+    setOriginals([])
+    onRecord?.(undefined)
     try {
       const result = await prioritizedReport(
         code,
         services,
         AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
       )
-      if (!controller.signal.aborted) setReports(checkStatements(s, result, marketDate(code, Date.now())))
+      if (!controller.signal.aborted) {
+        const verified = checkStatements(s, result, marketDate(code, Date.now()))
+        setReports(verified)
+        setOriginals(result.pair ? [result.pair.base, result.pair.other] : [result.report])
+        if (statementSnapshot(s, verified, thesis.invalid)) onRecord?.(verified)
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setMessage(error instanceof Error ? error.message : 'Bilancio non disponibile.')
@@ -203,7 +407,7 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
     if (running.current || !services.ai || consent !== input || !context) return
     const controller = start('ai')
     try {
-      const res = await fetch('/api/thesis', {
+      const res = await measuredFetch('OpenAI', '/api/thesis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         mode: 'same-origin',
@@ -274,6 +478,8 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
           </p>
           <small>Il comitato usa il registro, anche se la testata mostra la quotazione in diretta.</small>
         </div>
+        <Monitor {...{ book, s, thesis, apply, reports, busy }} modeled={!!model} />
+        <Outline {...{ thesis, apply, busy }} />
         {evidence.alerts.length > 0 && (
           <small className="amber">{evidence.alerts.join(' · ')}. Avvisi, non prove di invalidazione.</small>
         )}
@@ -318,8 +524,8 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
             </button>
             <small>
               Invia solo il codice alle fonti attive (
-              {[services.market && 'EODHD', services.eulerpool && 'Eulerpool'].filter(Boolean).join(', ')}).
-              Controllo locale: {s.isin} · {s.currency}.
+              {[services.market && 'EODHD', services.eulerpool && 'Eulerpool'].filter(Boolean).join(', ')}
+              ). Controllo locale: {s.isin} · {s.currency}.
             </small>
           </>
         )}
@@ -330,6 +536,57 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
           </>
         )}
         {reports && <Figures reports={reports} />}
+        {originals.length > 0 && <StatementMap reports={originals} isin={s.isin} />}
+        {latest && (
+          <details className="filing-dossier">
+            <summary>
+              Evoluzione dei fondamentali · {latest.source} · {latest.captured}
+            </summary>
+            {snapshot && (
+              <small>
+                Salva la tesi per conservare questa verifica. Una per giorno, ultime 12. Nessun invio
+                automatico all’AI.
+              </small>
+            )}
+            {reports && !snapshot && (
+              <small>Ultima verifica salvata. I nuovi dati non sono archiviabili.</small>
+            )}
+            {latest.rules.map((r) => (
+              <small key={r.line}>
+                {r.line} ·{' '}
+                {r.breached === null ? 'non verificabile' : r.breached ? 'soglia violata' : 'nei limiti'}
+              </small>
+            ))}
+            {baseline ? (
+              <>
+                <select
+                  aria-label="Verifica di riferimento"
+                  value={baseline.captured}
+                  onChange={(e) => select(e.target.value)}
+                >
+                  {older.map((x) => (
+                    <option key={x.captured} value={x.captured}>
+                      {x.captured} · {x.source}
+                    </option>
+                  ))}
+                </select>
+                {deltas.length === 0 ? (
+                  <small>Fonte diversa o periodi non confrontabili.</small>
+                ) : (
+                  deltas.map((d) => (
+                    <small key={d.period + d.metric}>
+                      {d.period === 'annual' ? 'Anno' : 'Trimestre'} · {d.metric} ·{' '}
+                      {d.from === d.to ? 'revisione ' + d.from : `${d.from} → ${d.to}`} · {fmt(d.delta)} punti
+                      %
+                    </small>
+                  ))
+                )}
+              </>
+            ) : (
+              <small>Occorrono due verifiche per misurare una variazione.</small>
+            )}
+          </details>
+        )}
         {gaps.length > 0 && (
           <div className="tl-gaps">
             <b>Analisi parziale</b>
@@ -399,7 +656,10 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
                     checked={choices.shareReports}
                     onChange={(e) => {
                       setConsent('')
-                      setChoices({ ...choices, shareReports: e.target.checked })
+                      setChoices({
+                        ...choices,
+                        shareReports: e.target.checked,
+                      })
                     }}
                   />
                   Includi rapporti e date dei bilanci. Confermo i diritti di elaborazione con AI esterna.
@@ -444,6 +704,13 @@ function Session({ book, s, thesis, apply, services, expanded }: Props) {
                 </>
               )}
               {message && <small className="amber">{message}</small>}
+              <CommitteeRoom
+                key={JSON.stringify([fingerprint, input, choices])}
+                packet={{ scope: 'thesis', input, ...choices }}
+                dossier={JSON.stringify([s.id, s.isin, s.name, s.opened, s.exchange, s.currency])}
+                disabled={!!pending || !context}
+                lock={lock}
+              />
               {answer && (
                 <>
                   <strong>Revisione · {answer.model}</strong>

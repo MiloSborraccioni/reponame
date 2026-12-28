@@ -189,7 +189,7 @@ test('errori sanitizzati anche per JSON invalido, rete, autorizzazione e quota',
   await assert.rejects(eulerClose('SAP.XETRA'), failure(502, /raggiungibile/))
   for (const status of [200, 401, 402, 403, 429]) {
     response = new Response('Bearer synthetic', { status })
-    await assert.rejects(eulerClose('SAP.XETRA'), failure(status === 429 ? 429 : 502, /candles/))
+    await assert.rejects(eulerClose('SAP.XETRA'), failure(status === 200 ? 502 : status, /candles/))
   }
   assert.equal(calls.length, 6)
 })

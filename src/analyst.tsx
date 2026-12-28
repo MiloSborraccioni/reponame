@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
@@ -36,6 +37,7 @@ import './briefMixer.css'
 import { analystModel, deskNames, type Desk } from './analystModel'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
+import { CommitteeRoom } from './committeeRoom'
 import './committee.css'
 
 function Topic({
@@ -535,13 +537,15 @@ function Assistant({
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
   const [focus, focusOn] = useState('')
+  const [shareChecks, share] = useState(false)
   const [review, setReview] = useState<RequestData>()
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState<Desk>()
-  const busy = !!pending
+  const [panelBusy, lock] = useState(false)
+  const busy = !!pending || panelBusy
   const request = useRef<AbortController | null>(null)
-  const context = committeeContext(b, markets, symbols, desk, evidence, focus)
+  const context = committeeContext(b, markets, symbols, desk, evidence, focus, shareChecks)
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(data: RequestData) {
@@ -560,9 +564,10 @@ function Assistant({
     setResult(undefined)
     setPending(data.desk)
     focusOn('')
+    share(false)
     setSymbols(false)
     try {
-      const response = await fetch('/api/analyst', {
+      const response = await measuredFetch('OpenAI', '/api/analyst', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
@@ -605,16 +610,23 @@ function Assistant({
         </div>
         <small>
           {desk === 'committee'
-            ? 'Cinque prospettive e sintesi con un solo modello.'
+            ? 'Consulta online: cinque prospettive in una risposta. Per pareri separati apri Comitato esteso, con limite e consenso dedicati.'
             : 'Un solo specialista.'}{' '}
-          Una richiesta API a pagamento, solo dopo conferma. Invia domanda, percentuali aggregate, indicatori
+          Ogni invio è a pagamento e richiede autorizzazione. Invia domanda, percentuali aggregate, indicatori
           e titoli dei comunicati. Note, spunte, quantità e importi restano sul dispositivo: non inserirli
           nella domanda.
         </small>
         {!!b.holdings.length && (
           <label>
             Approfondimento facoltativo
-            <select value={focus} disabled={busy} onChange={(event) => focusOn(event.target.value)}>
+            <select
+              value={focus}
+              disabled={busy}
+              onChange={(event) => {
+                focusOn(event.target.value)
+                share(false)
+              }}
+            >
               <option value="">Solo portafoglio</option>
               {b.holdings.map(({ s }) => (
                 <option key={s.id} value={s.id}>
@@ -630,6 +642,18 @@ function Assistant({
                   : 'Senza codice o nome; i dati potrebbero comunque renderlo riconoscibile.'}
               </small>
             )}
+          </label>
+        )}
+        {!!evidence.supporting.get(focus)?.length && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareChecks}
+              disabled={busy}
+              onChange={(e) => share(e.target.checked)}
+            />
+            Includi le verifiche salvate disponibili (DCF, variazioni dei rapporti di bilancio e soglie).
+            Confermo i diritti di condivisione.
           </label>
         )}
         {!question && !busy && (
@@ -684,7 +708,7 @@ function Assistant({
           ) : (
             <button
               className="secondary"
-              disabled={!question.trim() || question.length > questionLimit}
+              disabled={busy || !question.trim() || question.length > questionLimit}
               onClick={() => setReview({ question: question.trim(), context, desk })}
             >
               <ScanEye /> Rivedi prima di inviare <ArrowRight />
@@ -692,6 +716,14 @@ function Assistant({
           )}
         </div>
         {pending && <small role="status">In attesa di OpenAI · {deskNames[pending]}…</small>}
+        {desk === 'committee' && (
+          <CommitteeRoom
+            key={JSON.stringify([question, focus, symbols, b.demo, shareChecks])}
+            packet={{ scope: 'analyst', question: question.trim(), context }}
+            disabled={!!pending || !!review}
+            lock={lock}
+          />
+        )}
         {review &&
           review.desk === desk &&
           review.question === question.trim() &&

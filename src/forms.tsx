@@ -27,6 +27,10 @@ import { device, nativeAction } from './ios'
 import { loadOpening, storageKey } from './opening'
 import { DossierHistory } from './lotHistory'
 import { ThesisLab } from './thesisLab'
+import { recordStatement, statementSnapshot } from './statementHistory'
+import type { Statements } from './thesisEvidence'
+import { evidenceKey } from './filings'
+import { EvidenceReview } from './filingsDesk'
 import type { Services } from './procurement'
 
 export function Modal({
@@ -620,6 +624,7 @@ export function Dossier({
   commit,
   trade,
   research,
+  documents,
   dirty,
 }: Props & {
   s: Position
@@ -627,15 +632,19 @@ export function Dossier({
   expanded: boolean
   trade: () => void
   research: () => void
+  documents: () => void
   dirty: { current: boolean }
 }) {
   // Streaming prices can change every second. The consent preview and saved
   // valuation assumptions must refer to the dated, archived position.
   const originalPosition = useMemo(() => analyze(book).rows.find((row) => row.id === s.id), [book, s.id])
+  const note = book.evidence?.[evidenceKey(s)]
   const [th, setTh] = useState(book.theses[s.id] ?? blank)
+  const [checked, remember] = useState<Statements>()
   const original = book.theses[s.id] ?? blank
   function edit(next: Thesis) {
-    dirty.current = (Object.keys(blank) as (keyof Thesis)[]).some((key) => next[key] !== original[key])
+    dirty.current =
+      !!checked || (Object.keys(blank) as (keyof Thesis)[]).some((key) => next[key] !== original[key])
     setTh(next)
   }
   const field = (key: keyof Thesis) => ({
@@ -651,8 +660,10 @@ export function Dossier({
     )
       return setError('Controlla i prezzi: la soglia inferiore deve precedere l’obiettivo.')
     const revisions = [{ ...th, date: today() }, ...(book.revisions?.[s.id] ?? [])]
+    const snapshot = checked && statementSnapshot(s, checked, th.invalid)
     commit({
       ...book,
+      ...(snapshot && { statementHistory: recordStatement(book.statementHistory, s, snapshot) }),
       theses: { ...book.theses, [s.id]: th },
       revisions: { ...book.revisions, [s.id]: revisions },
     })
@@ -689,12 +700,24 @@ export function Dossier({
           Dal carico<b>{pct(s.ret)}</b>
         </div>
       </div>
+      <details className="filing-dossier">
+        <summary>Fonti primarie · {note ? 'nota salvata' : 'aggiungi documenti'}</summary>
+        {note && <EvidenceReview text={note} />}
+        <small>Questi appunti restano separati dalla tesi e non vengono inviati al comitato AI.</small>
+        <button type="button" className="secondary" onClick={documents}>
+          Documenti di {s.symbol}
+        </button>
+      </details>
       {originalPosition && (
         <ThesisLab
           book={book}
           s={originalPosition}
           thesis={th}
           apply={edit}
+          onRecord={(reports) => {
+            remember(reports)
+            dirty.current = true
+          }}
           services={services}
           expanded={expanded}
         />

@@ -202,7 +202,7 @@ test('solo il consenso misto ammette 1–50 codici distinti per una parte delle 
 test('il pannello distingue locale, sospeso e misto senza inviare richieste al montaggio', async (t) => {
   const css = registerHooks({
     load(url, context, next) {
-      return url.endsWith('/coveragePanel.css')
+      return url.endsWith('.css')
         ? { format: 'module', source: '', shortCircuit: true }
         : next(url, context)
     },
@@ -229,6 +229,8 @@ test('il pannello distingue locale, sospeso e misto senza inviare richieste al m
   assert.match(render(null), /Aggiornamento automatico non attivo/)
   assert.match(render({ ...full, id: feedIdentity([a]) }), /Automazione sospesa/)
   const html = render(mixed)
+  assert.match(html, /Dettagli copertura/)
+  assert.match(html, /Totale di archivio/)
   assert.match(html, /Selezionati: 1 \/ 50 · Solo locali: 1/)
   assert.match(html, /Solo locale/)
   assert.match(html, /CUSTOM.MI/)

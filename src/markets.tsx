@@ -18,10 +18,13 @@ import { TickerField } from './tickerField'
 import { Atlas } from './atlas'
 import { MilanList } from './milanBoard'
 import { Opportunities } from './opportunityBoard'
+import type { Strategy } from './opportunities'
 import { ReportCheck } from './reportCheck'
-import type { Pair } from './reconciliation'
+import { counterpart, type Pair } from './reconciliation'
+import { StatementMap } from './statementMap'
+import { savedCodes } from './market'
 import { emptyTrial, EulerTrial, type Trial } from './eulerTrial'
-import { prioritizedReport, screenPriority } from './sourcePriority'
+import { canRecover, prioritizedReport, screenPriority } from './sourcePriority'
 import { Modal } from './forms'
 import type { Equity } from '../server/directory'
 import type { Services } from './procurement'
@@ -33,8 +36,10 @@ const demo: Candidate[] = [
   ['LUME', 'Lume Reti', 'Servizi', 18, 1.5, -1.3, 4.5, 17],
   ['ALBA', 'Alba Medical', 'Salute', 45, 2.2, -3.5, 1.4, 12],
   ['RIVA', 'Riva Consumi', 'Consumi', 33, 1.7, 2.2, 2.6, 8],
-].map(([code, name, sector, price, eps, week, yieldPct, cap]) => ({
+].map(([code, name, sector, price, eps, week, yieldPct, cap], index) => ({
   code: `${code}.MI`,
+  // Reserved ZZ identifiers for the isolated simulation only.
+  isin: ['ZZ0000000008', 'ZZ0000000016', 'ZZ0000000024', 'ZZ0000000032', 'ZZ0000000040'][index],
   name: String(name),
   sector: String(sector),
   price: +price,
@@ -68,6 +73,8 @@ function exampleReport(s: Candidate): Report {
   }
   return {
     code: s.code,
+    isin: s.isin,
+    exchange: 'MI',
     name: s.name,
     asOf: s.date,
     pe: s.price / s.eps!,
@@ -154,6 +161,7 @@ function Statements({
         </p>
       ) : null}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
+      {!demo && <StatementMap reports={pair ? [data, counterpart(data, pair)!] : [data]} />}
       <div className="statusrow">
         <div className="tabs">
           {['Trimestri', 'Esercizi'].map((label, i) => (
@@ -239,14 +247,6 @@ function Statements({
   )
 }
 
-function savedCodes(key: string): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(list) ? list.filter(validCode) : []
-  } catch {
-    return []
-  }
-}
 type MarketProps = ExploreProps & {
   initialTab: string
   visit?: number
@@ -280,6 +280,7 @@ function Explorer({
     setTab(firstTab)
   }, [firstTab, focus, visit])
   const [venue, setVenue] = useState('MI')
+  const [strategy, setStrategy] = useState<Strategy>('core')
   // Mount the catalog only on demand, then keep its page, search and prices when switching back.
   const [catalog, setCatalog] = useState<boolean>()
   const milan = (enabled || eulerpool) && venue === 'MI'
@@ -317,9 +318,14 @@ function Explorer({
   const gaps = useMemo(
     () =>
       europe && eulerpool && screenResults
-        ? [...screenPriority(screenResults, venue, day, checks).codes, ...(coverage?.recoverable ?? [])]
+        ? [
+            ...new Set([
+              ...screenPriority(screenResults, venue, day, checks, strategy).codes,
+              ...(coverage?.recoverable ?? []),
+            ]),
+          ]
         : [],
-    [europe, eulerpool, screenResults, venue, day, checks, coverage],
+    [europe, eulerpool, screenResults, venue, day, checks, coverage, strategy],
   )
   const pendingReport = useRef<AbortController | null>(null)
   useEffect(() => () => pendingReport.current?.abort(), [])
@@ -354,15 +360,13 @@ function Explorer({
     try {
       if (action === 'screen') {
         setNotice('')
-        setRows(undefined)
-        setChecks({})
-        setCoverage(undefined)
         const result = await marketData<NonNullable<typeof coverage> & { rows: Candidate[] }>({
           action: 'screenCoverage',
           venue,
         })
         if (!Array.isArray(result?.rows)) throw Error('Risposta dello screener non valida.')
         setCoverage(result)
+        setChecks({})
         setRows(result.rows)
         if (europe && eulerpool && screenPriority(result.rows, venue, today(), {}).empty) {
           openTrial()
@@ -375,20 +379,28 @@ function Explorer({
       } else {
         setTab('Bilanci')
         setSymbol(code)
-        show(undefined)
-        setReportNote('')
+        if (report?.code !== code) {
+          show(undefined)
+          setReportNote('')
+        }
         if (examples) show(exampleReport(demo.find((s) => s.code === code)!))
         else {
           const controller = new AbortController()
           pendingReport.current = controller
           const result = await prioritizedReport(code, services, controller.signal)
           if (result.pair) savePair?.(result.pair)
+          else
+            setPairs((old) => {
+              const next = { ...old }
+              delete next[code]
+              return next
+            })
           setReportNote(result.note ?? '')
           show(result.report)
         }
       }
     } catch (e) {
-      if (action === 'screen' && europe && eulerpool) {
+      if (action === 'screen' && europe && eulerpool && canRecover(e)) {
         openTrial()
         setNotice(`Selezione EODHD non disponibile. ${(e as Error).message}`)
       } else warn((e as Error).message)
@@ -641,6 +653,9 @@ function Explorer({
           {euler && (
             <Opportunities
               key={`euler-${venue}`}
+              book={feed.marked ?? book}
+              strategy={strategy}
+              chooseStrategy={setStrategy}
               euler
               savePair={savePair}
               missing={{
@@ -706,6 +721,9 @@ function Explorer({
           {!catalog && !euler && (
             <Opportunities
               key={venue}
+              book={feed.marked ?? book}
+              strategy={strategy}
+              chooseStrategy={setStrategy}
               savePair={savePair}
               missing={Object.fromEntries(
                 (coverage?.recoverable ?? []).map((code) => [
@@ -812,11 +830,11 @@ function Explorer({
           </div>
           {!examples && (
             <p>
-              {enabled ? 'Una richiesta EODHD.' : ''}{' '}
-              {eulerpool &&
-                (enabled
-                  ? 'Se i dati sono assenti, datati o incompleti, priorità a Eulerpool: fino a 4 richieste aggiuntive.'
-                  : 'Eulerpool · fino a 4 richieste.')}{' '}
+              {enabled && eulerpool
+                ? 'Prima Eulerpool in Europa, EODHD negli USA. Se necessario interviene l’altra fonte: fino a 4 richieste Eulerpool e una EODHD.'
+                : enabled
+                  ? 'Una richiesta EODHD.'
+                  : 'Eulerpool · fino a 4 richieste.'}{' '}
               Solo identificativi del titolo. Suffissi: {Object.keys(venues).join(', ')}.
             </p>
           )}

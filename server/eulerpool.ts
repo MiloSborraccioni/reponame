@@ -17,7 +17,7 @@ import { eodToken, eulerToken } from './credentials.ts'
 
 type Row = Record<string, unknown>
 type Resource = 'metrics' | 'candles' | 'kpi' | 'cashflowstatement' | 'fundamentals-quarterly'
-type Endpoint = Resource | 'last-trade'
+type Endpoint = Resource | 'last-trade' | 'quotes/latest'
 const row = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : {})
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
@@ -41,7 +41,7 @@ class IdentityMismatch extends EulerError {}
 
 const errors: Record<number, string> = {
   401: 'Chiave non riconosciuta. Verifica la chiave Eulerpool in App Secrets.',
-  402: 'Quota o piano insufficiente.',
+  402: 'Quota o credito insufficiente. Verifica la fatturazione.',
   403: 'Il piano non consente questa richiesta.',
   404: 'Dati non disponibili per questo titolo.',
   429: 'Limite di richieste raggiunto. Controlla la quota prima di riprovare.',
@@ -50,23 +50,33 @@ const errors: Record<number, string> = {
 // Some plans signal exhausted credits in a 403 or in a JSON error envelope.
 // Classify the failure locally; never forward provider text or the request URL.
 export function blockingStatus(detail: string) {
-  if (/quota|credits?|rate[\s_-]*limit|too many requests|limit exceeded|\b429\b/i.test(detail)) return 429
+  if (/insufficient_quota|billing_hard_limit_reached/i.test(detail)) return 402
+  if (/plan_or_tier_required|subscription_required|permission_denied/i.test(detail)) return 403
+  if (/rate[\s_-]*limit|too many requests/i.test(detail)) return 429
+  if (/quota|credits?/i.test(detail)) return 402
+  if (/limit exceeded|\b429\b/i.test(detail)) return 429
   if (/unauthori[sz]ed|invalid[_ -]?(?:api[_ -]?)?key|\b401\b/i.test(detail)) return 401
   if (/payment required|\b402\b/i.test(detail)) return 402
+  if (/forbidden|access[_ -]denied|\b403\b/i.test(detail)) return 403
 }
 
-function providerError(resource: Endpoint, status: number) {
-  const Failure = [401, 402, 429].includes(status) ? EulerError : Unavailable
+const denial = (status: number) => [401, 402, 403, 429].includes(status)
+
+function providerError(resource: Endpoint, status: number, httpStatus = status) {
+  // The body can distinguish a quota issue from an entitlement failure.
+  // Preserve the actual HTTP denial for callers, and the diagnosis separately.
+  const Failure = denial(status) ? EulerError : Unavailable
+  const code = denial(httpStatus) ? httpStatus : status
   return new Failure(
     `${resource}: ${errors[status] ?? 'Servizio non disponibile.'}`,
-    status === 404 ? 422 : status === 429 ? 429 : 502,
+    code === 404 ? 422 : denial(code) || code === 503 || code === 504 ? code : 502,
     status,
   )
 }
 
 async function request(resource: Endpoint, path: string) {
   try {
-    const area = resource === 'last-trade' ? 'market' : 'equity'
+    const area = resource === 'last-trade' || resource === 'quotes/latest' ? 'market' : 'equity'
     const res = await fetch(`https://api.eulerpool.com/api/1/${area}/${path}`, {
       headers: { Authorization: `Bearer ${eulerToken()}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(12000),
@@ -74,15 +84,22 @@ async function request(resource: Endpoint, path: string) {
       cache: 'no-store',
     })
     if (!res.ok) {
-      if ([401, 402, 429].includes(res.status)) throw providerError(resource, res.status)
+      if ([401, 402].includes(res.status)) throw providerError(resource, res.status)
       const detail = await res.text().catch(() => '')
-      throw providerError(resource, blockingStatus(detail) ?? res.status)
+      throw providerError(resource, blockingStatus(detail) ?? res.status, res.status)
     }
     const value: unknown = await res.json()
     const { error, message, status, statusCode, code, success } = row(value)
     const blocked = blockingStatus(JSON.stringify({ error, message, status, statusCode, code }))
     if (blocked) throw providerError(resource, blocked)
-    if (!value || typeof value !== 'object' || error || status === 'error' || success === false)
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      error ||
+      status === 'error' ||
+      success === false ||
+      [status, statusCode, code].some((v) => /^[45]\d\d$/.test(String(v)))
+    )
       throw new Unavailable(`${resource}: risposta non valida.`, 502)
     return value
   } catch (e) {
@@ -91,7 +108,7 @@ async function request(resource: Endpoint, path: string) {
   }
 }
 
-// Only the five documented read endpoints, never a URL or an identifier supplied by the browser.
+// Only catalog identifiers; never accept an upstream URL from the browser.
 const cache = new Map<string, { expires: number; data: Promise<unknown> }>()
 async function load(resource: Resource, item: Equity, mode: 'cached' | 'fresh' = 'cached') {
   const path = `${resource}/${resource === 'candles' ? item.symbol + '?range=1m' : item.isin}`
@@ -210,6 +227,16 @@ export async function eulerTrade(code: string): Promise<Quote> {
   if (!usFeed && r.source !== 'eulerpool-realtime')
     throw new EulerError('Fonte intraday non verificabile per questo listino.')
 
+  verifyPrint(r, item, code, usFeed)
+  const price = number(r.price)
+  if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo dello scambio non valido.')
+  const timestamp = tradeTime(r)
+  const session = tradeSession(r, timestamp, us)
+  return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
+}
+
+function verifyPrint(r: Row, item: Equity, code: string, allowMissingCurrency = false) {
+  const venue = code.split('.')[1]
   // A bare ticker or even the same ISIN cannot identify a European cross-list.
   const matches = (value: unknown, ...allowed: string[]) =>
     value === undefined || allowed.some((id) => value === id)
@@ -221,15 +248,54 @@ export async function eulerTrade(code: string): Promise<Quote> {
     !matches(r.isin, item.isin) ||
     !matches(r.mic, item.mic) ||
     ![r.exchange, r.venue, r.market].every((id) => matches(id, ...markets)) ||
-    !matches(r.feed, ...(us ? ['US.SAMPLE'] : markets)) ||
-    (r.currency !== item.currency && !(usFeed && r.currency === undefined))
+    !matches(r.feed, ...(venue === 'US' ? ['US.SAMPLE'] : markets)) ||
+    (r.currency !== item.currency && !(allowMissingCurrency && r.currency === undefined))
   )
     throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
+}
+
+// A separate, user-requested snapshot. Never return a Quote: neither recency
+// nor permission to read Latest establishes a live-feed entitlement.
+export async function eulerLatest(code: string) {
+  const item = listing(code)
+  if (!eulerConfigured()) throw new EulerError('Configura EULERPOOL_API_TOKEN in App Secrets.', 503)
+  const data = row(await request('quotes/latest', `quotes/latest?stocks=${encodeURIComponent(item.symbol)}`))
+  if (!Object.hasOwn(data, item.symbol))
+    throw new EulerError('Nessuna quotazione sulla sede richiesta. Eventuale listino predefinito escluso.')
+  const r = row(data[item.symbol])
+  // Latest may omit currency. Preserve its provenance instead of treating
+  // the catalog currency as a confirmation from the market feed.
+  verifyPrint(r, item, code, true)
   const price = number(r.price)
-  if (price === null || price <= 0 || price > 1e12) throw new EulerError('Prezzo dello scambio non valido.')
-  const timestamp = tradeTime(r)
-  const session = tradeSession(r, timestamp, us)
-  return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
+  if (price === null || price <= 0 || price > 1e12 || estimated(r))
+    throw new EulerError('Prezzo assente, stimato o non valido.')
+  const seconds = number(r.timestamp)
+  const timestamp = Number(seconds) * 1000
+  const checkedAt = Date.now()
+  if (
+    !Number.isSafeInteger(seconds) ||
+    timestamp <= 0 ||
+    timestamp > checkedAt ||
+    (r.ts !== undefined && r.ts !== timestamp)
+  )
+    throw new EulerError('Timestamp non valido: attesi secondi Unix non futuri.')
+  return {
+    source: 'Eulerpool · Quotes Latest',
+    code,
+    ticker: item.symbol,
+    currency: item.currency,
+    currencyConfirmed: r.currency === item.currency,
+    isin: item.isin,
+    price,
+    timestamp,
+    checkedAt,
+    delayed:
+      checkedAt - timestamp >= 900000 ||
+      r.delayed === true ||
+      r.isDelayed === true ||
+      positive(r.delay) ||
+      /delayed|close/i.test(String(r.source)),
+  }
 }
 
 const dayMs = 86400000
@@ -492,7 +558,12 @@ export async function eulerQuery(input: unknown) {
       const { excluded } = opportunities([candidate], code.split('.')[1], today)
       if (!excluded.stale && !excluded.missing && !excluded.invalid) return candidate
     } catch (e) {
-      if (!(e instanceof EulerError) || e instanceof IdentityMismatch || e.status !== 422) throw e
+      if (
+        !(e instanceof EulerError) ||
+        e instanceof IdentityMismatch ||
+        ![422, 502, 503, 504].includes(e.status)
+      )
+        throw e
       failure = e
     }
     if (eodToken()) {
@@ -500,8 +571,8 @@ export async function eulerQuery(input: unknown) {
         const observation = await recoverObservation(code)
         if (observation) return observation
       } catch (e) {
-        if (e instanceof ProviderError && [401, 402, 403, 429].includes(e.status))
-          throw new EulerError(`Recupero interrotto. ${e.message}`, e.status === 429 ? 429 : 502)
+        if (e instanceof ProviderError && denial(e.status))
+          throw new EulerError(`Recupero interrotto. ${e.message}`, e.status)
       }
     }
     if (candidate) return candidate

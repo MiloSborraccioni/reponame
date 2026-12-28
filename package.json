@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node tools/migrate.mjs",
     "test": "tsx --test tests/*.test.ts",
     "verify:premium": "node --env-file-if-exists=.env.local --import tsx tools/verify-premium.ts",
     "start": "tsx server.mjs",
@@ -14,6 +14,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource/ibm-plex-mono": "^6.0.1",
     "d3-geo": "^3.1.2",
@@ -21,10 +22,12 @@
     "fflate": "^0.8.4",
     "lucide-react": "^1.96.0",
     "papaparse": "^5.7.2",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "topojson-client": "^3.1.0",
     "tsx": "^4.23.16",
+    "web-push": "^4.0.0",
     "world-atlas": "^2.0.2",
     "ws": "^8.23.4"
   },
@@ -32,9 +35,11 @@
     "@types/d3-geo": "^3.1.1",
     "@types/node": "^26.6.12",
     "@types/papaparse": "^5.5.3",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/topojson-client": "^3.1.5",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
     "prettier": "^3.10.3",

@@ -3,8 +3,8 @@ import { priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import { marketDate, validCode, type Candidate, type Period, type Report } from './market.ts'
 import { marketData, MarketError } from './marketData.ts'
-import { missingSector, opportunities, type Idea } from './opportunities.ts'
-import { modelLimit, reviewOpportunity, validPeriodDates } from './opportunityReview.ts'
+import { missingSector, opportunities, type Idea, type Strategy } from './opportunities.ts'
+import { modelLimit, reportIdentity, reviewOpportunity, validPeriodDates } from './opportunityReview.ts'
 import type { Pair } from './reconciliation.ts'
 
 export const incompleteScreen = new Set(['missing', 'invalid', 'stale', 'duplicate', 'peers'])
@@ -15,12 +15,13 @@ export function screenPriority(
   venue: string,
   day: string,
   checks: Record<string, Report | string>,
+  strategy: Strategy = 'core',
 ) {
-  const { ideas, rejected, excluded } = opportunities(rows, venue, day)
+  const { ideas, rejected, excluded } = opportunities(rows, venue, day, strategy)
   const gaps = new Set<string>()
   for (const idea of ideas) {
     const check = checks[idea.code]
-    if (missingSector(idea.sector)) gaps.add(idea.code)
+    if (missingSector(idea.sector) || !idea.isin || !validIsin(idea.isin)) gaps.add(idea.code)
     if (modelLimit(idea)) continue
     if (typeof check === 'string' || (check && reviewOpportunity(idea, check, day).status === 'incomplete'))
       gaps.add(idea.code)
@@ -39,7 +40,7 @@ function previous(periods: Period[]) {
 
 export function reportGap(report: Report, day: string) {
   const venue = report.code.split('.')[1]
-  if (!report.isin || !validIsin(report.isin) || report.exchange !== venue) return 'identità non verificabile'
+  if (!reportIdentity(report)) return 'identità non verificabile'
   const current = report.yearly[0]
   const quarter = report.quarterly[0]
   const prior = current && previous(report.yearly)
@@ -75,17 +76,51 @@ export function reportGap(report: Report, day: string) {
 
 type Result = { report: Report; note?: string; pair?: Pair; stop?: boolean }
 
+export function canRecover(error: unknown, signal?: AbortSignal) {
+  if (signal?.aborted) return false
+  if (error instanceof MarketError) return [404, 422, 502, 503, 504].includes(error.status)
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error &&
+      (['NetworkError', 'TimeoutError'].includes(error.name) ||
+        /network error|failed to fetch|fetch failed|load failed/i.test(error.message)))
+  )
+}
+
+// Never trade a known identity for an unknown one, or discard useful
+// history for a thinner partial response. Keep both originals for comparison.
+function retain(first: Report, second: Report, day: string) {
+  if (reportIdentity(first) && (!reportIdentity(second) || first.isin !== second.isin)) return true
+  if (!reportIdentity(first) && reportIdentity(second) && second.yearly.length) return false
+  if (!first.yearly.length) return false
+  if (!second.yearly.length || second.yearly[0].date < first.yearly[0].date) return true
+  if (!reportGap(second, day)) return false
+  const coverage = (r: Report) =>
+    r.yearly
+      .slice(0, 2)
+      .reduce(
+        (count, p) =>
+          count +
+          [p.revenue, p.operating, p.income, p.equity, p.netDebt, p.operatingCash, p.fcf].filter(
+            Number.isFinite,
+          ).length,
+        0,
+      )
+  return second.yearly.length < Math.min(2, first.yearly.length) || coverage(first) > coverage(second)
+}
+
 async function loadReport(code: string, euler: boolean, signal?: AbortSignal) {
   if (!validCode(code)) throw Error('Codice non valido.')
   signal?.throwIfAborted()
   const r = await marketData<Report>({ action: euler ? 'eulerReport' : 'report', code }, signal)
+  signal?.throwIfAborted()
   if (
     r?.code !== code ||
     (r.source === 'Eulerpool') !== euler ||
     !Array.isArray(r.yearly) ||
     !Array.isArray(r.quarterly)
   )
-    throw Error('Bilancio non riconducibile al titolo.')
+    throw new MarketError('Bilancio non riconducibile al titolo.', 422)
   return r
 }
 
@@ -100,33 +135,51 @@ export async function researchReport(
   signal: AbortSignal,
 ): Promise<Result> {
   let first: Report | undefined
+  let reason: string | undefined
   try {
     first = await loadReport(code, euler, signal)
     if (!alternate) return { report: first }
     const review = idea && !modelLimit(idea) && reviewOpportunity(idea, first, day)
-    if (review ? review.status !== 'incomplete' : !reportGap(first, day)) return { report: first }
+    reason = review ? (review.status === 'incomplete' ? review.reason : undefined) : reportGap(first, day)
+    if (!reason) return { report: first }
   } catch (e) {
-    if (!alternate || !(e instanceof MarketError) || ![422, 502].includes(e.status)) throw e
+    if (!alternate || !canRecover(e, signal)) throw e
+    reason = e instanceof MarketError ? e.message : 'fonte non raggiungibile'
   }
+  const note = `${euler ? 'Eulerpool' : 'EODHD'}: ${reason}.`
   try {
     const other = await loadReport(code, !euler, signal)
     const pair = first ? { base: first, other } : undefined
-    if (
-      first &&
-      ((first.isin && other.isin !== first.isin) ||
-        (other.yearly.length < 2 && first.yearly.length > other.yearly.length) ||
-        (first.yearly[0] && other.yearly[0]?.date < first.yearly[0].date))
-    )
-      return { report: first, pair }
-    return { report: other, pair }
+    if (first?.isin && validIsin(first.isin) && other.isin && other.isin !== first.isin)
+      return { report: first, pair, note: `${note} ISIN discordanti: sostituzione sospesa.` }
+    if (first && retain(first, other, day))
+      return {
+        report: first,
+        pair,
+        note: `${note} Mantengo la prima fonte: ${reportGap(other, day) ?? 'esercizio meno recente'}.`,
+      }
+    const gap = reportGap(other, day)
+    return {
+      report: other,
+      pair,
+      note: `${note} ${other.source ?? 'EODHD'}: ${gap ?? 'bilancio recuperato'}.`,
+    }
   } catch (e) {
-    if (!first || signal.aborted) throw e
+    if (signal.aborted) throw e
+    if (!first) {
+      if (e instanceof MarketError) throw new MarketError(`${note} ${e.message}`, e.status)
+      throw e
+    }
     return {
       report: first,
-      note: `Recupero non riuscito: ${(e as Error).message}`,
+      note: `${note} Recupero non riuscito: ${(e as Error).message}`,
       stop: !(e instanceof MarketError && [400, 422].includes(e.status)),
     }
   }
+}
+
+export function preferEuler(code: string) {
+  return validCode(code) && !code.endsWith('.US')
 }
 
 export async function prioritizedReport(
@@ -136,51 +189,16 @@ export async function prioritizedReport(
 ): Promise<Result> {
   if (!validCode(code)) throw Error('Codice non valido.')
   const day = marketDate(code, Date.now())
-  const load = (euler: boolean) => loadReport(code, euler, signal)
-  if (!services.market) {
-    if (!services.eulerpool) throw Error('Nessuna fonte disponibile.')
-    const report = await load(true)
-    const gap = reportGap(report, day)
-    return { report, note: gap && `Eulerpool: ${gap}.` }
-  }
-  let first: Report | undefined
-  let reason: string
-  try {
-    first = await load(false)
-    const gap = reportGap(first, day)
-    if (!gap || !services.eulerpool) return { report: first, note: gap && `EODHD: ${gap}.` }
-    reason = gap
-  } catch (e) {
-    if (!services.eulerpool || !(e instanceof MarketError) || ![422, 502].includes(e.status)) throw e
-    reason = 'bilancio non disponibile'
-  }
-  const note = `EODHD: ${reason}.`
-  try {
-    const second = await load(true)
-    const gap = reportGap(second, day)
-    const pair = first ? { base: first, other: second } : undefined
-    if (first && first.isin && validIsin(first.isin) && first.isin !== second.isin)
-      return { report: first, pair, note: `${note} ISIN discordanti: sostituzione sospesa.` }
-    if (
-      gap &&
-      first &&
-      ((first.isin && validIsin(first.isin)) ||
-        !second.isin ||
-        !validIsin(second.isin) ||
-        !second.yearly.length) &&
-      first.yearly.length &&
-      (second.yearly.length < Math.min(2, first.yearly.length) ||
-        second.yearly[0].date < first.yearly[0].date)
-    )
-      return { report: first, pair, note: `${note} Anche Eulerpool ha dati parziali: ${gap}.` }
-    return {
-      report: second,
-      pair,
-      note: `${note} ${gap ? `Eulerpool: ${gap}.` : 'Priorità al bilancio Eulerpool.'}`,
-    }
-  } catch (e) {
-    const message = `${note} Eulerpool non disponibile: ${(e as Error).message}`
-    if (!first) throw Error(message)
-    return { report: first, note: message }
-  }
+  if (!services.market && !services.eulerpool) throw Error('Nessuna fonte disponibile.')
+  const result = await researchReport(
+    code,
+    undefined,
+    services.eulerpool && (!services.market || preferEuler(code)),
+    services.market && services.eulerpool,
+    day,
+    signal ?? new AbortController().signal,
+  )
+  const gap = reportGap(result.report, day)
+  if (gap && !result.note) result.note = `${result.report.source ?? 'EODHD'}: ${gap}.`
+  return result
 }

@@ -529,6 +529,14 @@ export function PortfolioChart({
   const history = !hidden && (book.demo || book.snapshots.length > 1) && nav > 0
   const showChart = history && !positions && data.length > 1
   const simulated = showChart && book.demo
+  const marked = rows.filter((s) => s.marketMark).length
+  const basisLabel = book.demo
+    ? 'Valore titoli'
+    : !marked
+      ? 'Valore di archivio'
+      : marked === rows.length
+        ? 'Valore intraday'
+        : 'Stima mista'
   const base = simulated ? data[0].value : basis
   const gain = simulated ? nav - base : pl
   return (
@@ -541,7 +549,7 @@ export function PortfolioChart({
           title={hidden ? 'Mostra importi' : 'Nascondi importi'}
         >
           <Activity size={18} />
-          Valore titoli {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+          {basisLabel} {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
         {history && (
           <div className="orbit-switch" role="group" aria-label="Vista portafoglio">

@@ -1,0 +1,50 @@
+.vault-link.secondary {
+  margin-bottom: 16px;
+  width: 100%;
+  color: var(--cyan);
+}
+.vault-desk.panel {
+  background:
+    radial-gradient(ellipse at 93% 0%, #183844, transparent 65%), var(--card);
+  overflow-wrap: anywhere;
+}
+.vault-desk :is(h2, label),
+.vault-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vault-desk p {
+  line-height: 1.5;
+  font-size: 14px;
+  margin: 12px 0;
+  color: var(--sub);
+}
+.vault-desk h2 svg,
+.vault-desk label svg {
+  color: var(--cyan);
+}
+.vault-controls button {
+  max-width: 100%;
+  white-space: normal;
+  min-height: 44px;
+  height: auto;
+}
+.vault-desk .vault-history {
+  margin: 18px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--chrome);
+  box-shadow:
+    0 5px 0 var(--weak),
+    0 9px 0 #0a141f;
+}
+.vault-history select {
+  width: 100%;
+  min-width: 0;
+}
+.vault-desk .text-button {
+  margin-top: 16px;
+}

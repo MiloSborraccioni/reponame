@@ -142,7 +142,7 @@ test('storico: richiesta delimitata, errori sanificati, cache dei successi e nes
     assert.equal(marketQuery({ action, code: 'ABC.CC' }), null)
   }
   const denied = await send()
-  assert.equal(denied.status, 502)
+  assert.equal(denied.status, 401)
   const message = await denied.text()
   assert.match(message, /chiave/)
   assert.doesNotMatch(message, /private|fixture/)

@@ -22,6 +22,10 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
+  Cloud,
+  RadioTower,
+  Landmark,
+  Library,
 } from 'lucide-react'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
@@ -50,6 +54,7 @@ import type { Equity } from '../server/directory'
 import { offline } from './procurement'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
+import { feedIdentity } from './market'
 import { SubscriptionMonitor } from './subscriptionMonitor'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -67,10 +72,24 @@ import { DataHealth, RomeClock } from './workspace'
 import { saveIfCurrent, withArchiveLock } from './archiveWrite'
 import { PeerDesk } from './peerDesk'
 import './studio.css'
+import './statementMap.css'
+import { useVault, VaultDesk } from './vaultDesk'
+import './vault.css'
+import { AccountingDesk } from './accountingDesk'
+import { FilingsDesk } from './filingsDesk'
+import { Intelligence } from './intelligence'
+import { PushDesk } from './pushDesk'
+import { RiskLab } from './riskLab'
+import { RiskProfiles } from './riskProfiles'
+import { ControlDeck } from './controlDeck'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
-  { name: 'Portafoglio', icon: BriefcaseBusiness, hint: 'Posizioni e confronti' },
+  {
+    name: 'Portafoglio',
+    icon: BriefcaseBusiness,
+    hint: 'Posizioni e confronti',
+  },
   { name: 'Tesi', icon: FileText, hint: 'Dossier e revisioni' },
   { name: 'Rischio', icon: ShieldCheck, hint: 'Esposizioni e stress test' },
   { name: 'Macro', icon: Globe2, hint: 'Indicatori e calendario' },
@@ -78,13 +97,29 @@ const sections = [
   { name: 'Valutazioni', icon: ChartNoAxesCombined, hint: 'Modelli e scenari' },
   { name: 'Mercati', icon: Orbit, hint: 'Listini e opportunità' },
   { name: 'Analista', icon: Sparkles, hint: 'Comitato di analisi' },
+  { name: 'Intelligence', icon: RadioTower, hint: 'Briefing, eventi e monitor' },
+  { name: 'Contabilità', icon: Landmark, hint: 'Rendimenti e riconciliazione' },
+  { name: 'Documenti', icon: Library, hint: 'Fonti primarie e note' },
 ]
 const pages = sections.map((s) => s.name)
-const navigation = [0, 1, 5, 7, 4, 8, 2, 6, 3]
-const groups: Record<number, string> = { 0: 'Gestione', 7: 'Ricerca', 2: 'Strategia' }
+const navigation = [0, 1, 5, 10, 7, 9, 4, 11, 8, 2, 6, 3]
+const groups: Record<number, string> = {
+  0: 'Gestione',
+  7: 'Ricerca',
+  2: 'Strategia',
+}
 const mobilePages = [0, 1, 7, 4]
 type Dialog =
-  'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | 'Qualità dei dati' | null
+  | 'Cerca'
+  | 'Dati'
+  | 'Dossier'
+  | 'Operazione'
+  | 'Avvisi'
+  | 'Metodo'
+  | 'Menu'
+  | 'Qualità dei dati'
+  | 'Sincronizzazione'
+  | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
 const storageKey = localSource ? 'meridian.private.v1' : webKey
 let uninitialized = false
@@ -241,7 +276,7 @@ function Launch() {
 
 function App({ first }: { first: Book }) {
   const [book, setBook] = useState(first),
-    [page, setPage] = useState(0)
+    [page, setPage] = useState(location.hash === '#intelligence' ? 9 : 0)
   const [dialog, show] = useState<Dialog>(null),
     [symbol, setSymbol] = useState(''),
     [focus, setFocus] = useState<{ item: Equity; link?: string }>(),
@@ -284,16 +319,32 @@ function App({ first }: { first: Book }) {
     return () => controller.abort()
   }, [book, privateOpening, historyAttempt])
   const feed = useQuotes(book, access.market)
+  const vault = useVault(
+    book,
+    !device && !localSource && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
+    !dialog && page === 0 && !saving.current,
+    (next) => {
+      if (feedIdentity(book.stocks) !== feedIdentity(next.stocks) || book.demo !== next.demo) feed.configure()
+      setBook(next)
+    },
+  )
   const visibleBook = useMemo(() => {
     if (feed.marked) return feed.marked
-    if (!feed.requested) return book
+    if (book.demo) return book
     // The archive is still useful without any recent trades, but its daily
     // change is not a measurement of the current session.
-    return { ...book, stocks: book.stocks.map((s) => ({ ...s, change: undefined, dayEUR: undefined })) }
-  }, [feed.marked, feed.requested, book])
+    return {
+      ...book,
+      stocks: book.stocks.map((s) => ({
+        ...s,
+        change: undefined,
+        dayEUR: undefined,
+      })),
+    }
+  }, [feed.marked, book])
   const stats = useMemo(
-    () => analyze(visibleBook, feed.marked?.marks ?? (feed.requested ? new Map() : undefined)),
-    [visibleBook, feed.requested],
+    () => analyze(visibleBook, feed.marked?.marks ?? (book.demo ? undefined : new Map())),
+    [visibleBook, feed.marked, book.demo],
   )
   const partial = feed.requested && feed.freshCount < stats.rows.length
   const chosen = stats.rows.find((s) => s.id === symbol)
@@ -342,7 +393,11 @@ function App({ first }: { first: Book }) {
     saving.current = true
     let message = ''
     try {
-      if (device) await device.postMessage({ action: 'save', text: JSON.stringify(next) })
+      if (device)
+        await device.postMessage({
+          action: 'save',
+          text: JSON.stringify(next),
+        })
       else if (
         !(await withArchiveLock(storageKey, () =>
           saveIfCurrent(localStorage, storageKey, book, next, uninitialized && first === book),
@@ -361,7 +416,10 @@ function App({ first }: { first: Book }) {
       return
     }
     dirtyThesis.current = false
-    if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) feed.configure()
+    if (dialog === 'Dati' && (next.demo || next.trades !== book.trades)) {
+      feed.configure()
+      if (vault.linked) vault.pause()
+    }
     setBook(next)
     show(null)
     if (dialog === 'Dati') go(0)
@@ -487,6 +545,14 @@ function App({ first }: { first: Book }) {
     return () => window.removeEventListener('keydown', keys)
   }, [])
   const day = today()
+  const openBriefing = useEffectEvent((event: MessageEvent) => {
+    if (event.data === 'open-intelligence' && !dialog && page === 0) go(9)
+  })
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    navigator.serviceWorker.addEventListener('message', openBriefing)
+    return () => navigator.serviceWorker.removeEventListener('message', openBriefing)
+  }, [])
   const plan = useMemo(() => agenda(stats.rows, book.theses, day), [stats, book.theses, day])
   const count = plan.active
   const view = { book: visibleBook, stats, open },
@@ -599,6 +665,14 @@ function App({ first }: { first: Book }) {
           </button>
         </div>
       )}
+      {vault.active && vault.attention && (
+        <div className="wrap sub-error" role="status">
+          {vault.message}{' '}
+          <button className="text-button" onClick={() => show('Sincronizzazione')}>
+            Confronta le copie
+          </button>
+        </div>
+      )}
       {privateOpening && !device && !localSource && (
         <div className="wrap" hidden={accessIssue}>
           <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
@@ -690,12 +764,13 @@ function App({ first }: { first: Book }) {
           <section className="panel pad fresh-summary">
             <div>
               <b>
-                Solo prezzi entro 15 minuti · {feed.freshCount}/{stats.rows.length}
+                Valore coperto entro 15 min · {feed.freshCount}/{stats.rows.length}
+                {feed.coverage && !hidden && ` · ${fmt(feed.coverage.weight, 1)}% del valore di archivio`}
               </b>
               <small>
                 Controvalore parziale.{' '}
                 {feed.marked
-                  ? 'Il totale misto sotto include anche posizioni di archivio.'
+                  ? 'La stima mista include anche posizioni di archivio.'
                   : 'I valori sotto sono di archivio, non intraday.'}
               </small>
             </div>
@@ -704,6 +779,17 @@ function App({ first }: { first: Book }) {
         )}
         {page === 0 && (
           <>
+            {charts && (
+              <ControlDeck
+                book={book}
+                stats={stats}
+                feed={feed}
+                go={go}
+                showVault={() => show('Sincronizzazione')}
+                vault={vault}
+                hidden={hidden}
+              />
+            )}
             <Pulse
               stats={stats}
               plan={plan}
@@ -782,7 +868,13 @@ function App({ first }: { first: Book }) {
             <div className="panel metrics">
               <Metric
                 name={
-                  partial ? (feed.marked ? 'Controvalore misto' : 'Controvalore di archivio') : 'Controvalore'
+                  book.demo
+                    ? 'Controvalore'
+                    : !feed.marked
+                      ? 'Controvalore di archivio'
+                      : partial
+                        ? 'Stima mista'
+                        : 'Controvalore intraday'
                 }
                 value={eur(stats.nav)}
               />
@@ -808,7 +900,13 @@ function App({ first }: { first: Book }) {
           </>
         )}
         {page === 2 && <ThesisList {...view} />}
-        {page === 3 && <Risk {...view} initial={shock} />}
+        {page === 3 && (
+          <>
+            <Risk {...view} initial={shock} />
+            <RiskLab book={visibleBook} />
+            <RiskProfiles book={book} rows={stats.rows} commit={commit} />
+          </>
+        )}
         {page === 4 && (
           <Macro
             {...{ series, refresh, status, stats, news }}
@@ -835,9 +933,27 @@ function App({ first }: { first: Book }) {
           />
         )}
         {page === 8 && <Analyst {...{ book: visibleBook, stats, series, news, open }} enabled={access.ai} />}
+        {page === 9 && (
+          <Intelligence {...view} go={go} online={vault.available}>
+            {vault.available && !book.demo && <PushDesk />}
+          </Intelligence>
+        )}
+        {page === 10 && <AccountingDesk book={book} onChange={commit} />}
+        {page === 11 && (
+          <FilingsDesk
+            book={book}
+            onChange={commit}
+            initial={symbol}
+            openDossier={(id) => {
+              const row = stats.rows.find((s) => s.id === id)
+              if (row) open(row)
+            }}
+          />
+        )}
         <footer>
           <button onClick={() => show('Metodo')}>
-            <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} · Archivio locale
+            <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
+            {vault.active ? 'Sincronizzazione attiva' : 'Archivio locale'}
           </button>
           <button onClick={() => show('Dati')}>
             EUR/USD {fmt(visibleBook.fx, 4)} ·{' '}
@@ -870,6 +986,9 @@ function App({ first }: { first: Book }) {
               expanded={page === 8}
               s={chosen}
               dirty={dirtyThesis}
+              documents={() => {
+                if (leaveDossier()) go(11)
+              }}
               trade={() => {
                 if (leaveDossier()) show('Operazione')
               }}
@@ -879,10 +998,26 @@ function App({ first }: { first: Book }) {
             />
           )}
           {dialog === 'Dati' && (
-            <DataForm {...props} privateOpening={privateOpening} fx={series[0].points.at(-1)!} />
+            <>
+              {vault.available && (
+                <button className="vault-link secondary" onClick={() => show('Sincronizzazione')}>
+                  <Cloud /> {vault.active ? 'Sincronizzazione e versioni' : 'Collega Mac e iPhone'}
+                </button>
+              )}
+              <DataForm {...props} privateOpening={privateOpening} fx={series[0].points.at(-1)!} />
+            </>
           )}
+          {dialog === 'Sincronizzazione' && <VaultDesk vault={vault} book={book} />}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
-          {dialog === 'Avvisi' && <ReviewQueue plan={plan} open={open} />}
+          {dialog === 'Avvisi' && (
+            <>
+              <button className="secondary vault-link" onClick={() => go(9)}>
+                <RadioTower />
+                Apri Intelligence
+              </button>
+              <ReviewQueue plan={plan} open={open} />
+            </>
+          )}
           {dialog === 'Qualità dei dati' && (
             <DataHealth {...view} feed={feed} go={go} estimate={estimate} data={() => show('Dati')} />
           )}
@@ -913,7 +1048,14 @@ function App({ first }: { first: Book }) {
                   name,
                   run: () => go(7, name),
                 })),
-                { name: 'Qualità dei dati', run: () => show('Qualità dei dati') },
+                {
+                  name: 'Qualità dei dati',
+                  run: () => show('Qualità dei dati'),
+                },
+                {
+                  name: 'Sincronizzazione e versioni',
+                  run: () => show('Sincronizzazione'),
+                },
                 { name: 'Agenda tesi', run: () => show('Avvisi') },
                 { name: 'Operazione', run: trade },
                 { name: 'Dati', run: () => show('Dati') },
@@ -966,7 +1108,8 @@ function App({ first }: { first: Book }) {
                   </p>
                   <p>
                     <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app
-                    web. Safari e l’app possono avere archivi separati. Le modifiche restano sul dispositivo.
+                    web. Da Dati → Collega Mac e iPhone puoi sincronizzare l’archivio nel database privato.
+                    Finché non lo attivi su ogni dispositivo gli archivi restano separati.
                   </p>
                   <button className="secondary" onClick={() => go(7, 'Fonti')}>
                     Dati Premium

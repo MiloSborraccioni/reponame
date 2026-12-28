@@ -1,3 +1,4 @@
+import { measuredFetch } from './meter.ts'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Radio, RefreshCw } from 'lucide-react'
 import {
@@ -13,6 +14,8 @@ import {
   type Report,
 } from './subscriptions'
 import type { Quotes } from './quotes'
+import { SubscriptionTimeline, useSubscriptionHistory } from './subscriptionTimeline'
+import './diagnostics.css'
 
 const validity = 15 * 60_000
 function automatic() {
@@ -37,6 +40,7 @@ export function SubscriptionMonitor({
   const [auto, setAuto] = useState(automatic)
   const [storageIssue, warn] = useState(false)
   const [report, setReport] = useState<Report>()
+  const timeline = useSubscriptionHistory()
   const [busy, wait] = useState(false)
   const [problem, fail] = useState('')
   const [expired, expire] = useState(false)
@@ -51,7 +55,7 @@ export function SubscriptionMonitor({
     wait(true)
     fail('')
     try {
-      const res = await fetch('/api/subscriptions', {
+      const res = await measuredFetch('Abbonamenti', '/api/subscriptions', {
         method: 'POST',
         mode: 'same-origin',
         cache: 'no-store',
@@ -74,6 +78,7 @@ export function SubscriptionMonitor({
       if (controller.signal.aborted) return
       deadline.current = expiresAt(data)
       setReport(data)
+      timeline.record(data)
       expire(deadline.current <= Date.now())
     } catch {
       if (!controller.signal.aborted) fail('Controllo non riuscito. Verifica la connessione e riprova.')
@@ -153,9 +158,25 @@ export function SubscriptionMonitor({
           {!recent && <small>Ultimo controllo · risultati precedenti, non attuali</small>}
           <div className="sub-results">
             {providers.map((name) => {
-              const { state, at, remaining, limit, operation, observedAt } = report[name]
+              const {
+                state,
+                at,
+                remaining,
+                limit,
+                operation,
+                observedAt,
+                used,
+                daily,
+                inputTokens,
+                outputTokens,
+              } = report[name]
               return (
-                <div key={name}>
+                <div
+                  key={name}
+                  data-health={
+                    !recent ? 'old' : operation === 'passed' ? 'ok' : issues.includes(name) ? 'warn' : 'idle'
+                  }
+                >
                   <b>{name}</b>
                   <small>{checks[name]}</small>
                   <strong className={!recent ? '' : state === 'verified' ? 'green' : 'amber'}>
@@ -171,12 +192,33 @@ export function SubscriptionMonitor({
                       {limit !== undefined ? ` su ${limit.toLocaleString('it-IT')}` : ''} residue
                     </small>
                   )}
-                  {operation && (
+                  {remaining !== undefined && !!limit && (
+                    <meter min={0} max={limit} value={remaining} aria-label={`Quota residua ${name}`} />
+                  )}
+                  {daily !== undefined && (
+                    <small>Residue oggi all’accesso: {daily.toLocaleString('it-IT')}</small>
+                  )}
+                  {used !== undefined && <small>Consumo giornaliero: {used.toLocaleString('it-IT')}</small>}
+                  {name === 'EODHD' && state === 'verified' && remaining === undefined && (
+                    <small>Contatore giornaliero non aggiornato</small>
+                  )}
+                  {operation ? (
                     <div className="sub-operation">
                       <small>{operations[name]}</small>
                       <strong className={!recent ? '' : operation === 'passed' ? 'green' : 'amber'}>
                         {results[operation]}
                       </strong>
+                      {inputTokens !== undefined && (
+                        <small>
+                          Token della prova · {inputTokens} in ingresso / {outputTokens} in uscita
+                        </small>
+                      )}
+                      {name === 'Eulerpool' && operation === 'forbidden' && (
+                        <small>
+                          Le metriche restano accessibili. In Fonti puoi provare Latest separatamente, senza
+                          attivare la diretta.
+                        </small>
+                      )}
                       {observedAt && (
                         <small>
                           Dato delle{' '}
@@ -185,6 +227,10 @@ export function SubscriptionMonitor({
                         </small>
                       )}
                     </div>
+                  ) : (
+                    <div className="sub-operation">
+                      <small>{operations[name]} · non verificato</small>
+                    </div>
                   )}
                 </div>
               )
@@ -192,6 +238,7 @@ export function SubscriptionMonitor({
           </div>
         </>
       )}
+      <SubscriptionTimeline {...timeline} />
       <p>
         Le prove riguardano Prysmian a Milano e una risposta breve del modello. Per gli altri titoli e la
         diretta verifica la copertura del portafoglio.
@@ -224,13 +271,12 @@ export function SubscriptionMonitor({
               savePremiumCheck(localStorage, next)
               setAuto(next)
               warn(false)
-              if (next && (!recent || report?.Eulerpool.state === 'skipped')) void run(true)
             } catch {
               warn(true)
             }
           }}
         />
-        Esegui le prove operative a ogni apertura su questo dispositivo
+        Autorizzo le prove a consumo dalle prossime aperture su questo dispositivo
       </label>
       {storageIssue && <small role="alert">Preferenza non salvata. Controlla la memoria del browser.</small>}
       <small>

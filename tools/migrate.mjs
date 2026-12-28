@@ -1,0 +1,35 @@
+import { readdir, readFile } from 'node:fs/promises'
+import pg from 'pg'
+
+const url = process.env.DATABASE_URL?.trim()
+if (!url) process.exit(0)
+const client = new pg.Client({
+  connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url,
+})
+try {
+  await client.connect()
+  await client.query("set lock_timeout = '60s'")
+  await client.query('select pg_advisory_lock(7272741)')
+  await client.query(
+    'create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())',
+  )
+  const done = new Set((await client.query('select name from schema_migrations')).rows.map((r) => r.name))
+  const files = (await readdir('migrations')).filter((file) => file.endsWith('.sql')).sort()
+  for (const file of files.filter((file) => !done.has(file))) {
+    await client.query('begin')
+    try {
+      await client.query(await readFile(`migrations/${file}`, 'utf8'))
+      await client.query('insert into schema_migrations(name) values ($1)', [file])
+      await client.query('commit')
+      console.log('Migrazione applicata:', file)
+    } catch (err) {
+      await client.query('rollback')
+      throw err
+    }
+  }
+} catch {
+  console.error('Migrazione non completata. Verificare il database e le migrazioni.')
+  process.exitCode = 1
+} finally {
+  await client.end()
+}

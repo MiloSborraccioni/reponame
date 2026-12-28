@@ -1,10 +1,11 @@
+import { measuredFetch } from './meter.ts'
 import type { Quote } from './market.ts'
 
 export async function minutes(
   codes: string[],
   signal?: AbortSignal,
 ): Promise<{ quotes: Quote[]; issue: string; blocked?: string[] }> {
-  const response = await fetch('/api/minutes', {
+  const response = await measuredFetch('EODHD', '/api/minutes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ codes }),
@@ -26,15 +27,25 @@ export class MarketError extends Error {
 }
 
 export async function marketData<T>(query: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  const response = await fetch('/api/market', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(query),
-    signal,
-  })
-  if (!response.headers.get('Content-Type')?.includes('application/json'))
-    throw Error('Riapri Meridian online e verifica l’accesso.')
-  const data = await response.json()
-  if (!response.ok) throw new MarketError(data.error || 'Dati non disponibili.', response.status)
-  return data
+  const response = await measuredFetch(
+    String(query.action).startsWith('euler') ? 'Eulerpool' : 'EODHD',
+    '/api/market',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal,
+    },
+  )
+  const json = response.headers.get('Content-Type')?.includes('application/json')
+  if (!response.ok) {
+    // Gateways may return HTML, an empty body or truncated JSON. A parsing
+    // failure must never turn an access denial into a retryable network error.
+    const data = json ? await response.json().catch(() => null) : null
+    signal?.throwIfAborted()
+    const message = typeof data?.error === 'string' && data.error ? data.error : 'Dati non disponibili.'
+    throw new MarketError(message, response.status)
+  }
+  if (!json) throw Error('Riapri Meridian online e verifica l’accesso.')
+  return response.json()
 }

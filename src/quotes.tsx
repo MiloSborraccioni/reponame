@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
-import { Radio, RefreshCw } from 'lucide-react'
-import { analyze, dateLabel, fmt, stockKey, type Book } from './book'
+import { ChevronDown, Radio, RefreshCw } from 'lucide-react'
+import { analyze, dateLabel, eur, fmt, stockKey, type Book } from './book'
 import {
   feedIdentity,
   feedMapping,
+  directLimit,
   intradayLimit,
   intradayQuote,
   maxTickers,
-  marketDate,
   priceSource,
   listing,
   listingVenue,
@@ -21,10 +21,13 @@ import {
   type QuoteMap,
 } from './market'
 import { CoveragePanel } from './coveragePanel'
+import { AuditPanel } from './auditPanel'
 import { marketData, minutes } from './marketData'
 import { useLive } from './useLive'
 import { quoteCoverage } from './quoteCoverage'
-import { freshFx, regionOf } from './liveData'
+import { regionOf } from './liveData'
+import { regularTime } from './marketHours'
+import './quoteStatus.css'
 
 const sessionKey = 'meridian.feed.v1'
 function savedFeed() {
@@ -230,15 +233,19 @@ export function useQuotes(book: Book, enabled: boolean) {
     observations.set(tick.code, tick)
   }
   const quotes = [...observations.values()]
-  const fx = active?.forex && live.fx && freshFx(live.fx, now) ? live.fx : undefined
+  const coverage = active ? quoteCoverage(book, active, quotes, now, live.fxExpired ? null : live.fx) : null
+  const fx = coverage?.fx
+  const marked = coverage?.marked ?? null
   // Expire or relabel each price at its own source timestamp, even with no
   // incoming messages. Re-evaluate immediately when a throttled tab returns.
   useEffect(() => {
     if (!active) return
     const deadlines = quotes.flatMap((q) => [
       q.timestamp + intradayLimit + 1,
-      ...(q.source === 'Cboe' ? [q.timestamp + 60001] : []),
+      ...(q.source === 'Cboe' ? [q.timestamp + directLimit + 1] : []),
     ])
+    // Recheck venue closes and the displayed age at minute boundaries.
+    deadlines.push(now - (now % 60000) + 60000)
     if (fx) deadlines.push(fx.timestamp + intradayLimit + 1)
     const next = Math.min(...deadlines.filter((t) => t > now))
     const refresh = () => setTime(Date.now())
@@ -249,38 +256,25 @@ export function useQuotes(book: Book, enabled: boolean) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [active, quotes, now, fx])
-  const converted = fx ? { ...book, fx: fx.rate, fxDate: marketDate('EURUSD', fx.timestamp) } : book
-  const { marked, subtotal, missing, used } = active
-    ? quoteCoverage(converted, active, quotes, now)
-    : { marked: null, subtotal: null, missing: [], used: [] }
-  const prints = used.filter((q) => q.source === 'Cboe' && now - q.timestamp <= 60000)
-  const oldest = Math.min(...used.map((q) => q.timestamp))
-  const sources = [...new Set(used.map((q) => q.source ?? 'EODHD'))].join(' + ')
-  const label = used.length
+  const label = coverage
     ? [
-        !marked && 'Copertura parziale · totale di archivio',
-        marked?.local.length &&
-          `Totale misto · locali: ${marked.local.length > 15 ? marked.local.length : marked.local.join(', ')}`,
-        `Entro 15 min: ${used.length}/${book.stocks.length}`,
-        prints.length > 0 && !live.error && `Diretta ${prints.length}/${book.stocks.length}`,
-        sources,
-        `da ${clock(oldest)} (Roma)`,
-        hasUsd &&
-          (fx
-            ? `EUR/USD medio ${fmt(fx.rate, 5)} · EODHD ${clock(fx.timestamp)} Roma`
-            : `Cambio di archivio del ${dateLabel(book.fxDate)}`),
+        modeLabels[coverage.mode],
+        `Copertura entro 15 min: ${coverage.freshCount}/${book.stocks.length}`,
+        coverage.directCount && !live.error && `Diretta ${coverage.directCount}/${book.stocks.length}`,
+        coverage.sources.join(' + '),
+        coverage.oldest && `da ${clock(coverage.oldest)} (Roma)`,
+        coverage.fxIssue,
+        fx && `EUR/USD medio ${fmt(fx.rate, 5)} · EODHD ${clock(fx.timestamp)} Roma`,
         marked?.traded && 'Operazioni recenti: P/L di seduta non ricostruibile',
       ]
         .filter(Boolean)
         .join(' · ')
-    : busy
-      ? 'Verifica delle quotazioni…'
-      : (active ? 'Nessun totale intraday · Archivio locale · ' : 'Prezzi locali · ') +
-        dateLabel(book.quoteDate ?? book.asOf)
+    : 'Prezzi locali · ' + dateLabel(book.quoteDate ?? book.asOf)
   return {
     marked,
-    subtotal,
-    freshCount: used.length,
+    coverage,
+    subtotal: coverage?.subtotal ?? null,
+    freshCount: coverage?.freshCount ?? 0,
     requested: !book.demo && !!feed,
     fx,
     active,
@@ -296,7 +290,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     changed,
     label,
     quotes,
-    missing,
+    missing: coverage?.missing ?? [],
     message,
     busy,
     configure,
@@ -309,6 +303,58 @@ export function useQuotes(book: Book, enabled: boolean) {
   }
 }
 export type Quotes = ReturnType<typeof useQuotes>
+
+const modeLabels = { archive: 'Totale di archivio', mixed: 'Stima mista', current: 'Totale intraday' }
+
+function QuoteStatus({ book, feed }: { book: Book; feed: Quotes }) {
+  const c = feed.coverage
+  if (!c) return null
+  const closed = Object.values(feed.active!.mapping).filter((code) => !regularTime(code, Date.now()))
+  const weight = c.freshCount < book.stocks.length && c.weight > 99.9 ? '>99,9' : fmt(c.weight, 1)
+  return (
+    <details className="quote-status">
+      <summary>
+        <span
+          aria-hidden="true"
+          className="quote-dial"
+          style={{ background: `conic-gradient(var(--mint) ${c.weight}%, #344859 0)` }}
+        />
+        <span>
+          <b>{modeLabels[c.mode]}</b>
+          <small>
+            {c.freshCount}/{book.stocks.length} coperte · {weight}% del peso
+          </small>
+          {c.fxIssue && <small className="amber">{c.fxIssue}</small>}
+          <small>{closed.length > 0 && `Fuori seduta: ${closed.length} · `}Dettagli copertura</small>
+        </span>
+        <ChevronDown size={18} />
+      </summary>
+      <div>
+        <b>
+          Prezzi validi: {c.priceCount} · Valorizzabili in euro: {c.freshCount}
+        </b>
+        <small>Controvalore coperto: {c.subtotal === null ? '—' : eur(c.subtotal)}</small>
+        <small>
+          Peso sul controvalore di archivio. Servono prezzo di seduta e, per i dollari, EUR/USD entro 15
+          minuti.
+        </small>
+        {c.oldest && (
+          <small>
+            {c.sources.join(' + ')} · dato più vecchio, cambio incluso se necessario: {clock(c.oldest)} Roma (
+            {Math.floor(c.delayMs! / 60000)} min fa)
+          </small>
+        )}
+        {closed.length > 0 && (
+          <small>
+            Fuori orario ordinario stimato: {closed.join(', ')}. Calendario indicativo, escluse sospensioni
+            straordinarie.
+          </small>
+        )}
+        {c.mode === 'mixed' && <small>Prezzi di archivio: {c.marked!.local.join(', ')}</small>}
+      </div>
+    </details>
+  )
+}
 
 type FeedProps = { book: Book; feed: Quotes; enabled: boolean; eulerpool?: boolean }
 
@@ -352,12 +398,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
   const ready = validMapping(book, selection, allowLocal)
   const items = book.stocks
     .filter((s) => Object.hasOwn(selection, stockKey(s)))
-    .map((s) => ({
-      code: selection[stockKey(s)],
-      name: s.name,
-      currency: s.currency,
-      isin: s.isin,
-    }))
+    .map((s) => ({ code: selection[stockKey(s)], name: s.name, currency: s.currency, isin: s.isin }))
   return (
     <section className="panel pad market-feed">
       <div className="panel-title">
@@ -367,6 +408,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
         </h2>
         <small>{feed.active ? 'Attivo' : feed.changed ? 'Sospeso' : 'Non attivo'}</small>
       </div>
+      <QuoteStatus book={book} feed={feed} />
       {enabled && !book.demo && (
         <div className="live-deck">
           <div className="statusrow">
@@ -416,7 +458,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                   {Object.values(feed.active!.mapping).map((code) => {
                     const tick = live.ticks.find((q) => q.code === code)
                     return (
-                      <div key={code} data-print={!!tick}>
+                      <div key={code} data-print={!!tick && intradayQuote(tick, Date.now())}>
                         <b>{code}</b>
                         {tick ? (
                           <>
@@ -424,8 +466,10 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                               {fmt(tick.price, 3)} {regionOf(code) === 'eu' ? 'EUR' : 'USD'}
                             </strong>
                             <small>
-                              {tick.session === 'open' ? priceSource(tick, Date.now()) : 'Fuori seduta'} ·{' '}
-                              {clock(tick.timestamp)} Roma
+                              {intradayQuote(tick, Date.now())
+                                ? priceSource(tick, Date.now())
+                                : 'Fuori seduta'}{' '}
+                              · {clock(tick.timestamp)} Roma
                             </small>
                           </>
                         ) : (
@@ -453,8 +497,8 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
         anche i prezzi al minuto: fino a una richiesta per titolo ogni 2 minuti in orario di seduta.
         {book.stocks.some((s) => s.currency === 'USD') &&
           (items.length < maxTickers
-            ? ' Con posizioni in dollari includiamo anche EUR/USD (1 simbolo). Usiamo il punto medio denaro/lettera entro 15 minuti, altrimenti il cambio datato del registro.'
-            : ' A 50 titoli si usa il cambio del registro. Selezionane al massimo 49 per includere EUR/USD.')}
+            ? ' Con posizioni in dollari includiamo anche EUR/USD (1 simbolo). Senza punto medio denaro/lettera entro 15 minuti le posizioni USD restano in archivio.'
+            : ' A 50 titoli le posizioni USD restano in archivio. Selezionane al massimo 49 per includere EUR/USD.')}
       </p>
       {items.some(({ code }) => code?.endsWith('.MI')) && (
         <p>
@@ -509,6 +553,9 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
           Preseleziona fino a 50 titoli per peso
         </button>
       )}
+      {!book.demo && enabled && eulerpool && ready && (
+        <AuditPanel key={JSON.stringify(items)} items={items} feed={feed} disabled={!!conflicts.length} />
+      )}
       {!book.demo &&
         enabled &&
         Array.from({ length: Math.max(1, Math.ceil(items.length / 15)) }, (_, i) => {
@@ -560,9 +607,8 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
               const supported = !!listingVenue(s)
               const selected = Object.hasOwn(selection, id)
               const quote = selected ? feed.quotes.find((q) => q.code === code) : undefined
-              const date = quote && quoteDate(quote, Date.now())
               const mismatch = quote && !matchesPosition(quote, s)
-              const usable = !mismatch && date && date >= priceFloor(book, s)
+              const usable = feed.coverage?.prices.has(code)
               return (
                 <tr key={id}>
                   <td>
@@ -617,6 +663,9 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                               ? 'Locale'
                               : priceSource(quote!, Date.now())}
                     </small>
+                    {usable && s.currency === 'USD' && !feed.fx && (
+                      <small className="amber">Solo prezzo · manca EUR/USD</small>
+                    )}
                     {feed.active && eulerpool && selected && !usable && !mismatch && !feed.busy && (
                       <>
                         <button className="text-button" disabled={!!pending} onClick={() => fill(code, s)}>

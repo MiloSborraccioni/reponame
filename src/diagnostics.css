@@ -1,0 +1,103 @@
+.sub-monitor .sub-results > div,
+.provider-check .print-grid > div {
+  --signal: var(--cyan);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background:
+    radial-gradient(ellipse at 95% 0, color-mix(in srgb, var(--signal) 11%, transparent), transparent 66%),
+    var(--card);
+  box-shadow:
+    inset 0 1px #ffffff14,
+    0 4px 0 var(--bg),
+    0 9px 16px #0002;
+}
+.sub-monitor .sub-results [data-health='warn'] {
+  --signal: #ffbb63;
+}
+.sub-monitor .sub-results [data-health='ok'] {
+  --signal: var(--mint);
+}
+.sub-monitor .sub-results [data-health='old'] {
+  --signal: var(--sub);
+}
+.sub-monitor .sub-results b::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: radial-gradient(circle at 32% 28%, white, var(--signal) 40%, #0008);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--signal) 55%, transparent);
+}
+.sub-monitor .sub-results small {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.sub-monitor .sub-results meter {
+  width: 100%;
+  margin-top: 6px;
+}
+.sub-monitor .check-history > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  line-height: 1.5;
+  gap: 6px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.sub-monitor .check-history summary {
+  cursor: pointer;
+  color: var(--cyan);
+}
+.sub-monitor .service-trends section {
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--card);
+  padding: 12px;
+  box-shadow:
+    inset 0 1px #ffffff12,
+    0 3px var(--bg);
+}
+.sub-monitor .trend-track {
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  height: 32px;
+  margin-block: 10px;
+}
+.sub-monitor .trend-track i {
+  flex: 1;
+  max-width: 14px;
+  height: 12%;
+  background: var(--sub);
+  border-radius: 3px;
+  box-shadow: inset 0 1px #ffffff4a;
+}
+.sub-monitor .trend-track [data-trend='passed'] {
+  height: 100%;
+  background: var(--mint);
+}
+.sub-monitor .trend-track [data-trend='failure'] {
+  height: 35%;
+  background: #ffbb63;
+}
+.sub-monitor .trend-track [data-trend='access'] {
+  height: 65%;
+  background: var(--cyan);
+}
+.provider-check .print-grid .secondary {
+  min-height: 44px;
+  white-space: normal;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .sub-monitor .sub-results > div,
+  .provider-check .print-grid > div {
+    transition: transform 180ms ease;
+  }
+  .sub-monitor .sub-results > div:hover,
+  .provider-check .print-grid > div:hover {
+    transform: perspective(600px) rotateX(2deg) translateY(-3px);
+  }
+}

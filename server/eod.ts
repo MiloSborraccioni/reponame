@@ -75,7 +75,15 @@ export function parseQuotes(data: unknown, codes: string[]): Quote[] {
       price = num(r.close)
     if (!codes.includes(code) || !timestamp || !price || price <= 0 || price > 1e12 || timestamp > 1e11)
       continue
-    quotes.push({ code, timestamp: timestamp * 1000, price, previous: num(r.previousClose) })
+    quotes.push({
+      code,
+      timestamp: timestamp * 1000,
+      price,
+      previous: num(r.previousClose),
+      ...(r.session === 'extended-hours' && {
+        session: 'extended-hours' as const,
+      }),
+    })
   }
   return quotes
 }
@@ -221,8 +229,15 @@ function parseScreenCoverage(data: unknown, venue: string) {
       continue
     }
     const yieldPct = percent(r.dividend_yield)
+    // A unique local listing can supply a missing identifier, never repair a
+    // malformed identifier or choose between conflicting share classes.
+    const identifiers = [r.isin, r.ISIN, r.Isin]
+      .filter((v) => v != null && v !== '')
+      .map((v) => text(v).trim().toUpperCase())
+    const isin = identifiers.length ? identifiers[0] : eulerDirectory(venue).get(code)?.isin
     rows.push({
       code,
+      ...(isin && validIsin(isin) && identifiers.every((id) => id === isin) && { isin }),
       price,
       cap,
       name: text(r.name),

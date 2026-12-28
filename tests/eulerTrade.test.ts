@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { POST } from '../api/market.ts'
 import { eulerDirectory } from '../server/directory.ts'
-import { EulerError, eulerTrade } from '../server/eulerpool.ts'
+import { EulerError, eulerTrade, eulerLatest } from '../server/eulerpool.ts'
 
 const now = Date.parse('2026-05-18T14:15:00Z')
 const us = { ticker: 'AAPL', source: 'live', price: 123.45, ts: now }
@@ -22,6 +22,51 @@ function fixture(t: TestContext) {
   })
   return mock
 }
+
+test('Latest senza valuta: solo indicazione da catalogo, con età alla verifica e ticker nativo', async (t) => {
+  const mock = fixture(t)
+  for (const [code, ticker, age] of [
+    ['PRY.MI', 'PRY.MI', 924],
+    ['SAP.XETRA', 'SAP.DE', 1163],
+    ['ASML.AS', 'ASML.AS', 961],
+  ] as const) {
+    mock.data = { [ticker]: { ticker, timestamp: now / 1000 - age, price: 12.34 } }
+    const snapshot = await eulerLatest(code)
+    assert.equal(snapshot.ticker, ticker)
+    assert.equal(snapshot.currency, 'EUR')
+    assert.equal(snapshot.currencyConfirmed, false)
+    assert.equal(snapshot.checkedAt - snapshot.timestamp, age * 1000)
+    assert.equal(snapshot.delayed, true)
+    assert.equal(snapshot.price, 12.34)
+    assert.equal('session' in snapshot, false)
+  }
+})
+
+test('Latest rifiuta listino predefinito, identità dubbie, prezzi e timestamp non validi', async (t) => {
+  const mock = fixture(t)
+  const quote = { ticker: 'SAP.DE', timestamp: now / 1000, price: 1, currency: 'EUR' }
+  mock.data = { SAP: quote }
+  await assert.rejects(eulerLatest('SAP.XETRA'), /listino/)
+  for (const patch of [
+    { ticker: 'SAP' },
+    { currency: null },
+    { currency: '' },
+    { currency: undefined, ticker: 'SAP.F' },
+    { currency: undefined, mic: 'XFRA' },
+    { currency: 'USD' },
+    { venue: 'XFRA' },
+    { isin: 'US0378331005' },
+    { timestamp: now },
+    { timestamp: now / 1000 + 1 },
+    { price: -1 },
+    { price: '12' },
+  ]) {
+    mock.data = { 'SAP.DE': { ...quote, ...patch } }
+    await assert.rejects(eulerLatest('SAP.XETRA'), EulerError)
+  }
+  mock.data = { 'SAP.DE': quote }
+  assert.equal((await eulerLatest('SAP.XETRA')).delayed, false)
+})
 
 test('ultimo scambio USA: una richiesta privata per volta, senza cache né chiusura di ripiego', async (t) => {
   const mock = fixture(t)

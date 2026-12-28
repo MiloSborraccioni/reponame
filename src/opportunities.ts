@@ -16,7 +16,9 @@ export const rules = {
 }
 
 type Observation = Candidate & { pe: number; week: number }
+export type Strategy = 'core' | 'quality' | 'garp' | 'compounder' | 'special' | 'tactical'
 export type Idea = Observation & {
+  strategy?: Strategy
   momentum: boolean
   income: boolean
   benchmark: { median: number; peers: number } | null
@@ -58,7 +60,7 @@ export function missingMetrics({ eps, week, yieldPct }: Candidate) {
 }
 
 // One exclusion per row, in the order checked. Never choose between conflicting quotes.
-export function opportunities(rows: Candidate[], venue: string, asOf: string) {
+export function opportunities(rows: Candidate[], venue: string, asOf: string, strategy: Strategy = 'core') {
   const excluded = {
     invalid: 0,
     duplicate: 0,
@@ -135,12 +137,15 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
     const momentum = week >= rules.momentum
     const income = yieldPct !== null && yieldPct >= rules.income
     const relative = pe > rules.valuePE
-    if (!momentum && (!income || relative)) {
+    if (
+      (strategy === 'core' && !momentum && (!income || relative)) ||
+      (strategy === 'tactical' && week < 3)
+    ) {
       reject(stock, 'weak')
       continue
     }
     const benchmark = sectorBenchmark(stock, sample)
-    if (relative && !benchmark) {
+    if ((relative || strategy === 'garp') && !benchmark) {
       reject(stock, 'peers')
       continue
     }
@@ -148,7 +153,7 @@ export function opportunities(rows: Candidate[], venue: string, asOf: string) {
       reject(stock, 'expensive')
       continue
     }
-    ideas.push({ ...stock, momentum, income, benchmark })
+    ideas.push({ ...stock, momentum, income, benchmark, strategy })
   }
   ideas.sort(
     (a, b) =>

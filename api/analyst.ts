@@ -1,5 +1,7 @@
+import { tokenUsage } from '../src/committeeProtocol.ts'
 import { authorize, error, json, payload } from '../server/access.ts'
 import { openAIKey } from '../server/credentials.ts'
+import { specialist } from '../server/openai.ts'
 import { analystModel, deskNames, desks, isDesk, type Desk } from '../src/analystModel.ts'
 
 export const maxDuration = 90
@@ -40,11 +42,14 @@ Distingui fatti, ipotesi, rischi per la tesi e verifiche da fare. Niente ordini,
 }
 
 export async function POST(req: Request) {
+  if (req.method !== 'POST') return error('Metodo non consentito.', 405)
   const denied = await authorize(req, 'analyst', 4)
   if (denied) return denied
+  const body = await payload(req, 56000)
+  if (body && Object.hasOwn(body, 'round')) return specialist(req, body.round, 'analyst')
   const token = openAIKey()
   if (!token) return error('Analista online non configurato.', 503)
-  const { question, context, desk } = (await payload(req, 56000)) ?? {}
+  const { question, context, desk } = body ?? {}
   if (
     (desk !== undefined && !isDesk(desk)) ||
     typeof question !== 'string' ||
@@ -88,7 +93,7 @@ export async function POST(req: Request) {
       .join('\n')
     if (data.status !== 'completed' || !answer?.trim() || typeof data.model !== 'string' || !data.model)
       throw Error()
-    return json({ answer, model: data.model })
+    return json({ answer, model: data.model, usage: tokenUsage(data.usage) })
   } catch {
     return error('Risposta AI non disponibile. Controlla accesso al modello e credito API.', 502)
   }

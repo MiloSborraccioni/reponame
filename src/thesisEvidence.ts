@@ -68,7 +68,7 @@ function periodEvidence(report: Report, annual: boolean, currency: string, day: 
   if (Object.values(ratios).includes(null)) warn('alcuni rapporti assenti o non significativi')
   return {
     date: current.date,
-    previous: periods[1]?.date ?? null,
+    previous: periods.length > 1 ? periods[1].date : null,
     ...ratios,
   }
 }

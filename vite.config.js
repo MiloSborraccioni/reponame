@@ -6,7 +6,11 @@ import { readFileSync } from 'node:fs'
 export default {
   // Runtime data is served by the private host only, never copied into offline exports or iOS builds.
   build: { copyPublicDir: false },
-  server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/__cursor/assets/**'] } },
+  server: {
+    fs: {
+      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.pglite/**', '**/__cursor/assets/**'],
+    },
+  },
   plugins: [
     react(),
     viteSingleFile(),

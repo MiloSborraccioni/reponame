@@ -1,0 +1,278 @@
+.intel {
+  --sky: #ffa66c;
+  --haze: #ce554e;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+.intel-night {
+  --sky: #bdb4ff;
+  --haze: #6046bc;
+}
+.intel-hero,
+.intel-box {
+  padding: clamp(16px, 2vw, 30px);
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  min-width: 0;
+}
+.intel-hero {
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 60% at 75% 102%, var(--haze), transparent),
+    linear-gradient(130deg, #101724, #141727);
+  color: #fafaff;
+}
+.intel-hero small {
+  color: #d0d3e1;
+}
+.intel button {
+  min-height: 44px;
+}
+.intel-bar,
+.intel-bar > div,
+.intel-nav,
+.intel-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.intel-bar {
+  justify-content: space-between;
+}
+.intel-bar button,
+.intel-options button,
+.intel-nav button {
+  padding: 8px 13px;
+  border-radius: 14px;
+  background: #838da91c;
+  font-size: 13px;
+}
+.intel button[aria-pressed='true'] {
+  color: #101724;
+  background: var(--sky);
+}
+.intel-stage,
+.intel-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+  align-items: center;
+}
+.intel-copy h2 {
+  font-size: clamp(28px, 3vw, 48px);
+  line-height: 1.06;
+  letter-spacing: -0.05em;
+  margin: 14px 0;
+}
+.intel-copy small:first-child {
+  font: 12px var(--mono);
+  color: var(--sky);
+  letter-spacing: 0.12em;
+}
+.intel-copy p,
+.intel-box p {
+  margin: 10px 0;
+  font-size: 14px;
+}
+.intel-deck {
+  position: relative;
+  display: grid;
+  place-items: center;
+  perspective: 820px;
+  padding: 24px 0;
+  touch-action: pan-y;
+}
+.intel-deck::before,
+.intel-deck::after {
+  pointer-events: none;
+  content: '';
+  position: absolute;
+  width: 85%;
+  height: 58%;
+  top: 57%;
+  background: repeating-radial-gradient(ellipse at center, transparent 0 6%, var(--sky) 6.5%, transparent 7%);
+  opacity: 0.7;
+  transform: rotateX(70deg);
+  mask-image: radial-gradient(black, transparent 74%);
+}
+.intel-deck::after {
+  top: 0;
+  height: 100%;
+  background: radial-gradient(ellipse, var(--sky), transparent 69%);
+  transform: none;
+}
+.intel-glass {
+  grid-area: 1/1;
+  min-width: 0;
+  text-align: left;
+  align-items: stretch;
+  flex-direction: column;
+  padding: 20px;
+  width: min(69%, 270px);
+  height: 204px;
+  color: white;
+  border: 1px solid #ffffff66;
+  border-top-color: var(--sky);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 2px #ffffff40,
+    0 25px 30px -15px #060818bc;
+  background:
+    linear-gradient(135deg, #ffffff17, transparent 45%, #ffffff08),
+    linear-gradient(25deg, #191b2c 40%, #30304a);
+  z-index: 2;
+  transform: rotateY(-9deg) rotateX(5deg);
+}
+.intel-glass[data-by='-1'] {
+  transform: translateX(-41%) translateZ(-115px) rotateY(-48deg);
+}
+.intel-glass[data-by='1'] {
+  transform: translateX(41%) translateZ(-115px) rotateY(48deg);
+}
+.intel-glass:not([data-by='0']) {
+  z-index: 1;
+  filter: brightness(0.7);
+}
+.intel-glass strong {
+  font-size: 30px;
+  letter-spacing: -0.04em;
+  color: var(--sky);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.intel-glass span,
+.intel-glass small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.intel-glass svg {
+  float: right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .intel-glass[data-by='0'] {
+    animation: intel-turn 0.48s ease-out;
+  }
+  @keyframes intel-turn {
+    from {
+      transform: translateZ(-90px) rotateY(25deg);
+    }
+  }
+}
+.intel-nav {
+  justify-content: center;
+  gap: 12px;
+}
+.intel-nav button {
+  background: #101523ab;
+}
+.intel-grid {
+  margin-top: 16px;
+  align-items: start;
+}
+.intel-box h2 {
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+.intel-box button:not(.intel-list *, .intel-options *, .intel-bar *),
+.intel-box a {
+  color: var(--mint);
+}
+.intel-list {
+  max-height: 390px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+.intel-list button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 2fr auto;
+  padding: 12px 0;
+  text-align: left;
+  border-top: 1px solid var(--line);
+}
+.intel-list span {
+  font-size: 13px;
+  text-align: right;
+}
+.intel-box summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.intel-options {
+  margin: 12px 0;
+  max-height: 185px;
+  overflow: auto;
+}
+.intel-signal {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  margin-top: 14px;
+}
+.intel-signal a {
+  display: block;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.intel-edition {
+  margin: 10px 0;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.intel-edition summary {
+  color: var(--sky);
+  font-weight: 600;
+}
+.intel-edition svg {
+  vertical-align: middle;
+}
+.intel-edition small {
+  margin-top: 5px;
+  font-weight: 400;
+}
+.intel-edition > div {
+  margin-top: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.intel-mode {
+  display: grid;
+  margin: 12px 0;
+  gap: 6px;
+}
+.intel-mode select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--bg);
+  padding: 6px;
+}
+@media (max-width: 850px) {
+  .intel-stage,
+  .intel-grid {
+    grid-template-columns: 1fr;
+  }
+  .intel-stage {
+    gap: 0;
+  }
+  .intel-copy {
+    padding-top: 20px;
+  }
+  .intel-hero {
+    background: radial-gradient(ellipse 96% 52% at 50% 94%, var(--haze), transparent), #111826;
+  }
+  .intel-glass {
+    padding: 15px;
+    width: min(72%, 250px);
+  }
+}

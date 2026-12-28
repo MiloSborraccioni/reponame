@@ -1,6 +1,7 @@
 import Papa from 'papaparse'
 import { validIsin } from './isin.ts'
 import type { Activity } from './activity.ts'
+import type { AccountingData } from './accounting.ts'
 
 export type Stock = {
   isin?: string
@@ -58,6 +59,11 @@ type ArchivedResearch = {
 }
 export type Book = {
   demo: boolean
+  accounting?: AccountingData
+  riskHypotheses?: import('./riskLabFactors.ts').RiskHypotheses
+  statementHistory?: import('./statementHistory.ts').StatementHistory
+  dcf?: Record<string, import('./dcf.ts').Dcf>
+  evidence?: Record<string, string>
   fromPhoto?: boolean
   activity?: Activity
   stocks: Stock[]

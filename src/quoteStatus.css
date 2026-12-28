@@ -1,0 +1,66 @@
+.quote-status {
+  margin-block: 14px;
+  border: 1px solid #345263;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at left, #133744, transparent 68%), var(--chrome);
+  overflow-wrap: anywhere;
+}
+.quote-status summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(8px, 2vw, 16px);
+  padding: 14px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.quote-status summary::-webkit-details-marker {
+  display: none;
+}
+.quote-status small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.quote-status summary small:last-child,
+.quote-status svg {
+  color: var(--cyan);
+}
+.quote-status > div {
+  border-top: 1px solid var(--line);
+  padding: 14px;
+  font-size: 13px;
+}
+.quote-dial {
+  width: clamp(50px, 12vw, 74px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: perspective(240px) rotateX(42deg);
+  box-shadow:
+    inset 0 0 0 1px #ffffff30,
+    0 6px #1f5963,
+    0 9px #102733,
+    0 14px 16px #0007;
+}
+.quote-dial::after {
+  content: '';
+  display: block;
+  margin: 17%;
+  height: 66%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--cyan) 5%, #102733 10%, #1c4652);
+  box-shadow: inset 0 6px 4px #001018ab;
+}
+.quote-status[open] .quote-dial {
+  transform: perspective(240px) rotateX(10deg);
+}
+.quote-status[open] svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quote-status svg,
+  .quote-dial {
+    transition: transform 0.32s ease;
+  }
+}

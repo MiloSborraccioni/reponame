@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseScreen } from '../server/eod.ts'
-import { marketDate, type Candidate, type Period, type Report } from '../src/market.ts'
+import { parseQuotes, parseScreen } from '../server/eod.ts'
+import { intradayQuote, marketDate, type Candidate, type Period, type Report } from '../src/market.ts'
 import { noFilters, opportunities, shortlist } from '../src/opportunities.ts'
-import { reviewOpportunity } from '../src/opportunityReview.ts'
+import { reviewOpportunity, sectorEvidence } from '../src/opportunityReview.ts'
 
 const day = '2026-05-18' // Monday
 function stock(code: string, patch: Partial<Candidate> = {}): Candidate {
   return {
     code: `${code}.MI`,
+    isin: 'ZZ0000000008',
     name: `${code} SpA`,
     date: day,
     price: 12,
@@ -25,6 +26,7 @@ const screen = (rows: Candidate[]) => opportunities(rows, 'MI', day)
 test('screener: usa i campi normalizzati, senza moltiplicare una seconda volta le percentuali', () => {
   const item = {
     code: 'NOVA',
+    isin: ' zz0000000008 ',
     name: 'Nova',
     sector: 'Industria',
     exchange: 'MI',
@@ -39,10 +41,28 @@ test('screener: usa i campi normalizzati, senza moltiplicare una seconda volta l
   const sample = parseScreen({ data: [item, { ...item, currency_symbol: '$' }] }, 'MI')
   const { ideas } = screen(sample)
   assert.equal(ideas.length, 1)
+  assert.equal(ideas[0].isin, 'ZZ0000000008')
+  assert.equal(
+    parseScreen({ data: [{ ...item, isin: undefined, ISIN: 'IT0003128367' }] }, 'MI')[0].isin,
+    'IT0003128367',
+  )
+  assert.equal(parseScreen({ data: [{ ...item, ISIN: 'IT0003128367' }] }, 'MI')[0].isin, undefined)
   assert.equal(ideas[0].pe, 10.8)
   assert.equal(ideas[0].week, 3.1)
   assert.equal(ideas[0].yieldPct!.toFixed(1), '3.4')
   assert.ok(ideas[0].income && ideas[0].momentum)
+})
+
+test('il parser EODHD non promuove scambi fuori seduta a prezzi intraday', () => {
+  const raw = {
+    code: 'A.US',
+    close: 50,
+    timestamp: 1780000000,
+    session: 'extended-hours',
+  }
+  const [quote] = parseQuotes([raw], [raw.code])
+  assert.equal(quote.session, 'extended-hours')
+  assert.equal(intradayQuote(quote, quote.timestamp), false)
 })
 
 test('nessuna quota da riempire: anche i 100 maggiori titoli possono essere tutti esclusi', () => {
@@ -203,6 +223,8 @@ const q1 = period('2026-03-31')
 const lastQ1 = period('2025-03-31')
 const report: Report = {
   code: 'A.MI',
+  isin: 'ZZ0000000008',
+  exchange: 'MI',
   name: 'A',
   asOf: day,
   pe: 12,
@@ -214,6 +236,76 @@ const report: Report = {
 }
 const idea = screen([stock('A')]).ideas[0]
 const check = (patch: Partial<Report>) => reviewOpportunity(idea, { ...report, ...patch }, day)
+
+test('strategie: cambiano candidati e prove richieste, non solo il titolo della scheda', () => {
+  const quiet = stock('A', { week: 0 })
+  assert.equal(screen([quiet]).ideas.length, 0)
+  assert.equal(opportunities([quiet], 'MI', day, 'quality').ideas.length, 1)
+  assert.equal(opportunities([quiet], 'MI', day, 'tactical').excluded.weak, 1)
+  assert.equal(opportunities([quiet], 'MI', day, 'garp').excluded.peers, 1)
+  const quality = { ...idea, strategy: 'quality' as const }
+  assert.equal(reviewOpportunity(quality, report, day).status, 'excluded')
+  const rich = { ...report, yearly: [{ ...current, fcf: 11 }, prior] }
+  const review = reviewOpportunity(quality, rich, day)
+  assert.equal(review.status, 'qualified')
+  assert.match(review.thesis, /91,67%/)
+  assert.ok(review.watch && review.catalyst)
+  const garp = { ...idea, strategy: 'garp' as const, benchmark: { median: 20, peers: 5 } }
+  assert.equal(reviewOpportunity(garp, report, day).status, 'qualified')
+  assert.equal(
+    reviewOpportunity(garp, { ...report, yearly: [{ ...current, income: 10.8 }, prior] }, day).status,
+    'excluded',
+  )
+  const compounder = { ...idea, strategy: 'compounder' as const }
+  const old = period('2023-12-31', { revenue: 90, income: 9 })
+  const multi = { ...report, yearly: [current, prior, old] }
+  assert.equal(reviewOpportunity(compounder, report, day).status, 'incomplete')
+  assert.equal(reviewOpportunity(compounder, multi, day).status, 'qualified')
+  assert.equal(
+    reviewOpportunity(compounder, { ...multi, yearly: [current, prior, old, old] }, day).status,
+    'incomplete',
+  )
+  assert.equal(
+    reviewOpportunity(compounder, { ...multi, yearly: [current, prior, { ...old, equity: 500 }] }, day)
+      .status,
+    'excluded',
+  )
+  const special = { ...idea, strategy: 'special' as const }
+  assert.equal(reviewOpportunity(special, report, day).status, 'excluded')
+  assert.equal(
+    reviewOpportunity(
+      special,
+      { ...report, yearly: [{ ...current, operating: 22, netDebt: 14 }, prior] },
+      day,
+    ).status,
+    'qualified',
+  )
+  const tactical = { ...idea, strategy: 'tactical' as const }
+  assert.equal(reviewOpportunity(tactical, report, day).status, 'excluded')
+  assert.equal(reviewOpportunity(tactical, { ...report, quarterly: [] }, day).status, 'incomplete')
+  assert.equal(
+    reviewOpportunity(tactical, { ...report, quarterly: [{ ...q1, income: 11 }, lastQ1] }, day).status,
+    'qualified',
+  )
+})
+
+test('rapporti settoriali reali, nessuna conferma senza capitale regolamentare o flussi immobiliari', () => {
+  for (const [sector, pattern] of [
+    ['Banche', /CET1/],
+    ['Assicurazioni', /Solvency/],
+    ['Real Estate', /FFO/],
+  ] as const) {
+    const company = { ...idea, sector }
+    const result = reviewOpportunity(company, report, day)
+    assert.equal(result.status, 'incomplete')
+    assert.match(result.reason, pattern)
+    assert.match(
+      sectorEvidence(company, report, day),
+      sector === 'Real Estate' ? /debito netto\/attivo 13,33%/ : /patrimonio\/attivo 46,67%/,
+    )
+    assert.doesNotMatch(sectorEvidence(company, { ...report, isin: undefined }, day), /%/)
+  }
+})
 
 test('nessun limite di tre: cinque tesi distinte motivate, senza riempire la selezione con chi non passa', () => {
   const { ideas } = screen(['A', 'B', 'C', 'D', 'E'].map((code) => stock(code)))

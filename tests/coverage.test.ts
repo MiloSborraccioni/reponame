@@ -52,7 +52,7 @@ test('gli alias dipendono da nome, ISIN, listino e valuta senza cambiare le chia
 
 test('chiusure e totale misto non generano valori di seduta o rilevazioni', () => {
   const book = makeBook([stock, other], 1, '2026-01-01', '2026-01-01')
-  const now = Date.parse('2026-01-07T23:30:00Z')
+  const now = Date.parse('2026-01-08T10:30:00Z')
   const mapping = feedMapping(book)
   const close = { code: 'RRU.F', price: 16, previous: null, timestamp: 0, closeDate: '2026-01-03' }
   const quote = { code: 'ENGI.PA', price: 17, previous: 16, timestamp: now }

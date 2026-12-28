@@ -1,7 +1,16 @@
-import { stockKey, type Book, type Stock, type PriceMark } from './book.ts'
+import { stockKey, validFx, type Book, type Stock, type PriceMark } from './book.ts'
+import { regularTime } from './marketHours.ts'
 
 export const maxTickers = 50
 export const intradayLimit = 15 * 60_000
+export const directLimit = 60_000
+export type FxTick = { rate: number; timestamp: number }
+function recent(timestamp: number, now: number) {
+  return Number.isSafeInteger(timestamp) && timestamp <= now + 3000 && now - timestamp <= intradayLimit
+}
+export function freshFx(tick: FxTick, now: number) {
+  return validFx(tick.rate) && recent(tick.timestamp, now)
+}
 
 export const venues = {
   XETRA: 'Xetra',
@@ -38,6 +47,14 @@ export function validCode(code: unknown): code is string {
     /^[A-Z0-9][A-Z0-9-]{0,15}\.[A-Z]+$/.test(code) &&
     Object.hasOwn(venues, code.split('.')[1])
   )
+}
+export function savedCodes(key: string): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(list) ? list.filter(validCode) : []
+  } catch {
+    return []
+  }
 }
 // A broker's mnemonic need not match the symbol on the execution venue.
 // Do not rename stockKey (the ledger, thesis and revisions all reference it).
@@ -230,11 +247,7 @@ export function marketDate(code: string, now: number) {
 
 export function quoteDate(q: Quote, now: number) {
   if (!Number.isFinite(q.price) || q.price <= 0 || q.price > 1e12) return ''
-  if (
-    q.source === 'Cboe' &&
-    (q.closeDate !== undefined || !q.session || q.timestamp > now + 3000 || now - q.timestamp > intradayLimit)
-  )
-    return ''
+  if (q.source === 'Cboe' && (q.closeDate !== undefined || !q.session || !recent(q.timestamp, now))) return ''
   if (q.closeDate !== undefined) {
     const date = q.closeDate
     const time = Date.parse(date)
@@ -270,33 +283,60 @@ export function priceFloor(book: Book, stock: Stock) {
 // freshness requirements. Never use retrieval time or a date-only close here.
 export function intradayQuote(q: Quote, now: number) {
   return (
-    !q.closeDate &&
+    q.closeDate === undefined &&
+    recent(q.timestamp, now) &&
+    validCode(q.code) &&
     !!quoteDate(q, now) &&
-    q.timestamp <= now + 3000 &&
-    now - q.timestamp <= intradayLimit &&
+    regularTime(q.code, q.timestamp) &&
+    regularTime(q.code, now) &&
     (q.source === 'Cboe' || q.source === 'Cboe 1m' || q.source === 'Eulerpool'
       ? q.session === 'open'
-      : q.session !== 'extended-hours')
+      : q.session === undefined || q.session === 'open')
   )
 }
+export function directQuote(q: Quote, now: number) {
+  return q.source === 'Cboe' && now - q.timestamp <= directLimit && intradayQuote(q, now)
+}
 export function priceSource(q: Quote, now: number) {
-  if (q.source === 'Cboe') return now - q.timestamp <= 60_000 ? 'Cboe · diretta' : 'Cboe · ultimo scambio'
+  if (q.source === 'Cboe') return directQuote(q, now) ? 'Cboe · diretta' : 'Cboe · ultimo scambio'
   if (q.source === 'Cboe 1m') return 'Cboe · minuto'
   if (q.source === 'Eulerpool') return 'Eulerpool · intraday'
   return `${q.source ?? 'EODHD'} · differito`
 }
+export function acceptedPrices(book: Book, mapping: QuoteMap, quotes: Quote[], now: number) {
+  const byCode = new Map<string, Quote>()
+  if (!validMapping(book, mapping, true)) return byCode
+  for (const q of quotes) {
+    if (intradayQuote(q, now) && (byCode.get(q.code)?.timestamp ?? 0) <= q.timestamp) byCode.set(q.code, q)
+  }
+  const prices = new Map<string, Quote>()
+  for (const s of book.stocks) {
+    const code = mapping[stockKey(s)]
+    const q = byCode.get(code)
+    if (q && matchesPosition(q, s) && quoteDate(q, now) >= priceFloor(book, s)) prices.set(code, q)
+  }
+  return prices
+}
+
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
-export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
-  if (!validMapping(book, mapping, allowLocal)) return null
-  const byCode = new Map(quotes.map((q) => [q.code, q]))
+export function markedBook(
+  book: Book,
+  mapping: QuoteMap,
+  quotes: Quote[],
+  now: number,
+  allowLocal = false,
+  tick?: FxTick,
+) {
+  const prices = acceptedPrices(book, mapping, quotes, now)
+  const fx = tick && freshFx(tick, now) ? tick : undefined
   const dates = new Set<string>()
   const local: string[] = []
   const marks = new Map<string, PriceMark>()
   const stocks = book.stocks.map((s) => {
     const code = mapping[stockKey(s)]
-    const q = code ? byCode.get(code) : undefined
+    const q = prices.get(code)
     const date = q && quoteDate(q, now)
-    if (!q || !date || !intradayQuote(q, now) || !matchesPosition(q, s) || date < priceFloor(book, s)) {
+    if (!q || !date || (s.currency === 'USD' && !fx)) {
       local.push(code ?? stockKey(s))
       return { ...s, change: undefined, dayEUR: undefined }
     }
@@ -308,7 +348,9 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
       price: q.price,
       change: prev && prev > 0 ? (q.price / prev - 1) * 100 : undefined,
       dayEUR:
-        prev && prev > 0 ? ((q.price - prev) * s.quantity) / (s.currency === 'USD' ? book.fx : 1) : undefined,
+        prev && prev > 0
+          ? ((q.price - prev) * s.quantity) / (s.currency === 'USD' ? fx!.rate : 1)
+          : undefined,
     }
   })
   if (!dates.size || (local.length && !allowLocal)) return null
@@ -323,6 +365,10 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
     !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate || q.source === 'Cboe')
   return {
     ...book,
+    ...(fx && book.stocks.some((s) => s.currency === 'USD')
+      ? { fx: fx.rate, fxDate: marketDate('EURUSD', fx.timestamp) }
+      : {}),
+    prices,
     marks,
     local,
     traded,

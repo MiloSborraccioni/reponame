@@ -103,11 +103,11 @@ function fixture(t: TestContext, respond: (resource: string, isin: string) => Re
 const report = (code: string) => eulerQuery({ action: 'eulerReport', code })
 const resources = ['metrics', 'kpi', 'cashflowstatement', 'fundamentals-quarterly']
 
-test('403 di piano e supplementi assenti: conserva ogni altra serie verificata', async (t) => {
+test('404 sui supplementi: conserva ogni altra serie verificata', async (t) => {
   const calls = fixture(t, (resource, isin) => {
     if (resource === 'metrics') return Response.json({})
     if (resource === 'kpi') return Response.json({ isin, kpi })
-    if (resource === 'cashflowstatement') return Response.json({ error: 'synthetic' }, { status: 403 })
+    if (resource === 'cashflowstatement') return Response.json({ error: 'synthetic' }, { status: 404 })
     return Response.json([quarter])
   })
   const result = await report('PRY.MI')
@@ -120,9 +120,9 @@ test('403 di piano e supplementi assenti: conserva ogni altra serie verificata',
   assert.doesNotMatch(JSON.stringify(result), /synthetic/)
 })
 
-test('metriche non abilitate e trimestri vuoti non cancellano i flussi riconciliati', async (t) => {
+test('metriche temporaneamente assenti e trimestri vuoti non cancellano i flussi riconciliati', async (t) => {
   fixture(t, (resource, isin) => {
-    if (resource === 'metrics') return new Response(null, { status: 403 })
+    if (resource === 'metrics') return new Response(null, { status: 503 })
     if (resource === 'kpi') return Response.json({ isin, kpi: [kpi] })
     if (resource === 'cashflowstatement') return Response.json([flow])
     return new Response(null, { status: 204 })
@@ -135,11 +135,14 @@ test('metriche non abilitate e trimestri vuoti non cancellano i flussi riconcili
 
 test('autenticazione, quota e identità bloccano subito le chiamate successive', async (t) => {
   const cases: [string, string, Response, number][] = [
-    ['ENEL.MI', 'metrics', new Response('synthetic', { status: 401 }), 502],
-    ['BAMI.MI', 'metrics', new Response('synthetic', { status: 402 }), 502],
-    ['BMED.MI', 'kpi', new Response('synthetic', { status: 403 }), 502],
+    ['ENEL.MI', 'metrics', new Response('synthetic', { status: 401 }), 401],
+    ['BAMI.MI', 'metrics', new Response('synthetic', { status: 402 }), 402],
+    ['BMED.MI', 'kpi', new Response('synthetic', { status: 403 }), 403],
+    ['ENI.MI', 'metrics', new Response(null, { status: 403 }), 403],
+    ['UCG.MI', 'cashflowstatement', Response.json({ error: 'synthetic' }, { status: 403 }), 403],
+    ['STLAM.MI', 'metrics', Response.json({ statusCode: 403 }), 403],
     ['BPE.MI', 'cashflowstatement', new Response('synthetic', { status: 429 }), 429],
-    ['G.MI', 'cashflowstatement', new Response('quota exceeded synthetic', { status: 403 }), 429],
+    ['G.MI', 'cashflowstatement', new Response('quota exceeded synthetic', { status: 403 }), 403],
     ['ISP.MI', 'metrics', Response.json({ error: { code: 'RATE_LIMIT', message: 'synthetic' } }), 429],
     ['MB.MI', 'cashflowstatement', Response.json([{ ...flow, isin: 'synthetic' }]), 422],
     ['MONC.MI', 'metrics', Response.json({ ticker: 'synthetic' }), 422],

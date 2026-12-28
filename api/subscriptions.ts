@@ -1,10 +1,10 @@
 import { authorize, error, json, payload } from '../server/access.ts'
 import { eodToken, eulerToken, openAIKey } from '../server/credentials.ts'
 import { parseUsage } from '../server/eod.ts'
-import { blockingStatus, eulerProbe } from '../server/eulerpool.ts'
+import { EulerError, eulerLatest, eulerProbe } from '../server/eulerpool.ts'
 import { analystModel } from '../src/analystModel.ts'
 import type { Check, Provider, Report } from '../src/subscriptions.ts'
-import { exercise } from '../server/operationalChecks.ts'
+import { denial, exercise, failureStatus } from '../server/operationalChecks.ts'
 
 export const maxDuration = 35
 
@@ -13,20 +13,9 @@ function result(state: Check['state']): Check {
 }
 
 function failed(status: number): Check {
-  switch (status) {
-    case 401:
-      return result('unauthorized')
-    case 402:
-      return result('quota')
-    case 403:
-      return result('forbidden')
-    case 404:
-      return result('unsupported')
-    case 429:
-      return result('limit')
-    default:
-      return result(status >= 500 ? 'unavailable' : 'invalid')
-  }
+  return result(
+    denial(status) ?? (status === 404 ? 'unsupported' : status >= 500 ? 'unavailable' : 'invalid'),
+  )
 }
 
 function counter(value: string | null) {
@@ -49,19 +38,12 @@ async function probe(name: Provider, token: string): Promise<Check> {
       redirect: 'error',
       cache: 'no-store',
     })
-    if (!response.ok && response.status !== 403) return failed(response.status)
     const data = await response.json().catch((e) => {
       if (e instanceof SyntaxError) return null
       throw e
     })
-    const blocked = blockingStatus(
-      JSON.stringify([data?.error, data?.message, data?.status, data?.code, data?.statusCode]),
-    )
-    if (blocked) return failed(blocked)
-    if (!response.ok) return failed(response.status)
-    for (const field of [data?.status, data?.code, data?.statusCode]) {
-      if (/^[45]\d\d$/.test(String(field))) return failed(Number(field))
-    }
+    const status = failureStatus(response.status, data)
+    if (!response.ok || status >= 400) return failed(status)
     if (!data || data.error || data.success === false || /^(error|failed|failure|denied)$/i.test(data.status))
       return result('invalid')
     if (name === 'OpenAI')
@@ -71,12 +53,17 @@ async function probe(name: Provider, token: string): Promise<Check> {
       const remaining = counter(response.headers.get('X-RateLimit-Remaining'))
       const limit = counter(response.headers.get('X-RateLimit-Limit'))
       const daily = counter(response.headers.get('X-RateLimit-Remaining-Day'))
-      return { ...result(remaining === 0 || daily === 0 ? 'exhausted' : 'verified'), remaining, limit }
+      return { ...result(remaining === 0 || daily === 0 ? 'exhausted' : 'verified'), remaining, limit, daily }
     }
     const { used, limit, date } = parseUsage(data)
     // EODHD lazily resets its counters on the first metered request of the day.
     const remaining = date === new Date().toISOString().slice(0, 10) ? Math.max(0, limit - used) : undefined
-    return { ...result(remaining === 0 ? 'exhausted' : 'verified'), remaining, limit }
+    return {
+      ...result(remaining === 0 ? 'exhausted' : 'verified'),
+      remaining,
+      limit,
+      used: remaining !== undefined ? used : undefined,
+    }
   } catch (e) {
     return result(e instanceof TypeError || e instanceof DOMException ? 'unavailable' : 'invalid')
   }
@@ -113,10 +100,17 @@ export async function POST(req: Request) {
   const denied = await authorize(req, 'subscriptions', 6)
   if (denied) return denied
   const input = await payload(req, 64)
+  if (req.signal.aborted) return error('Verifica interrotta.', 408)
+  if (typeof input?.latest === 'string' && Object.keys(input).length === 1) {
+    try {
+      return json(await eulerLatest(input.latest))
+    } catch (e) {
+      return e instanceof EulerError ? error(e.message, e.status) : error('Quotazione non disponibile.', 502)
+    }
+  }
   const operational = input?.operational === true
   if ((!operational && typeof input?.eulerpool !== 'boolean') || Object.keys(input).length !== 1)
     return error('Scegli la verifica di accesso o la prova operativa.', 400)
-  if (req.signal.aborted) return error('Verifica interrotta.', 408)
   const [EODHD, Eulerpool, OpenAI] = await Promise.all([
     check('EODHD', eodToken(), operational),
     check('Eulerpool', eulerToken(), operational, operational || input.eulerpool),
