@@ -357,7 +357,7 @@ export function Atlas({ inspect, book }: { inspect: (s: Equity) => void; book: B
           Apri listino · {unavailable || place?.name || scope}
           <ChevronRight size={16} />
         </button>
-        <small>Trascina per ruotare · tocca una piazza o un Paese</small>
+        <small>Trascina per ruotare · tocca una piazza o un Paese · zoom con due dita o Alt + rotella</small>
       </section>
       <div ref={results} className="atlas-results">
         <Board

@@ -280,8 +280,8 @@ dialog .explore-search {
     gap: 4px;
   }
   .globe-buttons button {
-    min-width: 36px;
-    height: 38px;
+    min-width: 44px;
+    height: 44px;
   }
   .atlas-areas button {
     font-size: 12px;
