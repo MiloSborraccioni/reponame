@@ -1,0 +1,211 @@
+.cm-panel,
+.cm-online {
+  grid-column: 1 / -1;
+  container-type: inline-size;
+}
+.cm-panel.panel {
+  background:
+    linear-gradient(90deg, transparent, #4ceaff91, transparent) 12% 0 / 46% 1px no-repeat,
+    radial-gradient(ellipse at 8% 0%, #10435f73, transparent 56%),
+    #081725;
+  padding: var(--inset);
+}
+.cm-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cm-heading div small,
+.cm-checks strong {
+  font: 500 11px/1.5 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.cm-heading h2 {
+  margin-top: 4px;
+  font-size: clamp(20px, 2.5cqi, 25px);
+  letter-spacing: -0.04em;
+}
+.cm-heading > small {
+  text-align: right;
+}
+.cm-desks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin-block: 18px 22px;
+}
+.cm-desks button {
+  min-height: 54px;
+  padding: 9px;
+  background: #0b1f30;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 560;
+  text-align: left;
+}
+.cm-desks button:hover {
+  background: var(--weak);
+  color: var(--text);
+}
+.cm-desks button[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: linear-gradient(115deg, #114158, #0b2639);
+  box-shadow: inset 0 -2px var(--cyan);
+}
+.cm-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: clamp(16px, 3cqi, 34px);
+  align-items: start;
+}
+.cm-research {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.cm-panel h3,
+.brief-answer h3 {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  margin: 0;
+}
+.cm-research h3 {
+  font-size: clamp(17px, 2cqi, 20px);
+  margin-bottom: 7px;
+}
+.cm-research p {
+  font-size: 14px;
+}
+.cm-chart {
+  margin: 0;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 12px;
+}
+.cm-chart figcaption {
+  color: var(--sub);
+  line-height: 1.5;
+}
+.cm-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(74px, 0.55fr);
+  align-items: center;
+  gap: 12px;
+}
+.cm-line strong {
+  text-align: right;
+  font: 500 13px var(--mono);
+}
+.cm-track {
+  position: relative;
+  height: 8px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 25%), #102437;
+}
+.cm-track i {
+  position: absolute;
+  width: 1px;
+  inset-block: -3px;
+  background: var(--sub);
+}
+.cm-track b {
+  position: absolute;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2799ba, var(--cyan));
+}
+.cm-track b.cm-down {
+  background: linear-gradient(90deg, #ffc27c, #b67748);
+}
+.cm-checks {
+  border-radius: 11px;
+  padding: clamp(13px, 2cqi, 20px);
+  background: #0c2032;
+  border: 1px solid var(--line);
+}
+.cm-checks .check {
+  align-items: flex-start;
+  padding-block: 12px;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+.cm-checks input[type='checkbox'] {
+  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cm-checks :checked + span {
+  color: var(--mint);
+}
+.cm-checks small {
+  margin-top: 12px;
+}
+.brief-answer h3 {
+  color: var(--cyan);
+  margin-top: 6px;
+}
+.cm-online .statusrow button,
+.brief-review .statusrow button {
+  flex-shrink: 1;
+  min-height: 44px;
+}
+.cm-online textarea {
+  font-size: 14px;
+  line-height: 1.55;
+}
+@container (max-width: 865px) {
+  .cm-desks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 710px) {
+  .cm-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cm-online textarea {
+    font-size: 16px;
+    min-height: 132px;
+  }
+}
+@container (max-width: 500px) {
+  .cm-heading > small {
+    text-align: left;
+  }
+  .cm-desks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-block: 12px 18px;
+  }
+  .cm-desks button {
+    justify-content: start;
+    padding: 7px;
+    min-height: 46px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .cm-line {
+    grid-template-columns: minmax(0, 1fr) minmax(74px, 0.6fr);
+    gap: 6px;
+  }
+  .cm-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 6px;
+  }
+  .cm-online .statusrow button {
+    width: 100%;
+  }
+}

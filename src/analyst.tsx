@@ -19,7 +19,6 @@ import {
 } from 'lucide-react'
 import { dateLabel, fmt, pct, tone, type Analysis, type Book } from './book'
 import {
-  analystContext,
   impact,
   marketBrief,
   percent,
@@ -34,7 +33,10 @@ import type ecb from './ecb.json'
 import type releases from './news.json'
 import './analyst.css'
 import './briefMixer.css'
-import { analystModel } from './analystModel'
+import { analystModel, deskNames, type Desk } from './analystModel'
+import { committeeContext, committeeEvidence, deskBrief } from './committee'
+import { CommitteeAnswer, CommitteePanel } from './committeePanel'
+import './committee.css'
 
 function Topic({
   icon: Icon,
@@ -318,17 +320,19 @@ function Focus({ b, book }: { b: Brief; book: Book }) {
   )
 }
 
-type RequestData = { question: string; context: string }
+type RequestData = { desk: Desk; question: string; context: string }
 
 function Review({ data, close, send }: { data: RequestData; close: () => void; send: () => void }) {
   const [consent, setConsent] = useState(false)
   return (
     <Modal title="Anteprima per OpenAI" onClose={close}>
       <div className="brief-review">
-        <b>{analystModel.name} · Ragionamento alto</b>
+        <b>
+          {deskNames[data.desk]} · {analystModel.name} · Ragionamento alto
+        </b>
         <p>
-          Richiesta a pagamento sul tuo account API OpenAI. Controlla anche domanda e settori: rimuovi ogni
-          informazione privata prima di inviare.
+          Una richiesta a pagamento sul tuo account API OpenAI. Controlla domanda e contesto e rimuovi ogni
+          informazione privata. Il server richiede store: false, che non garantisce conservazione zero.
         </p>
         <b>Domanda</b>
         <pre tabIndex={0}>{data.question}</pre>
@@ -478,26 +482,48 @@ function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
   )
 }
 
-function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
-  const [question, setQuestion] = useState('')
-  const [symbols, setSymbols] = useState(true)
+function Assistant({
+  b,
+  markets,
+  evidence,
+  desk,
+  prompt,
+}: {
+  b: Brief
+  markets: Markets
+  evidence: ReturnType<typeof committeeEvidence>
+  desk: Desk
+  prompt: string
+}) {
+  const [drafts, setDrafts] = useState<Partial<Record<Desk, string>>>({})
+  const question = drafts[desk] ?? prompt
+  const setQuestion = (text: string) => setDrafts({ ...drafts, [desk]: text })
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const [symbols, setSymbols] = useState(false)
   const [review, setReview] = useState<RequestData>()
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<Desk>()
+  const busy = !!pending
   const request = useRef<AbortController | null>(null)
-  const context = analystContext(b, markets, symbols)
+  const context = committeeContext(b, markets, symbols, desk, evidence)
   useEffect(() => () => request.current?.abort(), [])
 
   async function send(data: RequestData) {
-    if (request.current || data.context !== context || data.question !== question.trim()) return
+    if (
+      request.current ||
+      data.desk !== desk ||
+      data.context !== context ||
+      data.question !== question.trim()
+    )
+      return
     const controller = new AbortController()
     request.current = controller
-    const timer = setTimeout(() => controller.abort(), analystModel.timeoutMs + 10_000)
+    const timer = setTimeout(() => controller.abort('timeout'), analystModel.timeoutMs + 10_000)
     setReview(undefined)
     setError('')
     setResult(undefined)
-    setBusy(true)
+    setPending(data.desk)
     try {
       const response = await fetch('/api/analyst', {
         method: 'POST',
@@ -507,6 +533,7 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
         redirect: 'error',
       })
       const reply = await response.json()
+      controller.signal.throwIfAborted()
       if (typeof reply?.error === 'string' && reply.error) setError(reply.error)
       else if (
         response.ok &&
@@ -517,23 +544,34 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
         setResult({ data, answer: reply.answer, model: reply.model })
       else setError('Risposta non valida. Riprova più tardi.')
     } catch {
-      setError(controller.signal.aborted ? 'Tempo di attesa scaduto.' : 'Servizio non raggiungibile.')
+      setError(
+        !controller.signal.aborted
+          ? 'Servizio non raggiungibile.'
+          : controller.signal.reason === 'timeout'
+            ? 'Tempo di attesa scaduto.'
+            : 'Richiesta interrotta. Se già elaborata, potrebbe essere addebitata.',
+      )
     } finally {
       clearTimeout(timer)
       request.current = null
-      setBusy(false)
+      setPending(undefined)
     }
   }
   return (
     <>
-      <SignalMixer b={b} draft={{ text: question, busy, update: setQuestion }} />
-      <section className="panel pad">
-        <h2>
-          <Sparkles /> {analystModel.name} <span className="tag">OpenAI</span>
-        </h2>
+      <section className="panel pad cm-online">
+        <div className="statusrow">
+          <h2>
+            <Sparkles /> Consulta online · {deskNames[desk]}
+          </h2>
+          <small>OpenAI · {analystModel.name} · Ragionamento alto</small>
+        </div>
         <small>
-          Ragionamento alto · API a pagamento. Solo dopo conferma invierai la domanda, percentuali aggregate,
-          indicatori e titoli dei comunicati. Il contesto esclude note, quantità e importi. Non inserirli
+          {desk === 'committee'
+            ? 'Cinque prospettive e sintesi con un solo modello.'
+            : 'Un solo specialista.'}{' '}
+          Una richiesta API a pagamento, solo dopo conferma. Invia domanda, percentuali aggregate, indicatori
+          e titoli dei comunicati. Note, spunte, quantità e importi restano sul dispositivo: non inserirli
           nella domanda.
         </small>
         {!question && !busy && (
@@ -547,13 +585,14 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
         )}
         <label>
           <span className="statusrow">
-            Domanda{' '}
+            Domanda · {deskNames[desk]}
             <span>
               {question.length}/{questionLimit}
             </span>
           </span>
           <textarea
-            placeholder="Quali concentrazioni dovrei verificare e perché?"
+            ref={editor}
+            placeholder={prompt}
             rows={3}
             value={question}
             maxLength={questionLimit}
@@ -563,27 +602,44 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
             onChange={(e) => setQuestion(e.target.value)}
           />
         </label>
-        {!!b.holdings.length && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={symbols}
-              disabled={busy}
-              onChange={(e) => setSymbols(e.target.checked)}
-            />
-            Includi simboli, settori e pesi (massimo 15 posizioni)
-          </label>
-        )}
-        <button
-          className="secondary"
-          disabled={busy || !question.trim() || question.length > questionLimit}
-          onClick={() => setReview({ question: question.trim(), context })}
-        >
-          <ScanEye /> {busy ? 'In attesa di OpenAI…' : 'Rivedi prima di inviare'} <ArrowRight />
-        </button>
-        {review && review.question === question.trim() && review.context === context && (
-          <Review data={review} close={() => setReview(undefined)} send={() => send(review)} />
-        )}
+        <div className="statusrow">
+          {!!b.holdings.length && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={symbols}
+                disabled={busy}
+                onChange={(e) => setSymbols(e.target.checked)}
+              />
+              Includi simboli, settori e pesi (massimo 15 posizioni)
+            </label>
+          )}
+          {!busy && question !== prompt && (
+            <button className="text-button" onClick={() => setQuestion(prompt)}>
+              Ripristina suggerimento
+            </button>
+          )}
+          {pending ? (
+            <button className="secondary" onClick={() => request.current?.abort()}>
+              Interrompi · {deskNames[pending]}
+            </button>
+          ) : (
+            <button
+              className="secondary"
+              disabled={!question.trim() || question.length > questionLimit}
+              onClick={() => setReview({ question: question.trim(), context, desk })}
+            >
+              <ScanEye /> Rivedi prima di inviare <ArrowRight />
+            </button>
+          )}
+        </div>
+        {pending && <small role="status">In attesa di OpenAI · {deskNames[pending]}…</small>}
+        {review &&
+          review.desk === desk &&
+          review.question === question.trim() &&
+          review.context === context && (
+            <Review data={review} close={() => setReview(undefined)} send={() => send(review)} />
+          )}
         {error && (
           <p className="error" role="alert">
             {error} Il briefing locale resta disponibile.
@@ -591,12 +647,13 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
         )}
         {result && (
           <div className="brief-answer" role="status">
+            <h2>Risposta · {deskNames[result.data.desk]}</h2>
             <b>{result.data.question}</b>
             <small>Modello restituito da OpenAI: {result.model}</small>
             <small className="amber">
               L’IA può sbagliare o inventare riferimenti. Controlla i dati e le fonti.
             </small>
-            <p>{result.answer}</p>
+            <CommitteeAnswer answer={result.answer} />
             <details>
               <summary>Contesto inviato e riferimenti</summary>
               <pre>{result.data.context}</pre>
@@ -606,7 +663,7 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
               className="text-button"
               onClick={() => {
                 setResult(undefined)
-                setQuestion('')
+                setDrafts({ ...drafts, [result.data.desk]: '' })
               }}
             >
               Cancella risposta e domanda
@@ -614,6 +671,17 @@ function Assistant({ b, markets }: { b: Brief; markets: Markets }) {
           </div>
         )}
       </section>
+      <SignalMixer
+        b={b}
+        draft={{
+          text: question,
+          busy,
+          update: (text) => {
+            setQuestion(text)
+            editor.current?.focus()
+          },
+        }}
+      />
     </>
   )
 }
@@ -631,26 +699,34 @@ export function Analyst({
   news: typeof releases
   enabled: boolean
 }) {
+  const [desk, select] = useState<Desk>('committee')
   const b = portfolioBrief(book, stats, flag)
   const markets = marketBrief(series, news)
+  const evidence = committeeEvidence(book, b)
+  const report = deskBrief(desk, b, book, evidence)
   return (
-    <div className={enabled ? 'analyst online' : 'analyst'}>
-      {!enabled && <SignalMixer b={b} />}
-      <Briefing b={b} book={book} markets={markets} />
-      <div className="brief-side">
-        {enabled ? (
-          <Assistant b={b} markets={markets} />
-        ) : (
-          <section className="panel pad">
+    <div className="analyst">
+      <CommitteePanel {...{ desk, select, book, report }}>
+        {desk === 'macro' && <References markets={markets} />}
+      </CommitteePanel>
+      {enabled ? (
+        <Assistant {...{ b, markets, evidence, desk }} prompt={report.prompt} />
+      ) : (
+        <>
+          <section className="panel pad cm-online">
             <h2>
               <ShieldCheck /> Modalità locale
             </h2>
             <small>
-              {analystModel.name} non è attivo. Esplora il briefing locale senza inviare dati. Per le domande
-              online serve una chiave API OpenAI abilitata.
+              Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. Per consultare{' '}
+              {analystModel.name} serve una chiave API OpenAI abilitata.
             </small>
           </section>
-        )}
+          <SignalMixer b={b} />
+        </>
+      )}
+      <Briefing b={b} book={book} markets={markets} />
+      <div className="brief-side">
         <Focus b={b} book={book} />
       </div>
     </div>

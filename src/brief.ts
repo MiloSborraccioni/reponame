@@ -92,7 +92,7 @@ export function marketBrief(series: typeof ecb, news: typeof releases) {
 export type Brief = ReturnType<typeof portfolioBrief>
 export type Markets = ReturnType<typeof marketBrief>
 export const questionLimit = 1000
-const contextLimit = 12000
+export const contextLimit = 12000
 
 // Explicit allowlist: never serialize a position, thesis, model, execution or raw feed object.
 export function analystContext(b: Brief, markets: Markets, includeSymbols: boolean) {
