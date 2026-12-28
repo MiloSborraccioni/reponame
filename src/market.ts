@@ -48,6 +48,14 @@ export function validCode(code: unknown): code is string {
     Object.hasOwn(venues, code.split('.')[1])
   )
 }
+export function savedCodes(key: string): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(list) ? list.filter(validCode) : []
+  } catch {
+    return []
+  }
+}
 // A broker's mnemonic need not match the symbol on the execution venue.
 // Do not rename stockKey (the ledger, thesis and revisions all reference it).
 function venueSymbol(s: Stock, venue: string) {

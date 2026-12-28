@@ -2,8 +2,19 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bell, ChevronLeft, ChevronRight, MoonStar, Sunrise } from 'lucide-react'
 import { analyze, dateLabel, fmt, pct, signed, type Analysis, type Position, type Book } from './book.ts'
 import { agenda, pulse } from './priorities.ts'
-import { listing } from './market.ts'
-import { changes, freshForAgenda, type BriefingMode, type Monitor, type Reading } from './intelligenceData.ts'
+import { listing, savedCodes } from './market.ts'
+import {
+  changes,
+  developments,
+  readingsFor,
+  nextCodes,
+  freshForAgenda,
+  type BriefingMode,
+  type Monitor,
+  type Reading,
+} from './intelligenceData.ts'
+import { performanceOf } from './accounting.ts'
+import { statementKey } from './statementHistory.ts'
 import './intelligence.css'
 
 const rome = { timeZone: 'Europe/Rome' }
@@ -181,6 +192,7 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
             {evening ? 'Simula uno shock' : 'Rivedi le tesi'} <ArrowUpRight size={16} />
           </button>
           {!book.demo && <LocalBell active={active.map((x) => x.s.id + ':' + x.label)} />}
+          <PortfolioBriefing {...{ book, stats, evening, open, go }} />
           {children}
         </div>
         {online && !book.demo ? (
@@ -196,6 +208,53 @@ export function Intelligence({ book, stats = analyze(book), open, go, online, ch
         )}
       </div>
     </div>
+  )
+}
+
+function PortfolioBriefing({
+  book,
+  stats,
+  evening,
+  open,
+  go,
+}: Props & { evening: boolean; stats: Analysis }) {
+  const [start, end] = book.accounting?.closings.slice(-2) ?? []
+  const result =
+    end && performanceOf({ closings: [{ ...start, flow: 0, taxes: undefined, fxImpact: undefined }, end] })
+  const watch = book.demo ? [] : savedCodes('meridian.list')
+  return (
+    <details className="intel-edition">
+      <summary>
+        {evening ? 'Rendimenti, decisioni e prossima seduta' : 'Revisioni e titoli da approfondire'}
+      </summary>
+      {evening &&
+        (result ? (
+          <p>
+            Ultime chiusure registrate · {start.date} → {end.date}. TWR{' '}
+            {result.twr === null ? '—' : pct(result.twr)} · differenza in punti rispetto a Europa TR{' '}
+            {result.europeExcess === null ? '—' : signed(result.europeExcess)} e USA TR in EUR{' '}
+            {result.usExcess === null ? '—' : signed(result.usExcess)}. Non intraday.
+          </p>
+        ) : (
+          <button onClick={() => go(10)}>Registra almeno due chiusure per il confronto</button>
+        ))}
+      {stats.rows.map((s) => {
+        const review = book.revisions?.[s.id]?.[0]
+        const saved = book.statementHistory?.[statementKey(s)]?.[0]
+        const breaches = saved?.rules.filter((x) => x.breached).length
+        return (
+          (review || saved) && (
+            <button key={s.id} onClick={() => open(s)}>
+              {s.symbol} · {review ? `${review.date} · ${review.state}` : 'Tesi da rivedere'}
+              {review?.review && ` · prossima ${review.review}`}
+              {saved && ` · ${breaches} soglie violate al controllo del ${saved.captured}`}
+            </button>
+          )
+        )
+      })}
+      {watch.length > 0 && <p>Lista di studio, non opportunità confermate · {watch.join(', ')}</p>}
+      <button onClick={() => go(7)}>Apri Mercati per verificare i candidati</button>
+    </details>
   )
 }
 
@@ -270,9 +329,11 @@ function DailyBriefings({ monitor, evening }: { monitor: Monitor; evening: boole
               </small>
             </summary>
             <small>
-              {priorAt
-                ? `Variazioni dal controllo del ${stamp(priorAt)} Roma`
-                : 'Primo controllo, senza confronto'}{' '}
+              {monitor.codes.length > 3
+                ? 'Controlli a rotazione · date per singolo gruppo'
+                : priorAt
+                  ? `Variazioni dal controllo del ${stamp(priorAt)} Roma`
+                  : 'Primo controllo, senza confronto'}{' '}
               · — dato assente
             </small>
             {signals.map((s) => (
@@ -280,6 +341,11 @@ function DailyBriefings({ monitor, evening }: { monitor: Monitor; evening: boole
                 <b>{s.code}</b> ·{' '}
                 {s.price !== null ? `${fmt(s.price)} ${s.code.endsWith('.US') ? 'USD' : 'EUR'}` : '—'}
                 {s.change.delta !== null && ` (${pct(s.change.delta)})`}
+                {monitor.codes.length > 3 && s.at && (
+                  <small>
+                    {stamp(s.at)} Roma {s.priorAt && `· da ${stamp(s.priorAt)} Roma`}
+                  </small>
+                )}
                 {s.minute && <small>Minuto Cboe · {stamp(s.minute)} Roma</small>}
                 <small>
                   Notizie: {s.articles ?? '—'}{' '}
@@ -303,6 +369,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
   const [state, setState] = useState<Monitor>()
   const [codes, setCodes] = useState<string[]>([])
   const [mode, setMode] = useState<BriefingMode>('off')
+  const [materialAlerts, notify] = useState(false)
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   async function request(action: string, selection?: string[], signal?: AbortSignal) {
@@ -312,7 +379,12 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       const response = await fetch('/api/intelligence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, codes: selection, briefing: selection ? mode : undefined }),
+        body: JSON.stringify({
+          action,
+          codes: selection,
+          briefing: selection ? mode : undefined,
+          materialAlerts: selection ? materialAlerts : undefined,
+        }),
         signal,
         redirect: 'error',
       })
@@ -325,6 +397,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       setState(data)
       setCodes(data.codes)
       setMode(data.briefing ?? 'off')
+      notify(!!data.materialAlerts)
     } catch {
       if (!signal?.aborted) setIssue('Monitor non raggiungibile. Verifica lo stato online.')
     } finally {
@@ -336,7 +409,13 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
     void request('status', undefined, abort.signal)
     return () => abort.abort()
   }, [])
-  const options = [...new Set([...(state?.codes ?? []), ...rows.map((s) => listing(s)).filter(Boolean)])]
+  const options = [
+    ...new Set([
+      ...(state?.codes ?? []),
+      ...rows.map((s) => listing(s)).filter(Boolean),
+      ...savedCodes('meridian.list'),
+    ]),
+  ]
   return (
     <div className="intel-box">
       <h2>Radar · EODHD</h2>
@@ -354,13 +433,17 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
             Controllo {stamp(state.latest.at)} · Roma
             {state.prior ? ' · precedente ' + stamp(state.prior.at) : ''}
           </small>
-          {state.latest.readings.map((r) => {
+          {state.codes.map((code) => {
+            const group = readingsFor(state, code)
+            const r = group?.latest.readings.find((v) => v.code === code)
+            if (!group || !r) return <small key={code}>{code} · in attesa</small>
             const matches = rows.filter((s) => listing(s) === r.code)
             return (
               <div key={r.code} className="intel-signal">
                 <ReadingCard
                   item={r}
-                  prior={state.prior?.readings.find((p) => p.code === r.code)}
+                  prior={group.prior?.readings.find((p) => p.code === r.code)}
+                  at={group.latest.at}
                   evening={evening}
                 />
                 {matches.length === 1 && (
@@ -376,6 +459,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       <div className="intel-bar">
         {!!state?.codes.length && (
           <>
+            <small>Prossimo gruppo · {nextCodes(state).join(', ')}</small>
             <button disabled={busy} onClick={() => request('refresh')}>
               Controlla ora
             </button>
@@ -391,7 +475,11 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
       <small role="status">{busy ? 'Verifica in corso…' : issue}</small>
       {state && (
         <details open={!state.codes.length}>
-          <summary>Configura fino a 3 codici</summary>
+          <summary>Configura fino a 50 codici</summary>
+          <small>
+            Tre codici per avvio, a rotazione. Giro completo in almeno {Math.ceil(codes.length / 3) * 15}{' '}
+            minuti con cadenza ogni 15 minuti. Non è una diretta.
+          </small>
           <small>
             Verifica ticker e listino. Il server salva la selezione e due controlli. Autorizzi l’invio dei
             soli codici a EODHD anche ad app chiusa, fino alla disattivazione. Massimo 3 richieste per codice
@@ -404,7 +492,7 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
               <button
                 key={code}
                 aria-pressed={codes.includes(code)}
-                disabled={busy || (!codes.includes(code) && codes.length >= 3)}
+                disabled={busy || (!codes.includes(code) && codes.length >= 50)}
                 onClick={() =>
                   setCodes(codes.includes(code) ? codes.filter((c) => c !== code) : [...codes, code])
                 }
@@ -413,6 +501,15 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
               </button>
             ))}
           </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={materialAlerts}
+              disabled={busy}
+              onChange={(e) => notify(e.target.checked)}
+            />
+            Push per revisioni delle stime EPS ≥5% e nuove notizie con parole chiave critiche (da verificare)
+          </label>
           <label className="intel-mode">
             Edizioni automatiche · lun–ven
             <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as BriefingMode)}>
@@ -430,7 +527,9 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
             disabled={
               busy ||
               !codes.length ||
-              (codes.join() === state.codes.join() && mode === (state.briefing ?? 'off'))
+              (codes.join() === state.codes.join() &&
+                mode === (state.briefing ?? 'off') &&
+                materialAlerts === !!state.materialAlerts)
             }
             onClick={() => request('enable', codes)}
           >
@@ -442,8 +541,19 @@ function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open'];
   )
 }
 
-function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading; evening: boolean }) {
+function ReadingCard({
+  item,
+  prior,
+  evening,
+  at,
+}: {
+  item: Reading
+  prior?: Reading
+  evening: boolean
+  at: number
+}) {
   const { quote, news, earnings, code } = item
+  const events = developments(item, prior, at)
   const { delta, headlines, results } = changes(item, prior)
   return (
     <>
@@ -457,6 +567,12 @@ function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading;
           {delta !== null && ` · dal controllo precedente ${pct(delta)}`}
         </small>
       )}
+      <small>Rilevazione {stamp(at)} Roma</small>
+      {events.revisions.map((r) => (
+        <small key={r.period}>
+          Stima EPS · {r.period} · {r.from} → {r.to} {r.currency} {r.delta !== null && pct(r.delta)}
+        </small>
+      ))}
       <p>Utili {results ? `· ${results} nuovi EPS` : ''}</p>
       {!earnings?.items.length && <small>{earnings ? 'Nessun evento' : 'Fonte non disponibile'}</small>}
       {earnings?.items
@@ -471,6 +587,7 @@ function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading;
       {!news?.items.length && <small>{news ? 'Nessuna notizia' : 'Fonte non disponibile'}</small>}
       {news?.items.map((n) => (
         <a href={n.link} key={n.link} target="_blank" rel="noopener noreferrer">
+          {events.headlines.includes(n) && 'Da verificare · '}
           {n.title}
           <small>
             {n.source} · {stamp(n.date)} Roma

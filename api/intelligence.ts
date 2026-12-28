@@ -11,7 +11,7 @@ import {
   type Checkpoints,
 } from '../server/intelligence.ts'
 import { notifyOwner } from '../server/push.ts'
-import type { Monitor } from '../src/intelligenceData.ts'
+import { nextCodes, type Monitor } from '../src/intelligenceData.ts'
 
 type Row = { monitor: Monitor; notified: Checkpoints; revision: string }
 
@@ -26,10 +26,10 @@ export async function POST(req: Request) {
   if (!owner) return error('Accesso privato richiesto.', 403)
   if (!req.headers.get('content-type')?.startsWith('application/json'))
     return error('Richiesta non valida.', 415)
-  const data = await payload(req, 512)
+  const data = await payload(req, 2048)
   const action = data?.action
   if (!!runner !== (action === 'run')) return error('Operazione non autorizzata.', 403)
-  const allowedFields = action === 'enable' ? ['action', 'codes', 'briefing'] : ['action']
+  const allowedFields = action === 'enable' ? ['action', 'codes', 'briefing', 'materialAlerts'] : ['action']
   if (!action || Object.keys(data).some((field) => !allowedFields.includes(field)))
     return error('Richiesta non valida.', 400)
   try {
@@ -48,11 +48,13 @@ export async function POST(req: Request) {
     }
     const token = eodToken()
     if (!token) return error('EODHD non configurato.', 503)
-    if (action === 'enable' && supported(data.codes)) {
+    if (action === 'enable' && supported(data.codes, 50)) {
       const { briefing } = data
       if (briefing !== undefined && !['off', 'save', 'notify'].includes(briefing))
         return error('Preferenza briefing non valida.', 400)
-      const monitor: Monitor = { codes: data.codes, briefing }
+      if (data.materialAlerts !== undefined && typeof data.materialAlerts !== 'boolean')
+        return error('Preferenza non valida.', 400)
+      const monitor: Monitor = { codes: data.codes, briefing, materialAlerts: data.materialAlerts }
       await sql(
         `INSERT INTO meridian_intelligence(owner, monitor) VALUES ($1,$2::jsonb)
         ON CONFLICT(owner) DO UPDATE SET revision=gen_random_uuid(), monitor=EXCLUDED.monitor,
@@ -73,7 +75,7 @@ export async function POST(req: Request) {
       [owner],
     )
     if (!row) return error('Verifica i codici attivi o attendi 15 minuti dall’ultimo avvio.', 429)
-    const edition = await check(row.monitor.codes, token, req.signal)
+    const edition = await check(nextCodes(row.monitor), token, req.signal)
     const { next, notified, push } = advance(row.monitor, row.notified, edition, !!runner)
     const saved = await sql(
       `UPDATE meridian_intelligence SET monitor=$3::jsonb, notified=$4::jsonb

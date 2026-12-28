@@ -22,6 +22,7 @@ import type { Strategy } from './opportunities'
 import { ReportCheck } from './reportCheck'
 import { counterpart, type Pair } from './reconciliation'
 import { StatementMap } from './statementMap'
+import { savedCodes } from './market'
 import { emptyTrial, EulerTrial, type Trial } from './eulerTrial'
 import { canRecover, prioritizedReport, screenPriority } from './sourcePriority'
 import { Modal } from './forms'
@@ -246,14 +247,6 @@ function Statements({
   )
 }
 
-function savedCodes(key: string): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(list) ? list.filter(validCode) : []
-  } catch {
-    return []
-  }
-}
 type MarketProps = ExploreProps & {
   initialTab: string
   visit?: number

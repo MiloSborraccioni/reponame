@@ -1,5 +1,13 @@
 import type { Identity } from '../cursor/identity.ts'
-import { changes, type Briefing, type Edition, type Monitor, type Slot } from '../src/intelligenceData.ts'
+import {
+  changes,
+  developments,
+  readingsFor,
+  type Briefing,
+  type Edition,
+  type Monitor,
+  type Slot,
+} from '../src/intelligenceData.ts'
 import { intradayQuote, marketDate, validCode, type Quote } from '../src/market.ts'
 import type { Catalysts } from './catalysts.ts'
 import { marketQuery } from './eod.ts'
@@ -28,10 +36,10 @@ export function runnerOwner(viewer: Identity) {
   return `user:${viewer.ownerUserId}`
 }
 
-export const supported = (codes: unknown): codes is string[] =>
+export const supported = (codes: unknown, max = 3): codes is string[] =>
   Array.isArray(codes) &&
   codes.length > 0 &&
-  codes.length <= 3 &&
+  codes.length <= max &&
   codes.every(validCode) &&
   new Set(codes).size === codes.length
 
@@ -117,6 +125,8 @@ function summarize(latest: Edition, prior?: Edition): Briefing | undefined {
     const previous = prior?.readings.find((p) => p.code === item.code)
     return {
       code: item.code,
+      at: latest.at,
+      priorAt: prior?.at,
       price: item.quote?.price ?? null,
       minute: item.quote?.timestamp,
       articles: item.news?.items.length ?? null,
@@ -134,19 +144,47 @@ export function advance(monitor: Monitor, previous: Checkpoints, latest: Edition
   const notified = Object.fromEntries(
     Object.entries(previous).filter(([, at]) => latest.at - at < 7 * 86400000),
   )
-  const next: Monitor = { ...monitor, latest, prior: monitor.latest }
-  const keys = alerts(latest, monitor.latest)
+  const group = latest.readings[0]?.code
+  const prior = group ? readingsFor(monitor, group)?.latest : undefined
+  const next: Monitor = { ...monitor, latest, prior }
+  if (monitor.codes.length > 3 && monitor.latest?.readings.length) {
+    next.archive = {
+      ...monitor.archive,
+      [monitor.latest.readings[0].code]: { latest: monitor.latest, prior: monitor.prior },
+    }
+    delete next.archive[group]
+  }
+  const keys = alerts(latest, prior)
+  if (monitor.materialAlerts)
+    for (const reading of latest.readings) {
+      const code = reading.code
+      const events = developments(
+        reading,
+        prior?.readings.find((p) => p.code === code),
+        latest.at,
+      )
+      const prefix = `${marketDate(code, latest.at)}:${code}`
+      if (events.headlines.length) keys.push(`${prefix}:news`)
+      if (events.revisions.some((e) => e.delta !== null && Math.abs(e.delta) >= 5))
+        keys.push(`${prefix}:estimate`)
+    }
   const slot = scheduled && briefingSlot(latest.at)
   if (slot && (monitor.briefing === 'save' || monitor.briefing === 'notify')) {
     const day = romeDay.format(latest.at)
     const last = monitor.editions?.[slot]
     // The first nonempty check in each window becomes the immutable edition.
     if (!last || romeDay.format(last.at) !== day) {
-      const edition = summarize(latest, monitor.latest)
+      const edition = summarize(latest, prior)
       if (edition) {
         next.editions = { ...monitor.editions, [slot]: edition }
         if (monitor.briefing === 'notify') keys.push(`${day}:briefing:${slot}`)
       }
+    } else if (monitor.codes.length > 3) {
+      const additions =
+        summarize(latest, prior)?.signals.filter((s) => !last.signals.some((old) => old.code === s.code)) ??
+        []
+      if (additions.length)
+        next.editions = { ...monitor.editions, [slot]: { ...last, signals: [...last.signals, ...additions] } }
     }
   }
   let push = false
