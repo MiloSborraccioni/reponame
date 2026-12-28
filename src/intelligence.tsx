@@ -1,0 +1,414 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowUpRight, Bell, ChevronLeft, ChevronRight, MoonStar, Sunrise } from 'lucide-react'
+import {
+  analyze,
+  dateLabel,
+  fmt,
+  pct,
+  signed,
+  today,
+  type Analysis,
+  type Position,
+  type Book,
+} from './book.ts'
+import { agenda, pulse } from './priorities.ts'
+import { listing } from './market.ts'
+import { changes, dailyMove, type Monitor, type Reading } from './intelligenceData.ts'
+import './intelligence.css'
+
+const rome = { timeZone: 'Europe/Rome' }
+const stamp = (at: number | string) =>
+  new Date(at).toLocaleString('it-IT', {
+    ...rome,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
+type Props = {
+  book: Book
+  stats?: Analysis
+  open: (p: Position) => void
+  go: (page: number) => void
+  children?: ReactNode
+}
+
+export function Intelligence({ book, stats = analyze(book), open, go, children }: Props) {
+  const [evening, setEvening] = useState(
+    () =>
+      Number(
+        new Date().toLocaleString('it-IT', {
+          ...rome,
+          hour: '2-digit',
+          hourCycle: 'h23',
+        }),
+      ) >= 17,
+  )
+  const [focus, setFocus] = useState('')
+  const [day, setDay] = useState(today)
+  useEffect(() => {
+    const timer = setInterval(() => setDay(today()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const queue = agenda(stats.rows, book.theses, day)
+  const moves = pulse(stats)
+  const order = evening
+    ? moves.ranked.map((x) => x.s)
+    : [...queue.items.map((x) => x.s), ...stats.rows.filter((s) => !queue.items.some((x) => x.s.id === s.id))]
+  const index = Math.max(
+    0,
+    order.findIndex((s) => s.id === focus),
+  )
+  const drag = useRef(0)
+  function step(by: number) {
+    setFocus(order[(index + by + order.length) % order.length].id)
+  }
+  const selected = order[index]
+  const title = moves.day ? 'Seduta' : 'Dal carico'
+  const active = queue.items.slice(0, queue.active)
+  return (
+    <div className={'intel' + (evening ? ' intel-night' : '')}>
+      <div className="intel-hero">
+        <div className="intel-bar">
+          <small>{dateLabel(day)} · Roma</small>
+          <div>
+            {['Mattina', 'Sera'].map((name, i) => (
+              <button
+                key={name}
+                aria-pressed={evening === !!i}
+                onClick={() => {
+                  setEvening(!!i)
+                  setFocus('')
+                }}
+              >
+                {i ? <MoonStar size={16} /> : <Sunrise size={16} />}
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="intel-stage">
+          <div className="intel-copy">
+            <small>
+              {book.demo ? 'SIMULAZIONE' : 'MERIDIAN'} / {evening ? 'BILANCIO' : 'AGENDA'}
+            </small>
+            <h2>
+              {evening
+                ? `${signed(moves.net)} €`
+                : queue.active
+                  ? `${queue.active} ${queue.active === 1 ? 'titolo da rivedere' : 'titoli da rivedere'}`
+                  : 'Nessun avviso attivo'}
+            </h2>
+            <p>
+              {evening
+                ? `${title} · ${moves.day ? 'Ordine per impatto assoluto.' : 'Seduta incompleta: confronto con il costo medio.'}`
+                : `${fmt(queue.weight, 1)}% del portafoglio in allerta · ${queue.upcoming} altre revisioni entro 7 giorni · ${queue.missing} dossier da completare.`}
+            </p>
+            <small>
+              {stats.rows.some((s) => s.marketMark) ? 'Prezzi disponibili e archivio' : 'Archivio'} ·{' '}
+              {dateLabel(book.quoteDate || book.asOf)}
+            </small>
+          </div>
+          {selected && (
+            <div
+              className="intel-deck"
+              onTouchStart={(e) => (drag.current = e.touches[0].clientX)}
+              onTouchEnd={(e) => {
+                const delta = e.changedTouches[0].clientX - drag.current
+                if (Math.abs(delta) > 42) step(delta > 0 ? -1 : 1)
+              }}
+            >
+              {[-1, 0, 1].map((by) => {
+                const s = order[(index + by + order.length) % order.length]
+                if (by && order.length === 1) return null
+                const item = queue.items.find((x) => x.s.id === s.id)
+                const amount = moves.day ? s.dayEUR! : s.pl
+                return (
+                  <button
+                    className="intel-glass"
+                    key={by + ':' + s.id}
+                    data-by={by}
+                    aria-hidden={!!by}
+                    tabIndex={by ? -1 : 0}
+                    onClick={() => (by ? step(by) : open(s))}
+                  >
+                    <small>
+                      {s.exchange} · Peso {fmt(s.weight, 1)}% <ArrowUpRight size={15} />
+                    </small>
+                    <strong>{s.symbol}</strong>
+                    <span>{evening ? `${title} · ${signed(amount)} €` : item?.label || s.name}</span>
+                    <small>
+                      {evening
+                        ? item?.label || 'Verifica la tesi'
+                        : book.theses[s.id]?.watch || 'Apri il dossier'}
+                    </small>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+        {selected && (
+          <div className="intel-nav">
+            <button disabled={order.length < 2} aria-label="Precedente" onClick={() => step(-1)}>
+              <ChevronLeft />
+            </button>
+            <button onClick={() => open(selected)}>
+              Dossier {index + 1} / {order.length} <ArrowUpRight size={15} />
+            </button>
+            <button disabled={order.length < 2} aria-label="Successivo" onClick={() => step(1)}>
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="intel-grid">
+        <div className="intel-box">
+          <h2>{evening ? 'Contributi · ' + title : 'Agenda tesi'}</h2>
+          <div className="intel-list">
+            {evening
+              ? moves.ranked.map(({ s, amount }) => (
+                  <button key={s.id} onClick={() => open(s)}>
+                    <b>{s.symbol}</b>
+                    <span className={amount < 0 ? 'red' : 'green'}>{signed(amount)} €</span>
+                    <ChevronRight size={15} />
+                  </button>
+                ))
+              : queue.items.map(({ s, label }) => (
+                  <button key={s.id} onClick={() => open(s)}>
+                    <b>{s.symbol}</b>
+                    <span>{label}</span>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+            {!(evening ? moves.ranked : queue.items).length && <p>Nessuna voce.</p>}
+          </div>
+          <button onClick={() => go(evening ? 3 : 2)}>
+            {evening ? 'Simula uno shock' : 'Rivedi le tesi'} <ArrowUpRight size={16} />
+          </button>
+          {!book.demo && <LocalBell active={active.map((x) => x.s.id + ':' + x.label)} />}
+          {children}
+        </div>
+        <Watch rows={stats.rows} open={open} evening={evening} />
+      </div>
+    </div>
+  )
+}
+
+function LocalBell({ active }: { active: string[] }) {
+  const [on, setOn] = useState(false)
+  const [issue, setIssue] = useState(false)
+  const known = useRef<string[]>([])
+  const failed = () => {
+    setOn(false)
+    setIssue(true)
+  }
+  useEffect(() => {
+    if (!on || !active.some((id) => !known.current.includes(id))) return
+    known.current.push(...active)
+    const options = { body: 'Nuovo avviso in agenda.', tag: 'meridian-agenda' }
+    void (async () => {
+      const registration = await navigator.serviceWorker?.getRegistration()
+      if (registration?.active) await registration.showNotification('Meridian', options)
+      else new Notification('Meridian', options)
+    })().catch(failed)
+  }, [active, on])
+  return (
+    <div>
+      <small>
+        Avvisi locali per nuove priorità, solo finché questa vista resta aperta e attiva. Nessun dettaglio
+        nella notifica.
+      </small>
+      <button
+        onClick={async () => {
+          if (on) return setOn(false)
+          try {
+            if ((await Notification.requestPermission()) !== 'granted') return failed()
+            known.current = [...active]
+            setIssue(false)
+            setOn(true)
+          } catch {
+            failed()
+          }
+        }}
+      >
+        <Bell size={15} />
+        {on ? 'Ferma avvisi locali' : 'Attiva avvisi locali'}
+      </button>
+      {issue && (
+        <small role="status">
+          Notifiche non supportate o permesso negato. Su iPhone apri l’app dalla Home.
+        </small>
+      )}
+    </div>
+  )
+}
+
+function Watch({ rows, open, evening }: { rows: Position[]; open: Props['open']; evening: boolean }) {
+  const [state, setState] = useState<Monitor>()
+  const [codes, setCodes] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [issue, setIssue] = useState('')
+  async function request(action: string, selection?: string[], signal?: AbortSignal) {
+    setBusy(true)
+    setIssue('')
+    try {
+      const response = await fetch('/api/intelligence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, codes: selection }),
+        signal,
+        redirect: 'error',
+      })
+      const data = await response.json()
+      if (signal?.aborted) return
+      if (!response.ok || !Array.isArray(data.codes)) {
+        setIssue(data.error || 'Monitor non disponibile.')
+        return
+      }
+      setState(data)
+      setCodes(data.codes)
+    } catch {
+      if (!signal?.aborted) setIssue('Monitor non raggiungibile. Verifica lo stato online.')
+    } finally {
+      if (!signal?.aborted) setBusy(false)
+    }
+  }
+  useEffect(() => {
+    const abort = new AbortController()
+    void request('status', undefined, abort.signal)
+    return () => abort.abort()
+  }, [])
+  const options = [...new Set([...(state?.codes ?? []), ...rows.map((s) => listing(s)).filter(Boolean)])]
+  return (
+    <div className="intel-box">
+      <h2>Radar · EODHD</h2>
+      <p>
+        {state?.codes.length
+          ? 'Monitor attivo: ' + state.codes.join(', ')
+          : state
+            ? 'Monitor disattivato'
+            : 'Stato da verificare'}
+      </p>
+      {state?.latest && (
+        <>
+          <small>
+            Controllo {stamp(state.latest.at)} · Roma
+            {state.prior ? ' · precedente ' + stamp(state.prior.at) : ''}
+          </small>
+          {state.latest.readings.map((r) => {
+            const matches = rows.filter((s) => listing(s) === r.code)
+            return (
+              <div key={r.code} className="intel-signal">
+                <ReadingCard
+                  item={r}
+                  prior={state.prior?.readings.find((p) => p.code === r.code)}
+                  evening={evening}
+                />
+                {matches.length === 1 && (
+                  <button onClick={() => open(matches[0])}>
+                    Confronta con la tesi <ArrowUpRight size={16} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </>
+      )}
+      <div className="intel-bar">
+        {!!state?.codes.length && (
+          <>
+            <button disabled={busy} onClick={() => request('refresh')}>
+              Controlla ora
+            </button>
+            <button disabled={busy} onClick={() => request('disable')}>
+              Disattiva e cancella
+            </button>
+          </>
+        )}
+        <button disabled={busy} onClick={() => request('status')}>
+          Rileggi stato
+        </button>
+      </div>
+      <small role="status">{busy ? 'Verifica in corso…' : issue}</small>
+      {state && (
+        <details open={!state.codes.length}>
+          <summary>Configura fino a 3 codici</summary>
+          <small>
+            Verifica ticker e listino. Il server salva la selezione e due controlli. Autorizzi l’invio dei
+            soli codici a EODHD anche ad app chiusa, fino alla disattivazione. Massimo 3 richieste per codice
+            ogni 15 minuti, possibili costi. Il controllo automatico richiede il Mac configurato; vendere non
+            cancella la selezione. Push separati per movimenti di almeno ±3% o utili del giorno.
+          </small>
+          <div className="intel-options">
+            {options.map((code) => (
+              <button
+                key={code}
+                aria-pressed={codes.includes(code)}
+                disabled={busy || (!codes.includes(code) && codes.length >= 3)}
+                onClick={() =>
+                  setCodes(codes.includes(code) ? codes.filter((c) => c !== code) : [...codes, code])
+                }
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+          <button
+            disabled={busy || !codes.length || codes.join() === state.codes.join()}
+            onClick={() => request('enable', codes)}
+          >
+            {state.codes.length ? 'Autorizza e sostituisci lo storico' : 'Autorizza il monitor'}
+          </button>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function ReadingCard({ item, prior, evening }: { item: Reading; prior?: Reading; evening: boolean }) {
+  const { quote, news, earnings, code } = item
+  const move = quote && dailyMove(quote)
+  const { delta, headlines, results } = changes(item, prior)
+  return (
+    <>
+      <b>
+        {code} · {quote ? `${fmt(quote.price)} ${code.endsWith('.US') ? 'USD' : 'EUR'}` : 'Prezzo assente'}{' '}
+        {move !== null && pct(move)}
+      </b>
+      {quote && (
+        <small>
+          Differito · {stamp(quote.timestamp)} Roma
+          {delta !== null && ` · dal controllo precedente ${pct(delta)}`}
+        </small>
+      )}
+      <p>Utili {results ? `· ${results} nuovi EPS` : ''}</p>
+      {!earnings?.items.length && <small>{earnings ? 'Nessun evento' : 'Fonte non disponibile'}</small>}
+      {earnings?.items
+        .toSorted((a, b) => (Number(a.upcoming) - Number(b.upcoming)) * (evening ? 1 : -1))
+        .slice(0, 3)
+        .map((e) => (
+          <small key={e.reportDate + e.periodEnd}>
+            {dateLabel(e.reportDate)} · EPS {e.actual ?? '—'} · stima {e.estimate ?? '—'} {e.currency}
+          </small>
+        ))}
+      <p>Notizie {headlines !== null && `· ${headlines} nuove in elenco`}</p>
+      {!news?.items.length && <small>{news ? 'Nessuna notizia' : 'Fonte non disponibile'}</small>}
+      {news?.items.map((n) => (
+        <a href={n.link} key={n.link} target="_blank" rel="noopener noreferrer">
+          {n.title}
+          <small>
+            {n.source} · {stamp(n.date)} Roma
+          </small>
+        </a>
+      ))}
+      <small>
+        {results
+          ? 'Verifica lo scarto dal consenso e aggiorna le ipotesi sugli utili.'
+          : move !== null && Math.abs(move) >= 3
+            ? 'Controlla eventuali stacchi e frazionamenti prima di rivedere le soglie.'
+            : headlines
+              ? 'Controlla la fonte: una notizia può citare più società.'
+              : null}
+      </small>
+    </>
+  )
+}
