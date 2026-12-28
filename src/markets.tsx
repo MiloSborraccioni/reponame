@@ -127,6 +127,8 @@ function Statements({
   const periods = annual ? data.yearly : data.quarterly
   const selected = selection && periods.includes(selection) ? selection : periods[0]
   const note = statementNote(data, annual, selected?.date)
+  const interimCurrencies = [...new Set(data.quarterly.map((period) => period.currency))]
+  const noInterimCash = data.quarterly.length > 0 && data.quarterly.every((p) => p.fcf === null)
   const highlights =
     data.source === 'Eulerpool' || data.statementCode
       ? [
@@ -162,8 +164,8 @@ function Statements({
       </div>
       {data.statementCode && (
         <small>
-          Bilanci {data.statementCode} · {data.isin} · {reportingCurrency(data)}. I prezzi restano su{' '}
-          {data.code}. Nessuna conversione degli importi.
+          Bilanci {data.statementCode} · {data.isin} · esercizi in {reportingCurrency(data)}. I prezzi restano
+          su {data.code}. Nessuna conversione degli importi.
           {data.statementCode === 'RR.LSE' && ' Le ultime pubblicazioni sono semestrali.'}
         </small>
       )}
@@ -225,6 +227,14 @@ function Statements({
           Analisi parziale · {data.warnings.join(' ')}
         </p>
       ) : null}
+      {interimCurrencies.length > 1 && (
+        <small className="amber">
+          Periodi infrannuali in {interimCurrencies.join(' e ')}: nessun confronto tra valute diverse.
+        </small>
+      )}
+      {noInterimCash && (
+        <small className="amber">Cassa libera non disponibile per i periodi infrannuali.</small>
+      )}
       {save && <ReportCheck base={data} pair={pair} save={save} />}
       {!demo && <StatementMap reports={pair ? [data, counterpart(data, pair)!] : [data]} />}
       <div className="statusrow">

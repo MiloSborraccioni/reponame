@@ -168,7 +168,7 @@ export async function researchReport(
     if (!alternate || !canRecover(e, signal)) throw e
     reason = e instanceof MarketError ? e.message : 'fonte non raggiungibile'
   }
-  const note = `${euler ? 'Eulerpool' : 'EODHD'}: ${reason}.`
+  const note = `${euler ? 'Eulerpool' : 'EODHD'}: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`
   try {
     const other = await loadReport(code, !euler, signal)
     const pair = first ? { base: first, other } : undefined

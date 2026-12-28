@@ -131,6 +131,19 @@ test('errori temporanei: una sola alternativa; dinieghi e limiti non si aggirano
   }
 })
 
+test('due fonti non disponibili: conserva entrambi i messaggi senza duplicare la punteggiatura', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body))
+    return Response.json(
+      { error: action === 'report' ? 'Bilancio non disponibile.' : 'Riprova.' },
+      { status: 503 },
+    )
+  })
+  await assert.rejects(researchReport(base.code, undefined, false, true, day, new AbortController().signal), {
+    message: 'EODHD: Bilancio non disponibile. Riprova.',
+  })
+})
+
 test('un’identità non verificabile sospende la selezione e attiva la seconda fonte', async (t) => {
   const idea = opportunities([row], 'PA', day).ideas[0]
   let first = base
