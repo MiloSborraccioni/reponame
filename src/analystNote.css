@@ -41,6 +41,10 @@
   text-wrap: balance;
   color: var(--text);
 }
+.analyst-note .an-summary {
+  margin-top: 9px;
+  max-width: 85ch;
+}
 .analyst-note .an-evidence {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));

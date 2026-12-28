@@ -115,11 +115,39 @@ export function statementNote(data: Report, annual: boolean, date?: string): Not
     }
   }
 
+  function interpretation() {
+    if (equity.value !== null && equity.value <= 0)
+      return 'Il patrimonio contabile non offre un cuscinetto positivo contro ulteriori perdite. Il solo dato non basta a stabilire la solvibilità.'
+    if (profitable && cash !== null && cash <= 0)
+      return 'La gestione non ha generato liquidità netta nonostante l’utile. Se il divario persiste, l’impresa dipende di più dalla cassa già disponibile o da nuovi finanziamenti.'
+    if (profitable && fcf.value !== null && fcf.value <= 0)
+      return 'Dopo gli investimenti non resta cassa libera per ridurre il debito o remunerare gli azionisti. Un singolo periodo può riflettere investimenti temporaneamente elevati.'
+    if (loss || (operatingResult !== null && operatingResult < 0))
+      return 'La redditività è il punto debole. Per distinguere un problema ricorrente da uno temporaneo servono il dettaglio dei costi e le componenti straordinarie.'
+    if (debtUp && debt.value !== null && debt.value > 0 && equityDown)
+      return 'Il debito netto aumenta mentre si riduce il capitale che può assorbire perdite. Questo rende più importante la capacità di finanziare le scadenze con la gestione.'
+    if (margin.change && margin.value !== null && margin.previous) {
+      const result = margin === operating ? 'il risultato operativo' : 'il risultato netto'
+      return `Per ogni 100 ${currency} di ricavi, ${result} passa da ${number(margin.previous.value)} a ${number(margin.value)} ${currency}. ${
+        erosion
+          ? 'Ogni unità di fatturato rende meno di un anno prima.'
+          : 'A parità di fatturato, la redditività è migliorata.'
+      }`
+    }
+    if (profitable && conversion !== null)
+      return `Per ogni 100 ${currency} di utile, ${number(conversion)} ${currency} si traducono in cassa libera. ${
+        weakConversion || fcfDown
+          ? 'Per valutare la liquidità disponibile occorre seguire anche il circolante e gli investimenti, non solo l’utile.'
+          : 'È una risorsa per investimenti futuri, rimborso del debito o distribuzioni. Non indica da sola se il titolo è conveniente.'
+      }`
+    return undefined
+  }
+
   // Lead with the most consequential contradiction, keeping the other evidence visible.
   const verdict = (title: string, watch: string) => {
     const limit =
       growth === null && sales.warning ? ` Ricavi non confrontabili a/a: ${sales.warning.toLowerCase()}` : ''
-    return note(title, watch + limit)
+    return { ...note(title, watch + limit), summary: interpretation() }
   }
   if (equity.value !== null && equity.value <= 0)
     return verdict(
