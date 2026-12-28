@@ -520,8 +520,10 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
   const [shock, setShock] = useState(initial?.move ?? -15),
     [usd, setUsd] = useState(initial ? 0 : -5),
     [sector, setSector] = useState(initial?.sector ?? 'Tutti')
-  const rows = stress(stats.rows, sector, shock, usd).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+  const rows = stress(stats.rows, sector, shock, usd)
   const impact = total(rows.map((s) => s.impact))
+  // Sum both scenarios in portfolio order, independent of their display rankings.
+  rows.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
   const [baseline, pin] = useState<{ sector: string; shock: number; usd: number }>()
   const reference =
     baseline && total(stress(stats.rows, baseline.sector, baseline.shock, baseline.usd).map((s) => s.impact))
