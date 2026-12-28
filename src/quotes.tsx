@@ -6,6 +6,7 @@ import {
   listing,
   markedBook,
   matchesPosition,
+  priceFloor,
   quoteDate,
   validMapping,
   type Quote,
@@ -128,6 +129,7 @@ export function useQuotes(book: Book, enabled: boolean) {
         Number.isFinite(oldest) && `differiti da ${clock(oldest)} (Roma)`,
         closing.length > 0 &&
           `${closing.length} chiusure da ${dateLabel(closing.map((q) => q.closeDate!).sort()[0])}`,
+        marked.traded && 'Operazioni recenti: P/L di seduta non ricostruibile',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -221,7 +223,7 @@ export function FeedPanel({ book, feed, enabled }: { book: Book; feed: Quotes; e
               const quote = feed.quotes.find((q) => q.code === code)
               const date = quote && quoteDate(quote, Date.now())
               const mismatch = quote && !matchesPosition(quote, s)
-              const usable = !mismatch && date && date >= (book.quoteDate ?? book.asOf)
+              const usable = !mismatch && date && date >= priceFloor(book, s)
               return (
                 <tr key={id}>
                   <td>

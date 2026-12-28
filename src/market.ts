@@ -182,6 +182,13 @@ export function matchesPosition(q: Quote, stock: Stock) {
   )
 }
 
+export function priceFloor(book: Book, stock: Stock) {
+  const id = stockKey(stock)
+  // Trades are newest first. A snapshot may predate the opening or a later execution.
+  const trade = book.trades.find((t) => t.symbol === id && t.type !== 'Dividendo')
+  return [book.quoteDate ?? book.asOf, stock.opened ?? '', trade?.date ?? ''].sort().at(-1)!
+}
+
 // A feed is a session overlay, never a journal entry or a fabricated historical snapshot.
 export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: number, allowLocal = false) {
   if (!validMapping(book, mapping)) return null
@@ -192,7 +199,7 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
     const code = mapping[stockKey(s)]
     const q = byCode.get(code)
     const date = q && quoteDate(q, now)
-    if (!q || !date || !matchesPosition(q, s) || date < (book.quoteDate ?? book.asOf)) {
+    if (!q || !date || !matchesPosition(q, s) || date < priceFloor(book, s)) {
       local.push(code)
       return { ...s, change: undefined, dayEUR: undefined }
     }
@@ -207,6 +214,17 @@ export function markedBook(book: Book, mapping: QuoteMap, quotes: Quote[], now: 
     }
   })
   if (!dates.size || (local.length && !allowLocal)) return null
-  const sameSession = dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate)
-  return { ...book, local, stocks: sameSession ? stocks : stocks.map((s) => ({ ...s, dayEUR: undefined })) }
+  // Closing quantities don't capture intraday exposure, including a full exit.
+  // Keep each instrument's price return, but never present that as the holder's P/L.
+  const firstDate = [...dates].sort()[0]
+  const traded =
+    stocks.some((s) => s.opened && dates.has(s.opened)) ||
+    book.trades.some((t) => t.type !== 'Dividendo' && t.date >= firstDate)
+  const sameSession = !traded && dates.size === 1 && !local.length && !quotes.some((q) => q.closeDate)
+  return {
+    ...book,
+    local,
+    traded,
+    stocks: sameSession ? stocks : stocks.map((s) => ({ ...s, dayEUR: undefined })),
+  }
 }
