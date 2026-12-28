@@ -288,7 +288,6 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
           </small>
         </div>
       )}
-      {!more && <AnalystNote {...contributionNote(flow, day, driver)} />}
       <div className="holding-metrics" role="group" aria-label="Dati per posizione">
         {positionMetrics.map((key) => (
           <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
@@ -372,6 +371,7 @@ export function Positions({ book, stats, open, more }: { more?: () => void } & V
           variazione dell’ultima seduta importata.
         </p>
       )}
+      {!more && <AnalystNote {...contributionNote(flow, day, driver)} />}
     </section>
   )
 }
@@ -465,7 +465,6 @@ export function ThesisList({ book, stats, open }: View) {
         <small className="flow-hint">
           Peso sul portafoglio · gli avvisi possono riguardare qualsiasi stato.
         </small>
-        <AnalystNote {...thesisNote(matches, book.theses, filter, flag)} />
         {matches.map((s) => {
           const th = book.theses[s.id] ?? blank
           return (
@@ -487,6 +486,7 @@ export function ThesisList({ book, stats, open }: View) {
           )
         })}
         {!matches.length && <p className="empty">Nessuna tesi per questo filtro.</p>}
+        <AnalystNote {...thesisNote(matches, book.theses, filter, flag)} />
       </section>
     </>
   )
@@ -579,7 +579,6 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
           >
             Azzera scenario
           </button>
-          <AnalystNote {...riskNote(rows, sector, shock, usd, impact)} />
         </section>
         <section className="panel">
           <div className="panel-title">
@@ -601,6 +600,7 @@ export function Risk({ stats, open, initial }: View & { initial?: { sector: stri
           ))}
         </section>
       </div>
+      <AnalystNote {...riskNote(rows, sector, shock, usd, impact)} />
     </>
   )
 }
