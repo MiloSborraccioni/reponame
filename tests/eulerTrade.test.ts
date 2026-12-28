@@ -23,6 +23,25 @@ function fixture(t: TestContext) {
   return mock
 }
 
+test('Latest senza valuta: solo indicazione da catalogo, con età alla verifica e ticker nativo', async (t) => {
+  const mock = fixture(t)
+  for (const [code, ticker, age] of [
+    ['PRY.MI', 'PRY.MI', 924],
+    ['SAP.XETRA', 'SAP.DE', 1163],
+    ['ASML.AS', 'ASML.AS', 961],
+  ] as const) {
+    mock.data = { [ticker]: { ticker, timestamp: now / 1000 - age, price: 12.34 } }
+    const snapshot = await eulerLatest(code)
+    assert.equal(snapshot.ticker, ticker)
+    assert.equal(snapshot.currency, 'EUR')
+    assert.equal(snapshot.currencyConfirmed, false)
+    assert.equal(snapshot.checkedAt - snapshot.timestamp, age * 1000)
+    assert.equal(snapshot.delayed, true)
+    assert.equal(snapshot.price, 12.34)
+    assert.equal('session' in snapshot, false)
+  }
+})
+
 test('Latest rifiuta listino predefinito, identità dubbie, prezzi e timestamp non validi', async (t) => {
   const mock = fixture(t)
   const quote = { ticker: 'SAP.DE', timestamp: now / 1000, price: 1, currency: 'EUR' }
@@ -30,7 +49,10 @@ test('Latest rifiuta listino predefinito, identità dubbie, prezzi e timestamp n
   await assert.rejects(eulerLatest('SAP.XETRA'), /listino/)
   for (const patch of [
     { ticker: 'SAP' },
-    { currency: undefined },
+    { currency: null },
+    { currency: '' },
+    { currency: undefined, ticker: 'SAP.F' },
+    { currency: undefined, mic: 'XFRA' },
     { currency: 'USD' },
     { venue: 'XFRA' },
     { isin: 'US0378331005' },

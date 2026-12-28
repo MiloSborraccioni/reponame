@@ -365,8 +365,10 @@ test('Latest è esplicito, privato e separato dalla diretta anche al limite dei 
     ticker,
     isin: 'IT0004176001',
     timestamp: quote.timestamp * 1000,
+    checkedAt: Date.now(),
     price: 55.55,
     currency: 'EUR',
+    currencyConfirmed: true,
     source: 'Eulerpool · Quotes Latest',
     delayed: true,
   })

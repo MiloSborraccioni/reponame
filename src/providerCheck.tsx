@@ -29,18 +29,26 @@ async function snapshot(code: string) {
     data?.code !== code ||
     data.source !== 'Eulerpool · Quotes Latest' ||
     data.currency !== (code.endsWith('.US') ? 'USD' : 'EUR') ||
+    typeof data.currencyConfirmed !== 'boolean' ||
+    !Number.isSafeInteger(data.checkedAt) ||
+    data.checkedAt > Date.now() + 3000 ||
     !Number.isSafeInteger(data.timestamp) ||
     data.timestamp <= 0 ||
-    data.timestamp > Date.now() + 3000 ||
+    data.timestamp > data.checkedAt ||
     !Number.isFinite(data.price) ||
     data.price <= 0 ||
     typeof data.delayed !== 'boolean'
   )
     return 'Risposta non verificabile.'
   const time = new Date(data.timestamp).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })
-  const delay = data.delayed ? 'Differito o storico' : 'Latenza non certificata'
+  const seconds = Math.floor((data.checkedAt - data.timestamp) / 1000)
+  const age = `${Math.floor(seconds / 60)} min ${seconds % 60} s alla verifica`
+  const delay = data.delayed || seconds >= 900 ? 'Differito o storico' : 'Latenza non certificata'
+  const currency = data.currencyConfirmed
+    ? `${data.currency} confermata da Eulerpool`
+    : `${data.currency} da catalogo, valuta non confermata da Eulerpool`
   const price = data.price.toLocaleString('it-IT', { maximumSignificantDigits: 12 })
-  return `${data.source} · ${data.ticker} · ${data.isin} · ${price} ${data.currency} · ${time} Roma · ${delay} · Escluso dalla diretta`
+  return `${data.source} · ${data.ticker} · ${data.isin} · Prezzo indicativo: ${price} ${currency} · ${time} Roma · ${age} · ${delay} · Escluso da diretta e portafoglio`
 }
 
 function observation(code: string, q: Quote | null) {

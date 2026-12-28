@@ -229,7 +229,7 @@ export async function eulerTrade(code: string): Promise<Quote> {
   return { code, isin: item.isin, price, previous: null, timestamp, session, source: 'Eulerpool' }
 }
 
-function verifyPrint(r: Row, item: Equity, code: string, allowMissingUSD = false) {
+function verifyPrint(r: Row, item: Equity, code: string, allowMissingCurrency = false) {
   const venue = code.split('.')[1]
   // A bare ticker or even the same ISIN cannot identify a European cross-list.
   const matches = (value: unknown, ...allowed: string[]) =>
@@ -243,7 +243,7 @@ function verifyPrint(r: Row, item: Equity, code: string, allowMissingUSD = false
     !matches(r.mic, item.mic) ||
     ![r.exchange, r.venue, r.market].every((id) => matches(id, ...markets)) ||
     !matches(r.feed, ...(venue === 'US' ? ['US.SAMPLE'] : markets)) ||
-    (r.currency !== item.currency && !(allowMissingUSD && r.currency === undefined))
+    (r.currency !== item.currency && !(allowMissingCurrency && r.currency === undefined))
   )
     throw new IdentityMismatch('ISIN, ticker, sede o valuta non coerenti con il listino selezionato.')
 }
@@ -257,17 +257,19 @@ export async function eulerLatest(code: string) {
   if (!Object.hasOwn(data, item.symbol))
     throw new EulerError('Nessuna quotazione sulla sede richiesta. Eventuale listino predefinito escluso.')
   const r = row(data[item.symbol])
-  if (!r.currency) throw new EulerError('Valuta assente: impossibile verificare il listino.')
-  verifyPrint(r, item, code)
+  // Latest may omit currency. Preserve its provenance instead of treating
+  // the catalog currency as a confirmation from the market feed.
+  verifyPrint(r, item, code, true)
   const price = number(r.price)
   if (price === null || price <= 0 || price > 1e12 || estimated(r))
     throw new EulerError('Prezzo assente, stimato o non valido.')
   const seconds = number(r.timestamp)
   const timestamp = Number(seconds) * 1000
+  const checkedAt = Date.now()
   if (
     !Number.isSafeInteger(seconds) ||
     timestamp <= 0 ||
-    timestamp > Date.now() ||
+    timestamp > checkedAt ||
     (r.ts !== undefined && r.ts !== timestamp)
   )
     throw new EulerError('Timestamp non valido: attesi secondi Unix non futuri.')
@@ -276,11 +278,13 @@ export async function eulerLatest(code: string) {
     code,
     ticker: item.symbol,
     currency: item.currency,
+    currencyConfirmed: r.currency === item.currency,
     isin: item.isin,
     price,
     timestamp,
+    checkedAt,
     delayed:
-      Date.now() - timestamp >= 900000 ||
+      checkedAt - timestamp >= 900000 ||
       r.delayed === true ||
       r.isDelayed === true ||
       positive(r.delay) ||
