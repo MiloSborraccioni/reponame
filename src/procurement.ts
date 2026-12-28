@@ -7,6 +7,8 @@ export type Services = {
   eulerpool: boolean
   institutional: boolean
   lseg: boolean
+  six: boolean
+  capitalIq: boolean
   calendar: boolean
   ai: boolean
 }
@@ -15,9 +17,23 @@ export const offline: Services = {
   eulerpool: false,
   institutional: false,
   lseg: false,
+  six: false,
+  capitalIq: false,
   calendar: false,
   ai: false,
 }
+
+export const sixRequest = `Subject: SIX Web API v3 – professional trial for European equities
+
+Please provide a trial for a private, cloud-hosted web and mobile application used internally by one investment holding company. We need client certificate authentication, intradaySnapshot and endOfDayHistory via REST, using ISIN_MIC_CCY. Please confirm last trade, timestamp, best bid and ask, quality of service and five years of unadjusted daily closes and volumes for XETR, XFRA, BGEM and MTAA, including secondary listings. We require real-time or at most 15 minutes of delay on the exact venue, not a consolidated feed.
+
+Please confirm display and internal calculation rights, cloud IP restrictions, quotas and itemised costs including exchange fees. No external AI, redistribution or order execution. Please price S&P estimates and fundamentals separately to check for overlap with direct Capital IQ access.`
+
+export const capitalIqRequest = `Subject: S&P Capital IQ API v3 – Premium Financials trial
+
+We are evaluating a server-side API for a private cloud-hosted investment research application for one professional user. Please enable a trial with API username and password, token authentication and GDSP queries by ISIN for European and US equities. We need IQ_TOTAL_REV, IQ_EBITDA and IQ_NI for IQ_FY through IQ_FY-4, historical conversion to EUR and the latest fully reported annual statements.
+
+Please confirm units, scale, fiscal dates, reporting lag, restatements, sample JSON, internal display and calculation rights, cloud hosting requirements, quotas and total costs. Please quote estimates and revisions separately. No redistribution, external AI or order execution.`
 
 export const quotesRequest = `Subject: Commercial Internal Use – API trial for an investment holding company
 

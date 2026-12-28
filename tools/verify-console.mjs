@@ -14,6 +14,7 @@ for (const engine of [webkit, chromium]) {
     })
     page.setDefaultTimeout(6000)
     let privateBook = false
+    const queries = []
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.route('**/*', (route) => {
@@ -22,8 +23,48 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({ path: 'dist/index.html', contentType: 'text/html' })
       if (url === 'https://meridian.test/api/market')
         return route.fulfill({
-          json: privateBook ? { market: true, privateOpening: true } : { market: false, preview: true },
+          json: privateBook
+            ? { market: true, privateOpening: true, six: true, capitalIq: true }
+            : { market: false, preview: true },
         })
+      if (url === 'https://meridian.test/api/research') {
+        const query = route.request().postDataJSON()
+        queries.push(query)
+        const retrieved = Date.now()
+        const base = { ...query, retrieved, partial: true }
+        if (query.action === 'capitalIq')
+          return route.fulfill({
+            json: {
+              ...base,
+              currency: 'EUR',
+              unit: 'EUR · scala di prova',
+              rows: [
+                { period: 'FY', revenue: 120, ebitda: 30, netIncome: null },
+                { period: 'FY-1', revenue: 100, ebitda: 20, netIncome: 0 },
+              ],
+            },
+          })
+        if (query.mic !== 'XETR') return route.fulfill({ status: 502, json: { error: 'Sede senza licenza' } })
+        if (query.action === 'snapshot')
+          return route.fulfill({
+            json: {
+              ...base,
+              quality: 'DELAYED',
+              last: { timestamp: retrieved - 3600000, value: 43.21 },
+              bid: null,
+              ask: null,
+            },
+          })
+        return route.fulfill({
+          json: {
+            ...base,
+            bars: [
+              { date: '2026-02-09', close: 21, volume: 100 },
+              { date: '2026-02-10', close: 22, volume: 200 },
+            ],
+          },
+        })
+      }
       return route.fulfill({ status: 503, json: {} })
     })
     await page.goto('https://meridian.test/')
@@ -172,9 +213,52 @@ for (const engine of [webkit, chromium]) {
     await subscriptions.tap()
     await page.locator('.sub-monitor[open]').waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await sections.filter({ hasText: 'Mercati' }).click()
+    await page.locator('.mt-route').getByRole('button', { name: 'Fonti' }).click()
+    await page.locator('.providers button').filter({ hasText: 'S&P Capital IQ' }).click()
+    await page.getByRole('button', { name: 'Apri Titoli' }).click()
+    const isin = 'CH0012221716'
+    await page.getByPlaceholder('Es. IT0003128367').fill(isin)
+    const desk = page.locator('.research-desk')
+    await desk.locator('summary').filter({ hasText: 'SIX Web API' }).click()
+    await desk.getByLabel('Sede SIX').selectOption('XETR')
+    await desk.locator('summary').filter({ hasText: 'S&P Capital IQ' }).click()
+    assert.deepEqual(queries, [])
+    await desk.getByText('Prezzi · EUR').click()
+    await desk.getByText(/Nessuno scambio verificato/).waitFor()
+    assert.match(await desk.locator('.research-prices').innerText(), /43,21/)
+    await desk.getByText('Storico · fino a 5 anni').click()
+    await desk.getByRole('slider').waitFor()
+    await desk.getByText('Bilanci · 5 esercizi').click()
+    await desk.getByText(/5\/15 dati/).waitFor()
+    assert.match(await desk.innerText(), /\+20,00%/)
+    assert.match(await desk.locator('tbody').innerText(), /25,00%\s+—/)
+    const listing = { isin, mic: 'XETR', currency: 'EUR' }
+    assert.deepEqual(queries, [
+      { ...listing, action: 'snapshot' },
+      { ...listing, action: 'history' },
+      { isin, action: 'capitalIq' },
+    ])
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+        `Ricerca ${width}px`,
+      )
+    }
+    await desk.getByLabel('Sede SIX').selectOption('XFRA')
+    assert.equal(await desk.locator('.research-prices,.radar-chart').count(), 0)
+    await desk.getByText('Prezzi · EUR').tap()
+    await desk.getByText(/Sede senza licenza/).waitFor()
+    assert.equal(await desk.locator('table').count(), 1)
+    await page.getByPlaceholder('Es. IT0003128367').fill('CH0038863350')
+    assert.equal(await desk.locator('table,[role="alert"]').count(), 0)
+    assert.equal(queries.length, 4)
     assert.deepEqual(errors, [])
     console.log(
-      `${engine.name()}: 9 viewport, 13 sezioni, 6 serie BCE, Macro, Seduta, comandi, mappa 3D/2D, privacy, abbonamenti OK`,
+      `${engine.name()}: 9 viewport, 13 sezioni, 6 serie BCE, Macro, Seduta, comandi, mappa 3D/2D, privacy, abbonamenti, SIX e Capital IQ OK`,
     )
   } finally {
     await browser.close()

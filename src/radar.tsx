@@ -226,7 +226,7 @@ function Plot({
   )
 }
 
-function History({ main, peer }: { main: Series; peer?: Series }) {
+export function History({ main, peer }: { main: Series; peer?: Series }) {
   const [months, range] = useState(6)
   const [underwater, risk] = useState(false)
   const points = useMemo(() => trace(main.history, peer?.history, months, main.basis), [main, peer, months])

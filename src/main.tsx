@@ -583,6 +583,8 @@ function App({ first }: { first: Book }) {
             ai: a.ai === true,
             institutional: a.institutional === true,
             lseg: a.lseg === true,
+            six: a.six === true,
+            capitalIq: a.capitalIq === true,
             calendar: a.calendar === true,
           })
         })

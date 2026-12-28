@@ -12,6 +12,9 @@ import { analyze, dateLabel, fmt, stockKey, type Book, type Position } from './b
 import { Consensus } from './consensus'
 import { Liquidity } from './liquidity'
 import { Lseg } from './lseg'
+import { ResearchDesk } from './researchDesk'
+import { suggestedMic } from './sixData'
+import type { Services } from './procurement'
 import { Consob } from './consob'
 import { validIsin } from './isin'
 import { checkBook, type Listing, type Snapshot } from './topBook'
@@ -291,7 +294,7 @@ export function Instruments({
   returnLabel = 'Torna ai tuoi titoli',
 }: ExploreProps & {
   returnLabel?: string
-  sources?: { market: boolean; eulerpool: boolean }
+  sources?: Pick<Services, 'market' | 'eulerpool' | 'six' | 'capitalIq'>
   analyzeListing?: (code: string, target: 'Radar' | 'Bilanci') => void
   book: Book
   enabled: boolean
@@ -462,6 +465,15 @@ export function Instruments({
           <small className="amber">Verifica le 12 cifre e lettere, inclusa la cifra di controllo.</small>
         )}
       </section>
+      {sources && (
+        <ResearchDesk
+          key={`${position?.id}:${code}:${isin}:${sources.six}:${sources.capitalIq}`}
+          isin={valid ? isin : ''}
+          initialMic={suggestedMic(code, item ? item.mic || '' : (position?.exchange ?? ''), item?.market)}
+          six={sources.six}
+          capitalIq={sources.capitalIq}
+        />
+      )}
       {valid && (
         <Lookup
           key={`${position?.id}:${isin}:${associated}`}

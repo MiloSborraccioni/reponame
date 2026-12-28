@@ -550,7 +550,7 @@ function Explorer({
             : tab === 'Fonti'
               ? 'Piano dati'
               : tab === 'Titoli'
-                ? 'GLEIF · CONSOB · LSEG · FactSet'
+                ? 'SIX · Capital IQ · GLEIF · CONSOB · LSEG · FactSet'
                 : euler && tab === 'Opportunità'
                   ? eulerpool
                     ? 'Eulerpool · su richiesta'
