@@ -46,7 +46,7 @@ import {
 } from './book'
 import ecb from './ecb.json'
 import releases from './news.json'
-import { loadNews, loadSeries, type Check } from './macroRecovery'
+import { loadNews, loadSeries, savedNews, savedSeries, type Check } from './macroRecovery'
 import { Research } from './research'
 import { Analyst } from './analyst'
 import { Markets } from './markets'
@@ -307,9 +307,13 @@ function App({ first }: { first: Book }) {
   const [shock, setShock] = useState<{ sector: string; move: number }>()
   const [valuation, setValuation] = useState<string>()
   const [macroKey, setMacroKey] = useState<string>()
-  const [series, setSeries] = useState(ecb),
+  const [series, setSeries] = useState(() =>
+      device || location.protocol === 'file:' ? ecb : savedSeries(ecb),
+    ),
     [status, setStatus] = useState('Archivio locale')
-  const [news, setNews] = useState(releases)
+  const [news, setNews] = useState(() =>
+    device || location.protocol === 'file:' ? releases : savedNews(releases),
+  )
   const [seriesChecks, setSeriesChecks] = useState<Check[]>([])
   const [pressChecks, setPressChecks] = useState<Check[]>([])
   const refreshing = useRef(false)
@@ -459,11 +463,10 @@ function App({ first }: { first: Book }) {
             setPressChecks(checks)
             return checks
           }),
-          loadSeries(series).then(({ data, checks }) => {
+          loadSeries(series, ({ data, checks }) => {
             setSeries(data)
             setSeriesChecks(checks)
-            return checks
-          }),
+          }).then(({ checks }) => checks),
         ])
         const archived = results.flat().filter((c) => c.via === 'Archivio').length
         const time = new Date().toLocaleTimeString('it-IT', {

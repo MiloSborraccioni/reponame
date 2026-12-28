@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChartNoAxesColumn, ExternalLink, RefreshCw } from 'lucide-react'
 import type { EurostatData } from './eurostatData'
 import economy from './economy.json'
-import { loadEconomy, type Check } from './macroRecovery'
+import { loadEconomy, savedEconomy, type Check } from './macroRecovery'
 import { AnalystNote, type Note } from './analystNote'
 import './eurostat.css'
 
@@ -184,7 +184,7 @@ export function SourceChecks({ checks }: { checks: Check[] }) {
 }
 
 export function Eurostat({ refreshId = 0 }: { refreshId?: number }) {
-  const [data, setData] = useState<EurostatData>(economy)
+  const [data, setData] = useState<EurostatData>(() => savedEconomy(economy))
   const [checks, report] = useState<Check[]>([])
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)

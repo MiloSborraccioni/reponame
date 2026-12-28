@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser'
-import { downloadSeries, series } from '../src/ecbSeries.ts'
+import { downloadSeries, series, validPoint } from '../src/ecbSeries.ts'
 
 // Snapshot generation requires every source. The interactive dashboard can
 // retain the last dated readings for individual sources that failed.
@@ -9,9 +9,47 @@ async function collect(requests, partial) {
   return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
 }
 
+// One independent ECB distribution for all three daily reference rates.
+// Never fill a hole in a series with a point from another publication.
+export function referenceRates(xml) {
+  const doc = new XMLParser({ processEntities: false, ignoreAttributes: false, removeNSPrefix: true }).parse(
+    xml,
+  )
+  const days = doc.Envelope?.Cube?.Cube
+  if (!Array.isArray(days)) return []
+  return series
+    .filter(([, key]) => key.startsWith('EXR/'))
+    .flatMap(([name, key, unit]) => {
+      const points = days
+        .flatMap((day) => {
+          const rows = [day.Cube].flat().filter((r) => r?.['@_currency'] === unit)
+          const p = { date: day['@_time'], value: Number(rows[0]?.['@_rate']) }
+          return rows.length === 1 && p.date?.length === 10 && validPoint(p, unit) ? [p] : []
+        })
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-60)
+      if (points.length < 2 || new Set(points.map((p) => p.date)).size !== points.length) return []
+      return [{ name, key, unit, points, channel: 'eurofxref' }]
+    })
+}
+async function exchangeRates() {
+  const res = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
+  })
+  return res.ok ? referenceRates(await res.text()) : []
+}
 export function readSeries(partial = false) {
+  const rates = partial ? exchangeRates().catch(() => []) : Promise.resolve([])
   return collect(
-    series.map((meta) => downloadSeries(meta, partial ? 7000 : 30000)),
+    series.map(async (meta) => {
+      const fx = partial && meta[1].startsWith('EXR/')
+      if (fx) {
+        const result = (await rates).find((s) => s.key === meta[1])
+        if (result) return result
+      }
+      return downloadSeries(meta, partial ? (fx ? 5000 : 8000) : 30000)
+    }),
     partial,
   )
 }
