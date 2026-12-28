@@ -43,7 +43,7 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
-import { loadOpening } from './opening'
+import { startPortfolio, storageKey as webKey } from './opening'
 import { useQuotes } from './quotes'
 import { device, deviceRefresh } from './ios'
 import { sample, exchange } from './sample'
@@ -77,7 +77,7 @@ const icons = [
 const navigation = [0, 1, 7, 4, 2, 3, 5, 6, 8]
 type Dialog = 'Cerca' | 'Dati' | 'Dossier' | 'Operazione' | 'Avvisi' | 'Metodo' | 'Menu' | null
 const localSource = document.querySelector('meta[name="local-import"]')?.getAttribute('content')
-const storageKey = localSource ? 'meridian.private.v1' : 'meridian.v1'
+const storageKey = localSource ? 'meridian.private.v1' : webKey
 let failed = false
 function initial(): Book {
   try {
@@ -127,8 +127,89 @@ function Tape({ series, go }: { series: typeof ecb; go: () => void }) {
     </div>
   )
 }
-function App() {
-  const [book, setBook] = useState(initial),
+function Launch() {
+  const [book, ready] = useState<Book | undefined>(() =>
+    device || localSource || location.protocol === 'file:' ? initial() : undefined,
+  )
+  const [error, fail] = useState('')
+  const [attempt, retry] = useState(0)
+  const [importing, edit] = useState(false)
+  useEffect(() => {
+    if (book) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+    let active = true
+    fail('')
+    void Promise.resolve()
+      .then(() => startPortfolio(localStorage, controller.signal))
+      .then((next) => {
+        if (active) ready(next ?? initial())
+      })
+      .catch((e) => {
+        if (active)
+          fail(
+            e instanceof SyntaxError || (e instanceof DOMException && !controller.signal.aborted)
+              ? 'Archivio non leggibile o memoria piena. Non cancellare i dati del dispositivo.'
+              : controller.signal.aborted || e instanceof TypeError
+                ? 'Connessione non disponibile. Riapri Meridian online e riprova.'
+                : e.message,
+          )
+      })
+      .finally(() => clearTimeout(timer))
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [attempt, book])
+  if (book) return <App first={book} />
+  return (
+    <main className="wrap launch">
+      <Radar size={38} />
+      <h1>Meridian</h1>
+      {error ? (
+        <>
+          <p role="alert">{error}</p>
+          <button className="primary" onClick={() => retry(attempt + 1)}>
+            Riprova
+          </button>
+          <button className="secondary" onClick={() => edit(true)}>
+            Importa CSV
+          </button>
+          {importing && (
+            <Modal title="Importa CSV" onClose={() => edit(false)}>
+              <DataForm
+                importOnly
+                fx={exchange}
+                book={makeBook([], exchange.value, exchange.date, '', true)}
+                commit={(next) => {
+                  if (next.demo || !next.stocks.length) return
+                  try {
+                    const raw = localStorage.getItem(webKey)
+                    if (raw) {
+                      if (JSON.parse(raw)?.demo !== true) throw Error()
+                      localStorage.setItem('meridian.demo.backup', raw)
+                    }
+                    localStorage.setItem(webKey, JSON.stringify(next))
+                    ready(next)
+                  } catch {
+                    edit(false)
+                    fail('Importazione sospesa: archivio già presente o memoria non disponibile.')
+                  }
+                }}
+              />
+            </Modal>
+          )}
+        </>
+      ) : (
+        <p role="status">Apertura del portafoglio…</p>
+      )}
+    </main>
+  )
+}
+
+function App({ first }: { first: Book }) {
+  const [book, setBook] = useState(first),
     [page, setPage] = useState(0)
   const [dialog, show] = useState<Dialog>(null),
     [symbol, setSymbol] = useState(''),
@@ -142,9 +223,6 @@ function App() {
   const [news, setNews] = useState(releases)
   const [access, setAccess] = useState(offline)
   const [privateOpening, allowOpening] = useState(false)
-  const [opening, setOpening] = useState<Book>()
-  const [openingFailed, setOpeningFailed] = useState(false)
-  const [attempt, retry] = useState(0)
   const feed = useQuotes(book, access.market)
   const visibleBook = feed.marked ?? book
   const stats = useMemo(() => analyze(visibleBook), [visibleBook])
@@ -191,13 +269,17 @@ function App() {
     try {
       const data = device
         ? await deviceRefresh()
-        : await fetch('/api/macro', { signal: AbortSignal.timeout(25000) }).then((res) => res.json())
+        : await fetch('/api/macro', {
+            signal: AbortSignal.timeout(25000),
+          }).then((res) => res.json())
       const valid =
         Array.isArray(data.series) &&
         ecb.every((s, i) => s.key === data.series[i]?.key && data.series[i].points?.length > 1)
       if (valid) setSeries(data.series)
       if (data.news?.length) setNews(data.news)
-      const time = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })
+      const time = new Date().toLocaleTimeString('it-IT', {
+        timeZone: 'Europe/Rome',
+      })
       const changed =
         JSON.stringify(series) !== JSON.stringify(data.series) ||
         JSON.stringify(news) !== JSON.stringify(data.news)
@@ -213,30 +295,6 @@ function App() {
   const backgroundRefresh = useEffectEvent(() => {
     if (status !== 'Aggiornamento…') void refresh()
   })
-  useEffect(() => {
-    if (!privateOpening || !book.demo || device || localSource) return
-    const controller = new AbortController()
-    setOpeningFailed(false)
-    void loadOpening(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-      .then((next) => {
-        if (!controller.signal.aborted) setOpening(next)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setOpeningFailed(true)
-      })
-    return () => controller.abort()
-  }, [privateOpening, book.demo, attempt])
-  // Never replace an existing archive, including an edited demo, or a form in progress.
-  useEffect(() => {
-    if (!opening || dialog || !book.demo || problem) return
-    try {
-      if (localStorage.getItem(storageKey) !== null) return
-      localStorage.setItem(storageKey, JSON.stringify(opening))
-      setBook(opening)
-    } catch {
-      setProblem(true)
-    }
-  }, [opening, book.demo, dialog, problem])
   useEffect(() => {
     if (location.protocol === 'file:') return
     let checked = 0
@@ -354,27 +412,7 @@ function App() {
         {problem && (
           <p className="error">Archivio locale non disponibile. Esporta i dati prima di chiudere.</p>
         )}
-        {book.demo && opening && (
-          <button
-            className="secondary origin-note"
-            onClick={() => {
-              if (
-                window.confirm(
-                  'Sostituire la demo e le eventuali modifiche locali alla demo con le posizioni delle foto?',
-                )
-              )
-                commit(opening)
-            }}
-          >
-            Carica le {opening.stocks.length} posizioni dalle foto
-          </button>
-        )}
-        {book.demo && openingFailed && (
-          <button className="secondary origin-note" onClick={() => retry(attempt + 1)}>
-            Foto non caricate · Riprova
-          </button>
-        )}
-        {book.fromPhoto && !book.quoteDate && (page === 0 || page === 1) && (
+        {book.fromPhoto && !book.quoteDate && !feed.marked && (page === 0 || page === 1) && (
           <details className="origin-note">
             <summary>Da foto · prezzi senza data, non in tempo reale</summary>
             Verifica sedi e valute: le due quotazioni in USD sono presunte. Cambio BCE del{' '}
@@ -486,7 +524,9 @@ function App() {
               research={() => search(book.demo ? undefined : chosen)}
             />
           )}
-          {dialog === 'Dati' && <DataForm {...props} fx={series[0].points.at(-1)!} />}
+          {dialog === 'Dati' && (
+            <DataForm {...props} privateOpening={privateOpening} fx={series[0].points.at(-1)!} />
+          )}
           {dialog === 'Operazione' && <TradeForm {...props} initial={chosen?.id} />}
           {dialog === 'Avvisi' && <Alerts {...view} />}
           {dialog === 'Menu' && (
@@ -555,8 +595,11 @@ function App() {
                   </p>
                   <p>
                     <b>iPhone.</b> In Safari scegli Condividi → Aggiungi alla schermata Home → Apri come app
-                    web. Importa i dati dall’icona di Meridian: Safari e l’app possono avere archivi separati.
+                    web. Safari e l’app possono avere archivi separati. Le modifiche restano sul dispositivo.
                   </p>
+                  <button className="secondary" onClick={() => location.reload()}>
+                    Ricarica l’app
+                  </button>
                 </>
               )}
               <button className="secondary" onClick={() => show('Dati')}>
@@ -569,7 +612,7 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<Launch />)
 if (import.meta.env.PROD && !localSource && location.protocol !== 'file:' && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js').catch(() => {})
 }

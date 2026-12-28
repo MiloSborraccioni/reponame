@@ -181,7 +181,8 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
     if (focus) setTab('Titoli')
   }, [focus])
   const [venue, setVenue] = useState('MI')
-  const [rows, setRows] = useState<Candidate[]>(enabled ? [] : demo)
+  const examples = !enabled && book.demo
+  const [rows, setRows] = useState<Candidate[]>(examples ? demo : [])
   const [filter, search] = useState(''),
     [maxPE, limit] = useState(''),
     [minYield, income] = useState('')
@@ -203,7 +204,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
       ]
     : demo.map((r) => r.code)
   const [symbol, setSymbol] = useState(codes[0] ?? '')
-  const [report, show] = useState<Report | undefined>(enabled ? undefined : exampleReport(demo[0]))
+  const [report, show] = useState<Report | undefined>(examples ? exampleReport(demo[0]) : undefined)
   function toggle(code: string) {
     const next = saved.includes(code) ? saved.filter((item) => item !== code) : [...saved, code]
     save(next)
@@ -274,7 +275,9 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
               ? 'GLEIF · CONSOB · LSEG · FactSet'
               : enabled
                 ? 'EODHD · richieste a consumo'
-                : 'Esempi simulati · nessun dato di mercato'}
+                : examples
+                  ? 'Esempi simulati · nessun dato di mercato'
+                  : 'EODHD non configurato'}
         </small>
       </div>
       {tab === 'Titoli' && (
@@ -289,13 +292,30 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
         />
       )}
       {tab === 'Fonti' && <Sources book={book} services={services} />}
-      {!enabled && tab !== 'Titoli' && tab !== 'Fonti' && (
+      {!enabled && !examples && (tab === 'Opportunità' || tab === 'Bilanci') && (
+        <section className="panel pad source-plan">
+          <h2>{tab} · EODHD</h2>
+          <p>
+            {tab === 'Bilanci'
+              ? 'I bilanci richiedono Fundamentals.'
+              : 'La selezione per multipli richiede Screener.'}{' '}
+            Puoi già cercare società e consultare i tuoi titoli.
+          </p>
+          <button className="secondary" onClick={() => setTab('Titoli')}>
+            I miei titoli
+          </button>
+          <button className="secondary" onClick={() => setTab('Fonti')}>
+            Dati Premium
+          </button>
+        </section>
+      )}
+      {examples && tab !== 'Titoli' && tab !== 'Fonti' && (
         <p>
           Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
           esempio sono fittizi e separati dal portafoglio.
         </p>
       )}
-      {(tab === 'Opportunità' || tab === 'Bilanci') && saved.length > 0 && (
+      {(enabled || examples) && (tab === 'Opportunità' || tab === 'Bilanci') && saved.length > 0 && (
         <div className="watchlist">
           <Bookmark size={15} />{' '}
           {saved.map((c) => (
@@ -315,7 +335,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
           {error}
         </p>
       )}
-      {tab === 'Opportunità' && (
+      {(enabled || examples) && tab === 'Opportunità' && (
         <section className="panel pad">
           <div className="panel-title">
             <h2>Ricerca azionaria</h2>
@@ -449,7 +469,7 @@ function Explorer({ services, book, feed, commit, focus, search: find, clear }: 
           </small>
         </section>
       )}
-      {tab === 'Bilanci' && (
+      {(enabled || examples) && tab === 'Bilanci' && (
         <>
           <div className="market-query">
             {enabled ? (

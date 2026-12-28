@@ -22,6 +22,7 @@ import { Logo } from './visuals'
 import { sample } from './sample'
 import type { exchange } from './sample'
 import { device, nativeAction } from './ios'
+import { loadOpening, storageKey } from './opening'
 
 export function Modal({
   title,
@@ -85,7 +86,95 @@ function Num({ label, value, change }: { label: string; value: string; change: (
     </label>
   )
 }
-export function DataForm({ book, commit, fx }: { fx: typeof exchange } & Props) {
+function PhotoRestore({ commit }: Pick<Props, 'commit'>) {
+  const [snapshot, preview] = useState<Book>()
+  const [error, warn] = useState('')
+  const [busy, wait] = useState(false)
+  async function check() {
+    warn('')
+    wait(true)
+    try {
+      const next = await loadOpening(AbortSignal.timeout(15000))
+      if (!next) throw Error()
+      preview(next)
+    } catch {
+      warn('Copia non disponibile. Verifica la connessione e l’accesso privato.')
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <details className="origin-note">
+      <summary>Posizioni originali dalle foto</summary>
+      {snapshot ? (
+        <>
+          <p>
+            {snapshot.stocks.length} titoli · {snapshot.stocks.map((s) => s.symbol).join(', ')}. Prezzi senza
+            data.
+          </p>
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => {
+              if (
+                !window.confirm(
+                  'Sostituire posizioni, tesi, diario e storico con la copia delle foto? Verrà salvato un backup locale dell’ultimo archivio.',
+                )
+              )
+                return
+              try {
+                const raw = localStorage.getItem(storageKey)
+                if (raw) localStorage.setItem('meridian.restore.backup', raw)
+                commit(snapshot)
+              } catch {
+                warn('Backup non riuscito. Archivio invariato.')
+              }
+            }}
+          >
+            Ripristina posizioni originali
+          </button>
+        </>
+      ) : (
+        <button className="secondary" type="button" disabled={busy} onClick={check}>
+          {busy ? 'Caricamento…' : 'Mostra anteprima'}
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </details>
+  )
+}
+function Backups() {
+  return ['demo', 'restore'].map((kind) => {
+    try {
+      const raw = localStorage.getItem(`meridian.${kind}.backup`)
+      return (
+        raw && (
+          <button
+            key={kind}
+            type="button"
+            className="secondary"
+            onClick={() => saveFile(`meridian-${kind}.json`, raw)}
+          >
+            <Download /> {kind === 'demo' ? 'Demo precedente' : 'Archivio prima del ripristino'} · JSON
+          </button>
+        )
+      )
+    } catch {
+      return null
+    }
+  })
+}
+export function DataForm({
+  book,
+  commit,
+  fx,
+  privateOpening,
+  importOnly,
+}: {
+  fx: typeof exchange
+  privateOpening?: boolean
+  importOnly?: boolean
+} & Props) {
   const [tab, setTab] = useState(book.demo ? 'Importa' : 'Quotazioni')
   const [stocks, setStocks] = useState<Stock[]>()
   const [prices, setPrices] = useState(book.stocks.map((s) => String(s.price)))
@@ -135,26 +224,29 @@ export function DataForm({ book, commit, fx }: { fx: typeof exchange } & Props) 
   }
   return (
     <form onSubmit={submit}>
-      <div className="tabs">
-        {['Importa', 'Quotazioni', 'Esporta'].map((k) => (
-          <button
-            type="button"
-            key={k}
-            className={tab === k ? 'selected' : ''}
-            onClick={() => {
-              setTab(k)
-              setError('')
-              setConfirm(false)
-            }}
-          >
-            {k}
-          </button>
-        ))}
-      </div>
+      {privateOpening && <PhotoRestore commit={commit} />}
+      {!importOnly && (
+        <div className="tabs">
+          {['Importa', 'Quotazioni', 'Esporta'].map((k) => (
+            <button
+              type="button"
+              key={k}
+              className={tab === k ? 'selected' : ''}
+              onClick={() => {
+                setTab(k)
+                setError('')
+                setConfirm(false)
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
       {tab === 'Esporta' ? (
         <>
           <p>
-            I dati restano sul dispositivo. Esporta prima di cancellare i dati o cambiare dispositivo.
+            Le modifiche restano sul dispositivo. Esporta prima di cancellare i dati o cambiare dispositivo.
             Conserva i file in un luogo protetto.
           </p>
           <button
@@ -171,7 +263,8 @@ export function DataForm({ book, commit, fx }: { fx: typeof exchange } & Props) 
           >
             <Download /> Archivio JSON per consultazione
           </button>
-          {!book.demo && (
+          {privateOpening && <Backups />}
+          {!book.demo && !privateOpening && !book.fromPhoto && (
             <>
               <label className="check">
                 <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />{' '}

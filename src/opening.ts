@@ -1,13 +1,50 @@
-import { makeBook, readCSV } from './book.ts'
+import { makeBook, readCSV, type Book } from './book.ts'
 
-export async function loadOpening(signal: AbortSignal) {
+export const storageKey = 'meridian.v1'
+
+// Never replace a real archive. The private copy is only a starting point, not a sync source.
+export async function startPortfolio(storage: Pick<Storage, 'getItem' | 'setItem'>, signal: AbortSignal) {
+  function stored() {
+    const raw = storage.getItem(storageKey)
+    if (!raw) return
+    const book: Book = JSON.parse(raw)
+    if (!Array.isArray(book?.stocks) || typeof book.demo !== 'boolean')
+      throw Error('Archivio locale non riconosciuto')
+    return { raw, book }
+  }
+  const saved = stored()
+  if (saved && !saved.book.demo) return saved.book
+  const snapshot = await loadOpening(signal)
+  if (!snapshot) return
+  signal.throwIfAborted()
+  // Re-read after the download: another tab may have saved a real book.
+  const current = stored()
+  if (current && !current.book.demo) return current.book
+  if (current) storage.setItem('meridian.demo.backup', current.raw)
+  storage.setItem(storageKey, JSON.stringify(snapshot))
+  return snapshot
+}
+
+export async function loadOpening(signal: AbortSignal): Promise<Book | undefined> {
+  const access = await fetch('/api/market', {
+    cache: 'no-store',
+    mode: 'same-origin',
+    signal,
+  })
+  if (!access.ok || !access.headers.get('content-type')?.includes('application/json'))
+    throw Error('Riapri Meridian online e accedi al tuo account.')
+  const viewer = await access.json()
+  if (viewer.preview === true) return
+  if (viewer.privateOpening !== true)
+    throw Error('Accesso privato non verificato. Riapri Meridian dal sito pubblicato e accedi di nuovo.')
   const response = await fetch('/__cursor/assets/opening.json', {
     cache: 'no-store',
     credentials: 'same-origin',
-    redirect: 'error',
+    mode: 'same-origin',
     signal,
   })
-  if (!response.ok) throw Error('Copia iniziale non disponibile')
+  if (!response.ok || response.headers.get('content-type')?.includes('text/html'))
+    throw Error('Copia delle foto non disponibile. Controlla la pubblicazione privata o importa un CSV.')
   const { csv, fx, fxDate } = await response.json()
   if (
     typeof csv !== 'string' ||

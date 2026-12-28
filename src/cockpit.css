@@ -5,6 +5,17 @@
   font-weight: 100 900;
   src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
 }
+.launch {
+  min-height: 90dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 18px;
+}
+.launch > svg {
+  color: var(--cyan);
+}
 .origin-note {
   margin-bottom: 12px;
   font-size: 13px;
