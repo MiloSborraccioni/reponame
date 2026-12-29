@@ -148,7 +148,7 @@ export function Positions({
     ? positionColumns.filter((key) => key !== 'quantity' && key !== 'cost' && key !== 'ret')
     : positionColumns
   const query = term.trim().toLowerCase()
-  // Only overlay the two session columns; never reprice an archived holding.
+  // Session rows include the verified valuation and the separate daily return.
   const rows = session?.stats.rows ?? stats.rows
   const matching = rows.filter(
     (s) => (sector === 'Tutti' || sector === s.sector) && `${s.name} ${s.id}`.toLowerCase().includes(query),
@@ -254,8 +254,8 @@ export function Positions({
       {session && !book.demo && session.moves.size > 0 && (
         <p className="caption">
           1G · {session.kind} · {session.date ? dateLabel(session.date) : 'date diverse, senza totale'} ·{' '}
-          {session.moves.size}/{rows.length} titoli. Le variazioni sono indipendenti dai prezzi del
-          controvalore. Per le fonti apri Seduta.
+          {session.moves.size}/{rows.length} titoli. Il prezzo può essere aggiornato anche se manca la
+          chiusura precedente per il calcolo di 1G. Per le fonti apri Seduta.
         </p>
       )}
       {!more && (

@@ -542,7 +542,11 @@ export function PortfolioChart({
     : !marked
       ? 'Valore di archivio'
       : marked === rows.length
-        ? 'Valore intraday'
+        ? rows.every((s) => s.marketMark?.closeDate)
+          ? 'Valore di chiusura'
+          : rows.some((s) => s.marketMark?.closeDate)
+            ? 'Intraday e chiusure'
+            : 'Valore intraday'
         : 'Stima mista'
   const base = simulated ? data[0].value : basis
   const gain = simulated ? nav - base : pl

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { dateLabel, fmt, pct, signed, tone, type Analysis, type Book } from './book'
-import { feedIdentity, freshFx, intradayLimit, validCode, venues } from './market'
+import { feedIdentity, freshFx, intradayLimit, validCode, validMapping, venues } from './market'
 import { regularTime } from './marketHours'
 import { recoverSession } from './sessionRecovery'
 import { paceAnalysis } from './marketData'
 import type { Quotes } from './quotes'
-import { conflictingIsins, sessionReport, withSession, type SessionData } from './session'
+import { conflictingIsins, sessionDates, sessionReport, withSession, type SessionData } from './session'
+import { dueClosures, portfolioPrices } from './portfolioPrices'
 import { officialSource, type OfficialPrice } from './official'
 
 export function useSession(
@@ -18,12 +19,16 @@ export function useSession(
   six: boolean,
 ) {
   const enabled = eod || euler || privateAccess || six
-  const [snapshot, setSnapshot] = useState<SessionData>({ bars: {}, ticks: [] })
+  const [stored, setSnapshot] = useState<SessionData & { identity: string }>()
   const [busy, setBusy] = useState(false)
   const [issue, report] = useState('')
   const [, tick] = useState(0)
   const pending = useRef<AbortController | null>(null)
-  // This is a one-off, explicitly confirmed list, not the automatic feed.
+  const automatic = feed.active?.afterHours === true && feed.active.intraday === true && eod
+  const attempts = useRef(new Map<string, number>())
+  const paused = useRef(false)
+  const automaticRequest = useRef<AbortController | null>(null)
+  // One-off checks may include more listings than the authorised feed.
   const mapping = { ...feed.mapping, ...feed.active?.mapping }
   const codes = Object.values(mapping).filter((c) => validCode(c) && !feed.blocked.includes(c))
   const unique = codes.filter((c) => codes.indexOf(c) === codes.lastIndexOf(c))
@@ -36,9 +41,14 @@ export function useSession(
     privateAccess,
     mapping,
     feed.changed,
+    feed.active?.mapping,
+    automatic,
   ])
+  const snapshot: SessionData = stored?.identity === identity ? stored : { bars: {}, ticks: [] }
   useEffect(() => {
-    setSnapshot({ bars: {}, ticks: [] })
+    setSnapshot(undefined)
+    attempts.current.clear()
+    paused.current = false
     report('')
     setBusy(false)
     return () => {
@@ -50,6 +60,8 @@ export function useSession(
   const data = { ...snapshot, ticks: [...snapshot.ticks, ...feed.quotes] }
   const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
   const result = sessionReport(book, stats, checked, data, now, feed.fx)
+  const valuation = stored?.identity === identity ? portfolioPrices(book, result, feed.active, checked) : null
+  const positions = valuation?.stats ?? stats
   useEffect(() => {
     if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length && !snapshot.fx && !snapshot.official)
       return
@@ -79,7 +91,7 @@ export function useSession(
   const hasUsd = stats.rows.some((s) => s.currency === 'USD')
   const needFx = eod && hasUsd && !feed.fx
   async function load(
-    mode: 'all' | 'missing' | 'official' = 'all',
+    mode: 'all' | 'missing' | 'official' | 'auto' = 'all',
     assist?: {
       ids: string[]
       signal: AbortSignal
@@ -88,38 +100,65 @@ export function useSession(
     },
   ) {
     if (!canLoad || pending.current) return
+    const auto = mode === 'auto'
+    const allowed = feed.active?.mapping
+    if (auto && (!automatic || !allowed || !feed.authorized() || paused.current)) return
+    const due = auto && allowed ? dueClosures(allowed, result, attempts.current, Date.now()) : []
+    const missingFx = needFx && !result.conversion && !result.closingFx
+    const requestFx = auto
+      ? missingFx &&
+        allowed &&
+        !regularTime('USD.US', Date.now()) &&
+        Object.values(allowed).some((c) => c.endsWith('.US')) &&
+        Date.now() - (attempts.current.get('fx') ?? 0) >= 30 * 60000
+      : mode !== 'official' && (mode === 'all' ? needFx : missingFx)
+    if (auto && !due.length && !requestFx) return
+    if (!auto && !assist) paused.current = false
     const controller = new AbortController()
     pending.current = controller
+    if (auto) automaticRequest.current = controller
     const signal = assist ? AbortSignal.any([controller.signal, assist.signal]) : controller.signal
     if (assist) paceAnalysis(signal, assist.progress)
+    if (auto) paceAnalysis(signal, report)
     setBusy(true)
     report('')
     const onlyOfficial = mode === 'official'
-    const wanted = assist
-      ? assist.ids
-          .map((id) => checked[id])
-          .filter((code) => eligible.includes(code))
-          .slice(0, 15)
-      : onlyOfficial
-        ? batch.filter(officialSource)
-        : mode === 'missing'
-          ? incomplete
-          : batch
+    const wanted = auto
+      ? due
+      : assist
+        ? assist.ids
+            .map((id) => checked[id])
+            .filter((code) => eligible.includes(code))
+            .slice(0, 15)
+        : onlyOfficial
+          ? batch.filter(officialSource)
+          : mode === 'missing'
+            ? incomplete
+            : batch
     const positions = new Map(
       stats.rows.filter((s) => wanted.includes(checked[s.id])).map((s) => [checked[s.id], s]),
     )
     try {
-      if (!wanted.length || signal.aborted) return
+      if ((!wanted.length && !requestFx) || signal.aborted) return
+      if (auto) {
+        const at = Date.now()
+        for (const code of wanted) attempts.current.set(`${code}:${sessionDates(code, at).date}`, at)
+        if (requestFx) attempts.current.set('fx', at)
+      }
       const latest = await recoverSession({
         positions,
         eod: eod && !onlyOfficial,
         euler: euler && !onlyOfficial,
-        six: six && !onlyOfficial,
+        six: six && !onlyOfficial && !auto,
+        automatic: auto,
         ticks: feed.quotes,
-        needFx: !onlyOfficial && needFx && (mode === 'all' || !result.conversion),
+        needFx: !!requestFx,
+        allowClosingFx: true,
         signal,
       })
       if (signal.aborted) return
+      if (latest.fx) attempts.current.delete('fx')
+      if (latest.stopped) paused.current = true
       // Compare before replacing anything: a sparse update could otherwise
       // overwrite the only observation carrying the previous ISIN.
       const conflicts = new Set(latest.conflicts)
@@ -160,6 +199,7 @@ export function useSession(
           ),
         ],
         fx: latest.fx ?? snapshot.fx,
+        closingFx: latest.closingFx ?? snapshot.closingFx,
         issues: {
           ...snapshot.issues,
           ...Object.fromEntries(wanted.map((code) => [code, latest.issues[code] ?? ''])),
@@ -179,6 +219,14 @@ export function useSession(
         // A free-only refresh supplements a verified subscription series.
         // Do not replace it with a different closing convention.
         const move = result.moves.get(row.id)
+        const standalone = result.standalone.get(row.id)
+        if (
+          standalone?.closeDate &&
+          !updated.moves.has(row.id) &&
+          !updated.standalone.has(row.id) &&
+          snapshot.bars[code]
+        )
+          merged.bars[code] = snapshot.bars[code]
         if (
           move &&
           snapshot.bars[code] &&
@@ -186,7 +234,7 @@ export function useSession(
         )
           merged.bars[code] = snapshot.bars[code]
       }
-      setSnapshot(merged)
+      setSnapshot({ ...merged, identity })
       report(latest.issue)
       assist?.receive(
         sessionReport(
@@ -201,15 +249,63 @@ export function useSession(
     } catch {
       if (!signal.aborted) report('Recupero interrotto. Riprova dalla seduta.')
     } finally {
+      if (automaticRequest.current === controller) automaticRequest.current = null
       if (pending.current === controller) {
         pending.current = null
         setBusy(false)
       }
     }
   }
+  const refreshClosed = useEffectEvent(() => {
+    if (document.hidden || !navigator.onLine) {
+      if (automaticRequest.current) {
+        automaticRequest.current.abort()
+        attempts.current.clear()
+      }
+      return
+    }
+    void load('auto')
+  })
+  useEffect(() => {
+    if (!automatic || !canLoad) return
+    const run = () => refreshClosed()
+    const initial = setTimeout(run, 0)
+    const timer = setInterval(run, 30000)
+    window.addEventListener('online', run)
+    window.addEventListener('offline', run)
+    window.addEventListener('focus', run)
+    document.addEventListener('visibilitychange', run)
+    return () => {
+      clearTimeout(initial)
+      clearInterval(timer)
+      window.removeEventListener('online', run)
+      window.removeEventListener('offline', run)
+      window.removeEventListener('focus', run)
+      document.removeEventListener('visibilitychange', run)
+      automaticRequest.current?.abort()
+    }
+  }, [identity, automatic, canLoad])
+  const selection = feed.active?.mapping ?? checked
+  const canActivate = eod && canLoad && !feed.blocked.length && validMapping(book, selection, true)
+  function activate() {
+    if (!canActivate) return
+    const names = Object.values(selection).join(', ')
+    const mixed = feed.active?.allowLocal ?? !feed.active
+    if (
+      window.confirm(
+        `Attivare i prezzi automatici su questo dispositivo per ${names}? Verifica listini e valute.\n\nIn primo piano: diretta EODHD e dati al minuto ogni 2 minuti se necessario. A mercati chiusi: Eulerpool, EODHD e listini ufficiali, con EUR/USD se necessario. Possibile consumo di crediti. Riprovo le chiusure mancanti ogni 30 minuti.\n\n${mixed ? 'Per i titoli scoperti uso i prezzi di archivio e segnalo il totale misto.' : 'Se manca un prezzo mantengo tutto il portafoglio in archivio.'} Disattiva da Mercati → Quotazioni.`,
+      )
+    )
+      feed.configure(selection, mixed, true)
+  }
   return {
     ...result,
-    stats: withSession(stats, result),
+    valuation,
+    automatic,
+    canActivate,
+    activate,
+    paused: paused.current,
+    stats: withSession(positions, result),
     sources: [...exchanges, euler && 'Eulerpool', eod && 'EODHD', six && 'SIX'].filter(Boolean).join(' + '),
     six,
     exchanges,
@@ -222,7 +318,7 @@ export function useSession(
         Number(euler) +
         (regularTime(code, now) ? Number(eod) * 2 + Number(euler) : 0) +
         (six && !code.endsWith('.US') ? (regularTime(code, now) ? 2 : 1) : 0),
-      Number(needFx),
+      Number(needFx) * 2,
     ),
     attempted: !!snapshot.issues,
     incomplete,
@@ -241,7 +337,7 @@ export function useSession(
       .filter(Boolean)
       .join(' '),
     load,
-    positions: stats.rows,
+    positions: positions.rows,
     active: !!feed.active,
     demo: book.demo,
     enabled,
@@ -328,7 +424,8 @@ export function SessionPanel({
         <>
           <p>
             Rispetto alla chiusura precedente. Scambi entro 15 minuti a mercato aperto, chiusure confermate a
-            mercato chiuso. Il controvalore non viene modificato.
+            mercato chiuso. Le quotazioni verificate aggiornano il controvalore, senza scrivere nel registro.
+            Le aste senza scambi non valorizzano i titoli.
           </p>
           {s.partial && (
             <strong>
@@ -359,6 +456,11 @@ export function SessionPanel({
               {new Date(s.conversion.timestamp).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma
             </small>
           )}
+          {s.hasUsd && s.closingFx && (
+            <small>
+              EUR/USD {fmt(s.closingFx.rate, 5)} · chiusura EODHD del {dateLabel(s.closingFx.date)}
+            </small>
+          )}
           {s.canLoad && (
             <details open={s.amount === null || undefined}>
               <summary>Recupera seduta · {s.sources}</summary>
@@ -366,7 +468,9 @@ export function SessionPanel({
               <small>
                 Solo questi codici{s.needFx ? ' e il cambio EUR/USD' : ''}.{' '}
                 {s.maxRequests > 0 && `Fino a ${s.maxRequests} richieste agli abbonamenti. `}
-                Nessun rinnovo automatico.
+                {s.automatic
+                  ? 'Chiusure automatiche attive sui codici autorizzati.'
+                  : 'Nessun rinnovo automatico.'}
               </small>
               {s.six && (
                 <p>
@@ -388,7 +492,7 @@ export function SessionPanel({
                   Aggiorna solo listini gratuiti
                 </button>
               )}
-              {s.attempted && (!!s.incomplete.length || (s.needFx && !s.conversion)) && (
+              {s.attempted && (!!s.incomplete.length || (s.needFx && !s.conversion && !s.closingFx)) && (
                 <button className="secondary" disabled={s.busy} onClick={() => s.load('missing')}>
                   {s.incomplete.length
                     ? `Riprova solo i mancanti (${s.incomplete.length})`

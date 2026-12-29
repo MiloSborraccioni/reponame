@@ -1,4 +1,4 @@
-import { calendarDate, total, type Analysis, type Book } from './book.ts'
+import { calendarDate, total, validFx, type Analysis, type Book } from './book.ts'
 import {
   freshFx,
   intradayQuote,
@@ -40,6 +40,7 @@ export type SessionData = {
   ticks: Quote[]
   official?: Record<string, OfficialPrice>
   fx?: FxTick
+  closingFx?: { date: string; rate: number }
   issues?: Record<string, string>
   conflicts?: string[]
 }
@@ -79,6 +80,7 @@ export type Move = {
   previous: number
   change: number
   source: string
+  closeDate?: string
   at?: number
   amount?: number
 }
@@ -95,12 +97,23 @@ export function sessionReport(
   const gaps = new Map<string, string>()
   const observations = new Map<string, OfficialPrice>()
   const tradeComparisons = new Map<string, number>()
-  const standalone = new Map<string, { price: number; date: string; source: string; at?: number }>()
+  const standalone = new Map<string, Omit<Move, 'previous' | 'change' | 'amount'>>()
   const provisional = new Map<string, { price: number; date: string; change?: number }>()
   const reasons = new Set<string>()
   const conversion = [fx, data.fx]
     .filter((t): t is FxTick => !!t && freshFx(t, now))
     .sort((a, b) => b.timestamp - a.timestamp)[0]
+  const usd = data.closingFx && sessionDates('USD.US', now)
+  const closingFx =
+    data.closingFx &&
+    usd &&
+    !usd.live &&
+    data.closingFx.date === usd.date &&
+    calendarDate(usd.date) &&
+    validFx(data.closingFx.rate)
+      ? data.closingFx
+      : undefined
+  const fxRate = conversion?.rate ?? closingFx?.rate
   for (const s of stats.rows) {
     if (book.demo && s.change != null) {
       moves.set(s.id, {
@@ -195,22 +208,31 @@ export function sessionReport(
       )
       continue
     }
+    const auction = !live && last?.source === 'Deutsche Börse'
+    const closeDate = !live && !auction ? date : undefined
+    const source = auction
+      ? 'Asta Xetra senza scambi · Deutsche Börse'
+      : `Chiusura ${last?.source ?? 'EODHD'}`
     if (!validPrice(previous) || (!live && before?.source !== last?.source)) {
       standalone.set(s.id, {
         price,
         date,
-        source: live ? (tick.source ?? 'EODHD') : `Chiusura ${last?.source ?? 'EODHD'}`,
+        source: live ? (tick.source ?? 'EODHD') : source,
+        closeDate,
         at: live ? tick.timestamp : undefined,
       })
       skip(`Manca la chiusura precedente del ${prior}`)
       continue
     }
-    const rate = s.currency === 'EUR' ? 1 : conversion?.rate
+    const rate = s.currency === 'EUR' ? 1 : fxRate
     const traded =
       (book.quantityChangeDate && book.quantityChangeDate >= date) ||
       (s.opened && s.opened >= date) ||
       book.trades.some((t) => t.type !== 'Dividendo' && t.date >= date)
-    if (!rate) reasons.add('Cambio EUR/USD entro 15 min mancante')
+    if (!rate)
+      reasons.add(
+        live ? 'Cambio EUR/USD entro 15 min mancante' : 'Cambio EUR/USD recente o di chiusura mancante',
+      )
     if (traded) reasons.add('Quantità cambiate durante o dopo la seduta')
     const reference = fromQuote ? 'EODHD' : (before?.source ?? 'EODHD')
     moves.set(s.id, {
@@ -218,11 +240,8 @@ export function sessionReport(
       price,
       previous,
       change: (price / previous - 1) * 100,
-      source: live
-        ? `${tick.source ?? 'EODHD'} · rif. ${reference}`
-        : reference === 'Deutsche Börse'
-          ? 'Asta Xetra senza scambi · Deutsche Börse'
-          : `Chiusura ${reference}`,
+      source: live ? `${tick.source ?? 'EODHD'} · rif. ${reference}` : source,
+      closeDate,
       at: live ? tick.timestamp : undefined,
       amount: rate && !traded ? ((price - previous) * s.quantity) / rate : undefined,
     })
@@ -238,7 +257,7 @@ export function sessionReport(
         stats.rows.map(
           (s) =>
             (s.quantity * moves.get(s.id)!.previous) /
-            (s.currency === 'USD' ? (book.demo ? book.fx : conversion!.rate) : 1),
+            (s.currency === 'USD' ? (book.demo ? book.fx : fxRate!) : 1),
         ),
       )
     : 0
@@ -263,6 +282,7 @@ export function sessionReport(
     standalone,
     provisional,
     conversion,
+    closingFx: conversion ? undefined : closingFx,
     reasons: [...reasons],
     partial: !complete && known.length ? { amount: total(known), count: known.length } : null,
     amount,
