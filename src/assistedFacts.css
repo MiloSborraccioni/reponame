@@ -1,0 +1,57 @@
+.assisted-facts,
+.assisted-facts article {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.assisted-facts article {
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.assisted-facts .af-issue {
+  color: #ffce8e;
+}
+.assisted-facts table {
+  table-layout: fixed;
+  white-space: normal;
+  font-size: 12px;
+}
+.assisted-facts caption {
+  text-align: left;
+  padding-block: 4px;
+  color: var(--mint);
+}
+.assisted-facts th,
+.assisted-facts td {
+  padding: 6px 2px;
+  vertical-align: baseline;
+}
+.assisted-facts th {
+  color: var(--sub);
+  background: transparent;
+  font-size: inherit;
+}
+.assisted-facts tr {
+  cursor: auto;
+}
+.assisted-facts summary,
+.assisted-facts button {
+  min-height: 44px;
+  padding-block: 10px;
+  white-space: normal;
+}
+.assisted-facts summary {
+  cursor: pointer;
+  color: var(--cyan);
+  border-top: 1px solid var(--line);
+}
+.assisted-facts p {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
