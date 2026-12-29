@@ -3,6 +3,7 @@ import { dateLabel, fmt, pct, signed, tone, type Analysis, type Book } from './b
 import { feedIdentity, freshFx, intradayLimit, validCode, venues } from './market'
 import { regularTime } from './marketHours'
 import { recoverSession } from './sessionRecovery'
+import { paceAnalysis } from './marketData'
 import type { Quotes } from './quotes'
 import { conflictingIsins, sessionReport, withSession, type SessionData } from './session'
 import { officialSource, type OfficialPrice } from './official'
@@ -77,19 +78,38 @@ export function useSession(
   )
   const hasUsd = stats.rows.some((s) => s.currency === 'USD')
   const needFx = eod && hasUsd && !feed.fx
-  async function load(mode: 'all' | 'missing' | 'official' = 'all') {
+  async function load(
+    mode: 'all' | 'missing' | 'official' = 'all',
+    assist?: {
+      ids: string[]
+      signal: AbortSignal
+      progress: (message: string) => void
+      receive: (value: ReturnType<typeof sessionReport>) => void
+    },
+  ) {
     if (!canLoad || pending.current) return
     const controller = new AbortController()
     pending.current = controller
-    const { signal } = controller
+    const signal = assist ? AbortSignal.any([controller.signal, assist.signal]) : controller.signal
+    if (assist) paceAnalysis(signal, assist.progress)
     setBusy(true)
     report('')
     const onlyOfficial = mode === 'official'
-    const wanted = onlyOfficial ? batch.filter(officialSource) : mode === 'missing' ? incomplete : batch
+    const wanted = assist
+      ? assist.ids
+          .map((id) => checked[id])
+          .filter((code) => eligible.includes(code))
+          .slice(0, 15)
+      : onlyOfficial
+        ? batch.filter(officialSource)
+        : mode === 'missing'
+          ? incomplete
+          : batch
     const positions = new Map(
       stats.rows.filter((s) => wanted.includes(checked[s.id])).map((s) => [checked[s.id], s]),
     )
     try {
+      if (!wanted.length || signal.aborted) return
       const latest = await recoverSession({
         positions,
         eod: eod && !onlyOfficial,
@@ -168,10 +188,20 @@ export function useSession(
       }
       setSnapshot(merged)
       report(latest.issue)
+      assist?.receive(
+        sessionReport(
+          book,
+          stats,
+          checked,
+          { ...merged, ticks: [...merged.ticks, ...feed.quotes] },
+          at,
+          feed.fx,
+        ),
+      )
     } catch {
       if (!signal.aborted) report('Recupero interrotto. Riprova dalla seduta.')
     } finally {
-      if (!signal.aborted) {
+      if (pending.current === controller) {
         pending.current = null
         setBusy(false)
       }

@@ -17,6 +17,7 @@ for (const engine of [webkit, chromium]) {
     let subscriptionChecks = 0
     const queries = []
     const reviews = []
+    const assisted = []
     const boards = []
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -28,6 +29,29 @@ for (const engine of [webkit, chromium]) {
           contentType: 'text/html',
         })
       if (url === 'https://meridian.test/api/subscriptions') subscriptionChecks++
+      if (url === 'https://meridian.test/api/analyst') {
+        const request = route.request().postDataJSON()
+        assisted.push(request)
+        const drafts = Object.fromEntries(
+          request.evidence.positions.map((_, i) => [
+            `T${i + 1}`,
+            {
+              idea: `Tesi per T${i + 1}`,
+              watch: 'Margine',
+              invalid: 'Inversione',
+            },
+          ]),
+        )
+        return route.fulfill({
+          json: {
+            answer: JSON.stringify({
+              summary: 'T1 ha il peso maggiore.',
+              next: 'Controlla i ricavi.',
+              drafts: request.evidence.task === 'followup' ? {} : drafts,
+            }),
+          },
+        })
+      }
       if (url === 'https://meridian.test/api/thesis') {
         reviews.push(route.request().postDataJSON())
         const review = {
@@ -356,6 +380,46 @@ for (const engine of [webkit, chromium]) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await subscriptions.tap()
     await page.locator('.ask-meridian').tap()
+    const assistant = page.locator('.ma-panel')
+    await assistant.getByText('Analisi completa').waitFor()
+    assert.deepEqual(assisted, [])
+    await page.setViewportSize({ width: 320, height: 740 })
+    await assistant.getByRole('button', { name: 'Tesi', exact: true }).tap()
+    await assistant.getByText('Analizza con OpenAI').tap()
+    await assistant.getByText('Sintesi OpenAI').waitFor()
+    assert.equal(assisted.length, 1)
+    assert.equal(assisted[0].evidence.task, 'theses')
+    assert.equal(assisted[0].evidence.positions.length, 4)
+    assert.doesNotMatch(JSON.stringify(assisted), /AAA|BBB|CCC|DDD|10000/)
+    await assistant.getByText('Tesi per MIL:DDD').waitFor()
+    await assistant.getByText(/Salva bozze mancanti · 4/).waitFor()
+    assert.ok(
+      await assistant.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.closest('dialog').scrollWidth <= el.closest('dialog').clientWidth,
+      ),
+    )
+    await assistant.getByText('Nuova analisi').tap()
+    await assistant.getByText(/Riapri ultima analisi/).tap()
+    await assistant.getByText('Sintesi OpenAI').waitFor()
+    await assistant.getByText('Nuova analisi').tap()
+    await assistant.getByRole('button', { name: 'Rischio', exact: true }).tap()
+    await assistant.getByText('Solo dati e calcoli').tap()
+    await assistant.getByText('Stress del paniere').waitFor()
+    await assistant.getByText(/Nessuna simulazione/).waitFor()
+    assert.equal(assisted.length, 1)
+    await assistant.getByText('Chiedi sui dati già raccolti').tap()
+    await assistant.getByLabel('Domanda sui risultati').fill('Quale posizione pesa di più?')
+    await assistant.getByText('Chiedi a OpenAI').tap()
+    await assistant
+      .locator('.ma-follow')
+      .getByText(/MIL:DDD ha il peso maggiore/)
+      .waitFor()
+    assert.equal(assisted.length, 2)
+    assert.equal(assisted[1].evidence.task, 'followup')
+    await assistant.getByText('Nuova analisi').tap()
+    await page.setViewportSize({ width: 390, height: 844 })
     await page
       .getByRole('textbox', { name: 'Chiedi a Meridian' })
       .fill('Fammi le tesi di tutti i titoli in portafogli')

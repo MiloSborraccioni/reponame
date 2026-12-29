@@ -1,0 +1,42 @@
+.assisted-risk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.assisted-risk small {
+  font-size: 12px;
+}
+.assisted-risk svg {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  justify-self: center;
+  font-size: 12px;
+  fill: currentColor;
+}
+.assisted-risk .ar-fan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  font-size: 12px;
+}
+.assisted-risk .ar-fan b {
+  display: block;
+  font-size: 13px;
+}
+.assisted-risk .ar-fan span:first-child {
+  color: #ff998e;
+}
+.assisted-risk .ar-fan span:last-child {
+  color: var(--mint);
+}
+.assisted-risk .ar-stress {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
