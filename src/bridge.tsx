@@ -391,7 +391,7 @@ export function Bridge({
         </div>
         <div className="flight-links">
           <button className="ask-meridian" onClick={ask}>
-            <i /> Chiedi a Meridian <ArrowRight size={16} />
+            <i /> Chiedi a Meridian <small>Analisi assistita</small> <ArrowRight size={16} />
           </button>
           <button onClick={() => go(7, 'Europa')}>
             <Globe2 size={17} />

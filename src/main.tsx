@@ -91,6 +91,7 @@ import { SessionPanel, SessionSummary, useSession } from './sessionDesk'
 import './meridian.css'
 import { ChartDesk } from './chartDesk'
 import { Navigator } from './navigator'
+import type { Brief } from './assistant'
 import type { Destination } from './navigationIntent'
 import './studio03.css'
 import './macroStrip.css'
@@ -271,6 +272,8 @@ function App({ first }: { first: Book }) {
   const [problem, setProblem] = useState('')
   const saving = useRef(false)
   const dirtyThesis = useRef(false)
+  const [lastBrief, rememberBrief] = useState<Brief>()
+  useEffect(() => rememberBrief(undefined), [book])
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(true)
   const [chartId, selectChart] = useState<string>()
@@ -1020,6 +1023,17 @@ function App({ first }: { first: Book }) {
             )}
           </>
         )}
+        {stats.rows.length > 0 && [2, 3, 8].includes(page) && (
+          <button className="ma-launch" onClick={() => show('Chiedi a Meridian')}>
+            <Sparkles size={17} />
+            {page === 2
+              ? 'Prepara le tesi dai bilanci'
+              : page === 3
+                ? 'Simula il rischio dai dati storici'
+                : 'Analizza il portafoglio con Meridian'}
+            <ArrowUpRight size={16} />
+          </button>
+        )}
         {page === 1 && (
           <>
             <PositionsMap {...{ stats, session, open, hidden }} showSession={() => show('Seduta')} />
@@ -1179,6 +1193,21 @@ function App({ first }: { first: Book }) {
         >
           {dialog === 'Chiedi a Meridian' && (
             <Navigator
+              initial={
+                page === 2
+                  ? 'theses'
+                  : page === 3
+                    ? 'risk'
+                    : page === 7 && marketTab === 'Bilanci'
+                      ? 'accounts'
+                      : 'complete'
+              }
+              book={book}
+              last={lastBrief}
+              remember={rememberBrief}
+              commit={commit}
+              feeds={accessIssue ? offline : access}
+              session={session}
               rows={stats.rows}
               ai={access.ai && !accessIssue}
               visit={visit}
