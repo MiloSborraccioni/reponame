@@ -35,32 +35,31 @@ const recent: number[] = []
 export function paceAnalysis(signal: AbortSignal, progress: (message: string) => void) {
   assisted.set(signal, progress)
 }
-async function reserve(signal?: AbortSignal) {
+function reserve(signal?: AbortSignal): Promise<void> | undefined {
   const notify = signal && assisted.get(signal)
-  while (true) {
-    signal?.throwIfAborted()
-    const now = Date.now()
-    while (recent.length && recent[0] <= now - 61000) recent.shift()
-    if (!notify || !signal || recent.length < 19) {
-      recent.push(now)
-      return
-    }
-    notify('Pausa per il limite di richieste. Riprendo automaticamente…')
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(finish, Math.max(100, recent[0] + 61000 - now))
-      function finish() {
-        clearTimeout(timer)
-        signal!.removeEventListener('abort', finish)
-        resolve()
-      }
-      signal.addEventListener('abort', finish, { once: true })
-    })
+  signal?.throwIfAborted()
+  const now = Date.now()
+  while (recent.length && recent[0] <= now - 61000) recent.shift()
+  if (!notify || !signal || recent.length < 19) {
+    recent.push(now)
+    return
   }
+  notify('Pausa per il limite di richieste. Riprendo automaticamente…')
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(finish, Math.max(100, recent[0] + 61000 - now))
+    function finish() {
+      clearTimeout(timer)
+      signal!.removeEventListener('abort', finish)
+      resolve()
+    }
+    signal.addEventListener('abort', finish, { once: true })
+  }).then(() => reserve(signal))
 }
 
 export async function marketData<T>(query: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const six = query.action === 'sixSessionGroup'
-  if (!six) await reserve(signal)
+  const delay = !six && reserve(signal)
+  if (delay) await delay
   signal?.throwIfAborted()
   if (signal && assisted.has(signal)) signal = AbortSignal.any([signal, AbortSignal.timeout(60000)])
   const response = await measuredFetch(
