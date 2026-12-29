@@ -47,6 +47,18 @@ test('01:42 Roma: ricalcola valore, pesi, cambio e P/L senza modificare il regis
   assert.deepEqual(dueClosures(mapping, r, new Map(), now), [])
   assert.deepEqual(book, original)
 })
+test('a mercati chiusi il riferimento BCE della stessa data supplisce alla serie FX vuota senza diventare un tick', () => {
+  const ecbFx = { date, value: 1.25 }
+  const empty = { bars, ticks: [], ecbFx }
+  const r = report(empty)
+  assert.equal(r.closingFx?.source, 'riferimento BCE')
+  assert.equal(r.conversion, undefined)
+  assert.equal(portfolioPrices(book, r, null, mapping)?.stats.nav, 1000)
+  assert.equal(report({ ...data, ecbFx }).closingFx?.source, 'chiusura EODHD')
+  assert.equal(report({ ...empty, fx: { timestamp: now, rate: 1.2 } }).closingFx, undefined)
+  assert.equal(report({ ...empty, ecbFx: { ...ecbFx, date: '2026-12-24' } }).closingFx, undefined)
+  assert.equal(report(empty, Date.parse('2026-12-28T15:00Z')).closingFx, undefined)
+})
 test('il prezzo senza confronto aggiorna il valore ma non inventa il risultato di seduta', () => {
   const r = report({ ...data, bars: { ...bars, 'PRY.MI': eur.slice(1) } })
   assert.equal(r.amount, null)

@@ -354,6 +354,10 @@ function App({ first }: { first: Book }) {
     () => analyze(baseBook, feed.marked?.marks ?? (book.demo ? undefined : new Map())),
     [baseBook, feed.marked, book.demo],
   )
+  const dollar = series.find((s) => s.key === 'EXR/D.USD.EUR.SP00.A' && s.unit === 'USD')?.points.at(-1)
+  const verifiedDollar = seriesChecks.some(
+    (c) => c.label === 'EUR/USD' && c.via !== 'Archivio' && c.date === dollar?.date,
+  )
   const session = useSession(
     book,
     baseStats,
@@ -362,6 +366,7 @@ function App({ first }: { first: Book }) {
     access.eulerpool && !accessIssue,
     !accessIssue && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
     access.six && !accessIssue,
+    verifiedDollar ? dollar : undefined,
   )
   const visibleBook = session.valuation?.book ?? baseBook
   const stats = session.valuation?.stats ?? baseStats
@@ -892,7 +897,7 @@ function App({ first }: { first: Book }) {
                   : feed.label}
             {session.valuation?.usesFx &&
               session.closingFx &&
-              ` · EUR/USD di chiusura ${dateLabel(session.closingFx.date)}`}
+              ` · EUR/USD ${session.closingFx.source} ${dateLabel(session.closingFx.date)}`}
           </button>
         ) : (
           feed.active && (
@@ -1437,7 +1442,7 @@ function App({ first }: { first: Book }) {
                 {marketFx
                   ? ' · EODHD intraday'
                   : session.valuation?.usesFx
-                    ? ' · chiusura EODHD'
+                    ? ` · ${session.closingFx?.source}`
                     : ' · registro'}
                 . Carico e quotazione convertiti allo stesso cambio. Il risultato non include la variazione
                 del dollaro dalla data di acquisto.

@@ -41,6 +41,7 @@ export type SessionData = {
   official?: Record<string, OfficialPrice>
   fx?: FxTick
   closingFx?: { date: string; rate: number }
+  ecbFx?: { date: string; value: number }
   issues?: Record<string, string>
   conflicts?: string[]
 }
@@ -102,18 +103,25 @@ export function sessionReport(
   const reasons = new Set<string>()
   const conversion = [fx, data.fx]
     .filter((t): t is FxTick => !!t && freshFx(t, now))
-    .sort((a, b) => b.timestamp - a.timestamp)[0]
-  const usd = data.closingFx && sessionDates('USD.US', now)
-  const closingFx =
-    data.closingFx &&
-    usd &&
-    !usd.live &&
-    data.closingFx.date === usd.date &&
-    calendarDate(usd.date) &&
-    validFx(data.closingFx.rate)
-      ? data.closingFx
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .at(0)
+  // The ECB fixing is a dated reference, not an FX close or a streaming tick.
+  const usd = !conversion && (data.closingFx || data.ecbFx) && sessionDates('USD.US', now)
+  const dailyFx =
+    usd && !usd.live && calendarDate(usd.date)
+      ? [
+          { date: data.closingFx?.date, rate: data.closingFx?.rate, source: 'chiusura EODHD' },
+          { date: data.ecbFx?.date, rate: data.ecbFx?.value, source: 'riferimento BCE' },
+        ].find(
+          (f): f is { date: string; rate: number; source: string } =>
+            f.date === usd.date &&
+            typeof f.rate === 'number' &&
+            validFx(f.rate) &&
+            f.rate >= 0.1 &&
+            f.rate <= 10,
+        )
       : undefined
-  const fxRate = conversion?.rate ?? closingFx?.rate
+  const fxRate = conversion?.rate ?? dailyFx?.rate
   for (const s of stats.rows) {
     if (book.demo && s.change != null) {
       moves.set(s.id, {
@@ -282,7 +290,7 @@ export function sessionReport(
     standalone,
     provisional,
     conversion,
-    closingFx: conversion ? undefined : closingFx,
+    closingFx: dailyFx,
     reasons: [...reasons],
     partial: !complete && known.length ? { amount: total(known), count: known.length } : null,
     amount,

@@ -17,6 +17,7 @@ export function useSession(
   euler: boolean,
   privateAccess: boolean,
   six: boolean,
+  ecbFx?: SessionData['ecbFx'],
 ) {
   const enabled = eod || euler || privateAccess || six
   const [stored, setSnapshot] = useState<SessionData & { identity: string }>()
@@ -59,7 +60,7 @@ export function useSession(
     }
   }, [identity])
   const now = Date.now()
-  const data = { ...snapshot, ticks: [...snapshot.ticks, ...feed.quotes] }
+  const data = { ...snapshot, ecbFx, ticks: [...snapshot.ticks, ...feed.quotes] }
   const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
   const result = sessionReport(book, stats, checked, data, now, feed.fx)
   // A strict feed can show how many prices are ready without applying a mixed
@@ -112,7 +113,11 @@ export function useSession(
     const allowed = feed.active?.mapping
     if (auto && (!automatic || !allowed || !feed.authorized() || paused.current)) return
     const due = auto && allowed ? dueClosures(allowed, result, attempts.current, Date.now()) : []
-    const missingFx = needFx && !result.conversion && !result.closingFx
+    const missingFx =
+      needFx &&
+      !result.conversion &&
+      (!result.closingFx ||
+        (auto && result.closingFx.source === 'riferimento BCE' && due.some((c) => c.endsWith('.US'))))
     const requestFx = auto
       ? missingFx &&
         allowed &&
@@ -219,7 +224,7 @@ export function useSession(
         book,
         stats,
         checked,
-        { ...merged, ticks: [...merged.ticks, ...feed.quotes] },
+        { ...merged, ecbFx, ticks: [...merged.ticks, ...feed.quotes] },
         at,
         feed.fx,
       )
@@ -249,7 +254,7 @@ export function useSession(
           book,
           stats,
           checked,
-          { ...merged, ticks: [...merged.ticks, ...feed.quotes] },
+          { ...merged, ecbFx, ticks: [...merged.ticks, ...feed.quotes] },
           at,
           feed.fx,
         ),
@@ -468,7 +473,7 @@ export function SessionPanel({
           )}
           {s.hasUsd && s.closingFx && (
             <small>
-              EUR/USD {fmt(s.closingFx.rate, 5)} · chiusura EODHD del {dateLabel(s.closingFx.date)}
+              EUR/USD {fmt(s.closingFx.rate, 5)} · {s.closingFx.source} del {dateLabel(s.closingFx.date)}
             </small>
           )}
           {s.canLoad && (
