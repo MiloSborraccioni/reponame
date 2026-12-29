@@ -366,7 +366,8 @@ function App({ first }: { first: Book }) {
   const visibleBook = session.valuation?.book ?? baseBook
   const stats = session.valuation?.stats ?? baseStats
   const prices = priceSummary(stats.rows)
-  const partial = feed.requested && !session.valuation && feed.freshCount < stats.rows.length
+  const partial =
+    feed.requested && !session.valuation && !session.toggleMixed && feed.freshCount < stats.rows.length
   const marketFx = session.valuation ? session.valuation.usesFx && session.conversion : feed.marked && feed.fx
   const autoPrices = !book.demo && session.canActivate && !session.automatic && (
     <button className="auto-prices" onClick={session.activate}>
@@ -917,6 +918,27 @@ function App({ first }: { first: Book }) {
           )
         )}
         {(page === 1 || (page === 0 && !charts)) && autoPrices}
+        {(page === 0 || page === 1) && session.missingPrices.length > 0 && (
+          <div className="price-gaps">
+            <button onClick={() => show('Seduta')}>
+              {session.toggleMixed &&
+                !session.valuation &&
+                `${stats.rows.length - session.missingPrices.length}/${stats.rows.length} prezzi verificati · `}
+              Prezzi di archivio:{' '}
+              {session.missingPrices
+                .slice(0, 3)
+                .map((s) => session.codes[s.id] || s.id)
+                .join(', ')}
+              {session.missingPrices.length > 3 && ` e altri ${session.missingPrices.length - 3}`} · Dettagli
+              ↗
+            </button>
+            {session.toggleMixed && (
+              <button onClick={session.toggleMixed}>
+                {session.valuation ? 'Torna all’archivio' : 'Mostra stima mista per questa sessione'}
+              </button>
+            )}
+          </div>
+        )}
         {partial && (page === 0 || page === 1) && (
           <section className="panel pad fresh-summary">
             <div>

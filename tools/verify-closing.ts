@@ -1,8 +1,8 @@
 // Metered, after hours only. No access to a saved book, no provider payloads in logs.
 import { POST } from '../api/market.ts'
 import { analyze, makeBook, readCSV } from '../src/book.ts'
-import { feedMapping } from '../src/market.ts'
-import { portfolioPrices, dueClosures } from '../src/portfolioPrices.ts'
+import { feedIdentity, feedMapping } from '../src/market.ts'
+import { portfolioPrices, dueClosures, priceSummary } from '../src/portfolioPrices.ts'
 import { recoverSession } from '../src/sessionRecovery.ts'
 import { sessionReport } from '../src/session.ts'
 
@@ -53,18 +53,30 @@ try {
     signal: controller.signal,
   })
   const report = sessionReport(book, stats, mapping, data, Date.now())
-  const result = portfolioPrices(book, report, null, mapping)
+  const feed = { id: feedIdentity(book.stocks), mapping, intraday: true, afterHours: true, allowLocal: true }
+  const result = portfolioPrices(book, report, feed, mapping)
+  const strict = portfolioPrices(book, report, { ...feed, allowLocal: false }, mapping)
   for (const row of stats.rows) {
     const observation = report.moves.get(row.id) ?? report.standalone.get(row.id)
-    console.log(mapping[row.id], observation?.source, observation?.closeDate, report.moves.has(row.id))
+    const mark = result?.stats.rows.find((s) => s.id === row.id)?.marketMark
+    console.log(
+      mapping[row.id],
+      mark?.source ?? 'archivio',
+      observation?.closeDate,
+      report.moves.has(row.id),
+      { provisional: report.provisional.get(row.id)?.date },
+    )
   }
-  const changed = !!result && result.stats.nav !== stats.nav && result.stats.rows.every((s) => s.price !== 1)
+  const changed = !!result && result.stats.nav !== stats.nav
+  const prices = result && priceSummary(result.stats.rows)
   console.log({
     fx: report.conversion ? 'intraday' : report.closingFx?.date,
     changed,
+    strict: !!strict,
+    coverage: prices?.detail,
     day: report.amount != null,
   })
-  if (!changed) process.exitCode = 1
+  if (!changed || prices?.local) process.exitCode = 1
 } finally {
   globalThis.fetch = upstream
 }

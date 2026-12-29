@@ -20,6 +20,7 @@ export function useSession(
 ) {
   const enabled = eod || euler || privateAccess || six
   const [stored, setSnapshot] = useState<SessionData & { identity: string }>()
+  const [preview, setPreview] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [issue, report] = useState('')
   const [, tick] = useState(0)
@@ -47,6 +48,7 @@ export function useSession(
   const snapshot: SessionData = stored?.identity === identity ? stored : { bars: {}, ticks: [] }
   useEffect(() => {
     setSnapshot(undefined)
+    setPreview(undefined)
     attempts.current.clear()
     paused.current = false
     report('')
@@ -60,7 +62,13 @@ export function useSession(
   const data = { ...snapshot, ticks: [...snapshot.ticks, ...feed.quotes] }
   const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
   const result = sessionReport(book, stats, checked, data, now, feed.fx)
-  const valuation = stored?.identity === identity ? portfolioPrices(book, result, feed.active, checked) : null
+  // A strict feed can show how many prices are ready without applying a mixed
+  // total. A one-off preview never changes the saved consent or requests data.
+  const candidate =
+    stored?.identity === identity ? portfolioPrices(book, result, feed.active, checked, true) : null
+  const missingPrices = candidate?.stats.rows.filter((s) => s.archived) ?? []
+  const offerMixed = missingPrices.length > 0 && !feed.active?.allowLocal
+  const valuation = offerMixed && preview !== identity ? null : candidate
   const positions = valuation?.stats ?? stats
   useEffect(() => {
     if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length && !snapshot.fx && !snapshot.official)
@@ -301,6 +309,8 @@ export function useSession(
   return {
     ...result,
     valuation,
+    missingPrices,
+    toggleMixed: offerMixed ? () => setPreview(preview === identity ? undefined : identity) : undefined,
     automatic,
     canActivate,
     activate,
@@ -548,12 +558,13 @@ export function SessionPanel({
                       {price.source} · {fmt(price.price, 3)} {row.currency} · {dateLabel(price.date)}
                       {price.at &&
                         ` · ${new Date(price.at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma`}{' '}
-                      · escluso dal totale
+                      · variazione non disponibile
                     </small>
                   )}
                   {!m && provisional && (
                     <small>
-                      Eulerpool · provvisorio {fmt(provisional.price, 3)} {row.currency}
+                      Eulerpool · provvisorio del {dateLabel(provisional.date)} · {fmt(provisional.price, 3)}{' '}
+                      {row.currency}
                       {provisional.change != null && ` · ${pct(provisional.change)}`} · escluso dal totale
                     </small>
                   )}

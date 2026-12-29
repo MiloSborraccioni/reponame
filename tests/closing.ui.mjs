@@ -25,6 +25,7 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({ json: { market: true, eulerpool: true, privateOpening: true } })
       const query = req.postDataJSON()
       queries.push(query)
+      if (query.action === 'officialSession') return route.fulfill({ json: { prices: [], issues: [] } })
       if (query.action === 'eulerSessionGroup')
         return route.fulfill({ json: [{ code: 'ASML.AS', bars: [] }] })
       if (query.action === 'sessionGroup')
@@ -105,6 +106,43 @@ for (const engine of [webkit, chromium]) {
     })
     await activate.waitFor()
     assert.equal(await page.getByText(/Chiusura EODHD · /).count(), 0)
+    await page.evaluate(() => {
+      const book = JSON.parse(localStorage.getItem('meridian.v1'))
+      book.stocks.push({
+        ...book.stocks[0],
+        symbol: 'PRY',
+        name: 'Prysmian',
+        exchange: 'BIT',
+        isin: 'IT0004176001',
+      })
+      const id = JSON.stringify(
+        book.stocks.map((s) => [`${s.exchange}:${s.symbol}`, s.currency, s.name, s.isin]).sort(),
+      )
+      localStorage.setItem('meridian.v1', JSON.stringify(book))
+      localStorage.setItem(
+        'meridian.feed.v1',
+        JSON.stringify({
+          id,
+          mapping: { 'AMS:ASML': 'ASML.AS', 'BIT:PRY': 'PRY.MI' },
+          intraday: true,
+          afterHours: true,
+          allowLocal: false,
+        }),
+      )
+    })
+    await page.reload()
+    await page.locator('.price-gaps').filter({ hasText: '1/2 prezzi verificati' }).waitFor()
+    assert.match(await amount.innerText(), /320/)
+    const reads = queries.length
+    await page.getByText('Mostra stima mista per questa sessione').click()
+    assert.match(await amount.innerText(), /410/)
+    await page.getByText('Torna all’archivio').click()
+    assert.match(await amount.innerText(), /320/)
+    assert.equal(queries.length, reads)
+    assert.equal(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('meridian.feed.v1')).allowLocal),
+      false,
+    )
     assert.deepEqual(errors, [])
     console.log(engine.name(), '01:42 Roma: consenso, fallback, controvalore, riapertura e revoca OK')
   } finally {

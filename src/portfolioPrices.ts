@@ -6,7 +6,13 @@ type Report = ReturnType<typeof sessionReport>
 
 // The session report already checked identity, dates, ledger chronology and
 // freshness. A single verified price is usable even without a return.
-export function portfolioPrices(book: Book, report: Report, feed: Feed | null, codes: QuoteMap) {
+export function portfolioPrices(
+  book: Book,
+  report: Report,
+  feed: Feed | null,
+  codes: QuoteMap,
+  previewMixed = false,
+) {
   if (book.demo || !validMapping(book, feed?.mapping ?? codes, true)) return null
   const marks = new Map<string, PriceMark>()
   const fx = report.conversion ?? report.closingFx
@@ -24,7 +30,7 @@ export function portfolioPrices(book: Book, report: Report, feed: Feed | null, c
     marks.set(id, { source: price.source, timestamp: price.at ?? 0, closeDate: price.closeDate })
     return { ...unchanged, price: price.price }
   })
-  if (!marks.size || (marks.size !== stocks.length && !feed?.allowLocal)) return null
+  if (!marks.size || (marks.size !== stocks.length && !feed?.allowLocal && !previewMixed)) return null
   const fxDate =
     report.closingFx?.date ?? (report.conversion && marketDate('EURUSD', report.conversion.timestamp))
   const visible = { ...book, stocks, ...(usd && fx && fxDate ? { fx: fx.rate, fxDate } : {}) }
