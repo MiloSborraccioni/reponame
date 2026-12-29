@@ -34,9 +34,9 @@ for (const engine of [webkit, chromium]) {
         assisted.push(request)
         const drafts = Object.fromEntries(
           request.evidence.positions.map((_, i) => [
-            `P${i + 1}`,
+            `T${i + 1}`,
             {
-              idea: `Tesi per P${i + 1}`,
+              idea: `Tesi per T${i + 1}`,
               watch: 'Margine',
               invalid: 'Inversione',
             },
@@ -45,9 +45,9 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({
           json: {
             answer: JSON.stringify({
-              summary: 'P1 ha il peso maggiore.',
+              summary: 'T1 ha il peso maggiore.',
               next: 'Controlla i ricavi.',
-              drafts,
+              drafts: request.evidence.task === 'followup' ? {} : drafts,
             }),
           },
         })
@@ -409,6 +409,15 @@ for (const engine of [webkit, chromium]) {
     await assistant.getByText('Stress del paniere').waitFor()
     await assistant.getByText(/Nessuna simulazione/).waitFor()
     assert.equal(assisted.length, 1)
+    await assistant.getByText('Chiedi sui dati già raccolti').tap()
+    await assistant.getByLabel('Domanda sui risultati').fill('Quale posizione pesa di più?')
+    await assistant.getByText('Chiedi a OpenAI').tap()
+    await assistant
+      .locator('.ma-follow')
+      .getByText(/MIL:DDD ha il peso maggiore/)
+      .waitFor()
+    assert.equal(assisted.length, 2)
+    assert.equal(assisted[1].evidence.task, 'followup')
     await assistant.getByText('Nuova analisi').tap()
     await page.setViewportSize({ width: 390, height: 844 })
     await page

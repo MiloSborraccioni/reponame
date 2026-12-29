@@ -8,6 +8,7 @@ import {
   needsRisk,
   needsSession,
   parseReading,
+  positionRef,
   validEvidence,
   type Task,
   type Evidence,
@@ -16,7 +17,7 @@ import {
 } from './assistantProtocol.ts'
 import { today, type Book, type Position, type Thesis } from './book.ts'
 import { paceAnalysis } from './marketData.ts'
-import { localDestination } from './navigationIntent.ts'
+import { localDestination, matchHoldings } from './navigationIntent.ts'
 import type { Session } from './sessionDesk'
 
 export const prompts: Record<Task, string> = {
@@ -72,7 +73,15 @@ export function evidenceFor(b: Brief): Evidence {
   return {
     task: b.task,
     scope: [b.scope, b.total, ...b.issues].filter(Boolean).join(' ').slice(0, 300),
-    risk: b.risk ? `${b.risk.sources.join(' + ')} ${b.risk.summary}` : '',
+    risk: b.risk
+      ? [
+          b.risk.sources.join(' + '),
+          b.risk.summary,
+          b.risk.simulation && `Simulazione limitata a ${b.risk.covered.map(positionRef).join(', ')}.`,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : '',
     positions: b.rows.map((s, i) => ({
       weight: +s.weight.toFixed(3),
       accounts: b.facts?.find((f) => f.id === s.id)?.summary ?? '',
@@ -82,13 +91,27 @@ export function evidenceFor(b: Brief): Evidence {
 }
 
 export function personalize(text: string, rows: Position[]) {
-  return text.replace(/\bP(\d+)\b/g, (id, n) => rows[Number(n) - 1]?.id ?? id)
+  return text.replace(/\bT(\d+)\b/g, (id, n) => rows[Number(n) - 1]?.id ?? id)
 }
-export async function interpretBrief(b: Brief, question: string, signal: AbortSignal) {
+export async function interpretBrief(b: Brief, question: string, signal: AbortSignal, followup = false) {
   signal.throwIfAborted()
   const evidence = evidenceFor(b)
+  if (followup) {
+    evidence.task = 'followup'
+    evidence.scope =
+      `Analisi del ${new Date(b.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })} Roma, non aggiornata. ${evidence.scope}`.slice(
+        0,
+        300,
+      )
+  }
   if (b.book.demo || !validEvidence(evidence)) throw Error('Dati non inviabili.')
-  const answer = await askOnline(question, evidence, signal, 'assisted')
+  const focus = matchHoldings(b.rows, question).map((s) => positionRef(b.rows.indexOf(s)))
+  const answer = await askOnline(
+    focus.length ? `Posizioni citate: ${focus.join(', ')}. ${question}` : question,
+    evidence,
+    signal,
+    'assisted',
+  )
   signal.throwIfAborted()
   return parseReading(answer, evidence)
 }
@@ -182,7 +205,7 @@ export async function runAnalysis(
 export function draftsFor(b: Brief) {
   if (!needsDraft(b.task)) return []
   return b.rows.flatMap((s, i) => {
-    const ai = b.reading?.drafts[`P${i + 1}`]
+    const ai = b.reading?.drafts[positionRef(i)]
     const draft: Draft | undefined = ai ?? b.facts?.find((f) => f.id === s.id)?.draft
     if (!draft) return []
     const name = (text: string) => (ai ? personalize(text, b.rows) : text)

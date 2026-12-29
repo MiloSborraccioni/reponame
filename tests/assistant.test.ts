@@ -53,11 +53,11 @@ function input(demo = false): AnalysisInput {
     },
   }
 }
-const draft = { idea: 'Ipotesi su P1', watch: 'Margine', invalid: 'Calo' }
+const draft = { idea: 'Ipotesi su T1', watch: 'Margine', invalid: 'Calo' }
 const response = {
-  summary: 'P1 e P2',
+  summary: 'T1 e T2',
   next: 'Verificare i periodi',
-  drafts: { P1: draft, P2: { ...draft, idea: 'Ipotesi su P2' } },
+  drafts: { T1: draft, T2: { ...draft, idea: 'Ipotesi su T2' } },
 }
 const run = (data: AnalysisInput, task: Task, ai = true, signal = new AbortController().signal) =>
   runAnalysis(data, task, prompts[task], ai, signal, noop, noop)
@@ -105,7 +105,7 @@ test('una sola lettura, nessun identificativo o testo privato, bozze salvate sol
   assert.deepEqual(next.theses['MIL:HIDDEN'], before.theses['MIL:HIDDEN'])
   assert.equal(next.theses['MIL:ALT'].idea, 'Ipotesi su MIL:ALT')
   assert.equal(next.revisions?.['MIL:ALT'][0].state, 'In revisione')
-  assert.throws(() => parseReading(JSON.stringify({ ...response, drafts: { P1: draft } }), evidenceFor(b)))
+  assert.throws(() => parseReading(JSON.stringify({ ...response, drafts: { T1: draft } }), evidenceFor(b)))
 })
 test('la seduta legge il nuovo esito filtrato, non il totale o i dati precedenti', async () => {
   const data = input()
@@ -155,7 +155,7 @@ test('API: rifiuta campi imprevisti, assenza di consenso e bozze non richieste',
     const request = JSON.parse(String(options.body))
     assert.equal(request.store, false)
     assert.equal(request.text.format.strict, true)
-    assert.deepEqual(JSON.parse(request.input).positions.P1, evidence.positions[0])
+    assert.deepEqual(JSON.parse(request.input).positions.T1, evidence.positions[0])
     return Response.json({
       model: 'test',
       status: 'completed',

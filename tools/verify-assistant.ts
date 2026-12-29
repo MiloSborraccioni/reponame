@@ -108,7 +108,7 @@ try {
     next: !!b.reading?.next,
     issues: b.issues.length,
   })
-  if (!f?.verified || !r?.simulation || !b.reading?.drafts.P1 || calls !== 1) process.exitCode = 1
+  if (!f?.verified || !r?.simulation || !b.reading?.drafts.T1 || calls !== 1) process.exitCode = 1
 } catch {
   console.error('Verifica non completata.')
   process.exitCode = 1

@@ -11,13 +11,13 @@ export type Task = keyof typeof tasks
 export type Draft = Pick<Thesis, 'idea' | 'watch' | 'invalid'>
 export type Reading = { summary: string; next: string; drafts: Record<string, Draft> }
 export const groupSize = 15
-export const needsDraft = (task: Task) => task === 'complete' || task === 'theses'
+export const needsDraft = (task: Evidence['task']) => task === 'complete' || task === 'theses'
 export const needsFacts = (task: Task) => needsDraft(task) || task === 'accounts'
 export const needsRisk = (task: Task) => task === 'complete' || task === 'risk'
 export const needsSession = (task: Task) => task === 'complete' || task === 'session'
 
 export type Evidence = {
-  task: Task
+  task: Task | 'followup'
   scope: string
   risk: string
   positions: { weight: number; accounts: string; session: string }[]
@@ -38,7 +38,7 @@ export function validEvidence(v: unknown): v is Evidence {
   return (
     fields(v, ['task', 'scope', 'risk', 'positions']) &&
     typeof v.task === 'string' &&
-    Object.hasOwn(tasks, v.task) &&
+    (v.task === 'followup' || Object.hasOwn(tasks, v.task)) &&
     text(v.scope, 300) &&
     typeof v.risk === 'string' &&
     v.risk.length <= 1100 &&
@@ -62,8 +62,10 @@ export function validEvidence(v: unknown): v is Evidence {
 
 // Use ordinal identifiers fixed by the client. Never ask the model to
 // choose the position to edit or to return executable actions.
+// Do not use P5: it is also a percentile in the simulation.
+export const positionRef = (i: number) => `T${i + 1}`
 export function labels(data: Evidence) {
-  return data.positions.map((_, i) => `P${i + 1}`)
+  return data.positions.map((_, i) => positionRef(i))
 }
 export function readingSchema(data: Evidence) {
   const string = { type: 'string' }

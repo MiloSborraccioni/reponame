@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Sparkles, ArrowRight, ScanLine } from 'lucide-react'
 import {
   draftsFor,
+  interpretBrief,
   personalize,
   prompts,
   runAnalysis,
@@ -31,14 +32,74 @@ const descriptions: Record<Task, string> = {
   risk: 'Stress, VaR e 1.000 scenari Monte Carlo se lo storico è sufficiente.',
 }
 
+function Followup({ brief }: { brief: Brief }) {
+  const [question, setQuestion] = useState('')
+  const [response, setResponse] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  async function send() {
+    if (pending.current || !question.trim()) return
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true)
+    setResponse('')
+    try {
+      const { summary, next } = await interpretBrief(brief, question.trim(), controller.signal, true)
+      setResponse(personalize(`${summary}\nDa verificare · ${next}`, brief.rows))
+    } catch {
+      setResponse(
+        controller.signal.aborted
+          ? 'Richiesta interrotta.'
+          : 'Risposta non disponibile. I risultati restano invariati.',
+      )
+    } finally {
+      pending.current = null
+      setBusy(false)
+    }
+  }
+  return (
+    <details className="ma-follow">
+      <summary>Chiedi sui dati già raccolti</summary>
+      <label>
+        Domanda sui risultati
+        <input
+          value={question}
+          maxLength={400}
+          disabled={busy}
+          placeholder="Qual è il rischio maggiore?"
+          onChange={(e) => {
+            setQuestion(e.target.value)
+            setResponse('')
+          }}
+        />
+      </label>
+      <small>
+        Nessun aggiornamento delle fonti. Autorizzi una richiesta a pagamento a OpenAI con domanda, pesi %,
+        indicatori, date e fonti dell’analisi.
+      </small>
+      <button
+        className="secondary"
+        disabled={!question.trim()}
+        onClick={() => (busy ? pending.current?.abort() : send())}
+      >
+        {busy ? 'Interrompi' : 'Chiedi a OpenAI'}
+      </button>
+      <p role="status">{busy ? 'Analisi in corso…' : response}</p>
+    </details>
+  )
+}
+
 function Results({
   b,
   busy,
+  ai,
   open,
   commit,
 }: {
   b: Brief
   busy: boolean
+  ai: boolean
   open: (s: Position) => void
   commit: (book: Book) => void
 }) {
@@ -72,6 +133,7 @@ function Results({
           {issue}
         </small>
       ))}
+      {ai && !busy && <Followup brief={b} />}
       {b.moves && (
         <details open={b.task === 'session'}>
           <summary>Seduta · {b.total}</summary>
@@ -82,11 +144,25 @@ function Results({
           ))}
         </details>
       )}
-      {b.risk && <AssistedRiskView data={b.risk} />}
+      {b.risk && (
+        <>
+          <AssistedRiskView data={b.risk} />
+          {b.risk.included < b.rows.length && (
+            <small className="ma-warning">
+              Esclusi dal Monte Carlo ·{' '}
+              {b.rows
+                .filter((_, i) => !b.risk!.covered.includes(i))
+                .map((s) => s.id)
+                .join(' · ')}
+            </small>
+          )}
+        </>
+      )}
       {!!drafts.length && (
         <details open={b.task === 'theses' || drafts.length === 1}>
           <summary>
-            {drafts.length} bozze di tesi · {b.reading ? 'OpenAI' : 'locali'}
+            {drafts.length === 1 ? '1 bozza di tesi' : `${drafts.length} bozze di tesi`} ·{' '}
+            {b.reading ? 'OpenAI' : drafts.length === 1 ? 'locale' : 'locali'}
           </summary>
           {drafts.map(({ s, idea, watch, invalid }) => (
             <article key={s.id}>
@@ -160,6 +236,10 @@ export function AssistantPanel({
   const task = taskFor(question)
   const ai = input.ai && !book.demo
   const matches = matchHoldings(basket, question)
+  const matchIds = JSON.stringify(matches.map((s) => s.id))
+  useEffect(() => {
+    if (matchIds !== '[]') select('')
+  }, [matchIds])
   const group =
     (selected === 'matches' && !matches.length ? '' : selected) || (matches.length ? 'matches' : 'group:0')
   const offset = Number(group.split(':')[1])
@@ -239,7 +319,7 @@ export function AssistantPanel({
           </div>
         )}
         {message && <small role="status">{message}</small>}
-        <Results b={brief} busy={busy} open={open} commit={commit} />
+        <Results b={brief} busy={busy} ai={ai} open={open} commit={commit} />
       </div>
     )
   if (!basket.length) return <small>Per l’analisi servono posizioni aperte.</small>
