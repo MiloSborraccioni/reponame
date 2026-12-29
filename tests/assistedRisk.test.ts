@@ -97,17 +97,26 @@ test('copertura sul valore passato, non sul dossier; ricampionamento solo delle 
 
 test('storico datato: usa la serie alternativa più recente o conserva quella valida in caso di limite', async (t) => {
   let blocked = false
+  let gap = false
+  const current = Array.from({ length: 85 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 28 - 84 + i)).toISOString().slice(0, 10),
+    adjusted: 100 + (i % 3),
+    close: 100,
+  })).filter(({ date }) => ![0, 6].includes(new Date(date).getUTCDay()))
   mock(t, (action) =>
     action === 'eulerHistory'
       ? Response.json(euler)
       : blocked
         ? Response.json({}, { status: 429 })
-        : Response.json([...history, { date: '2026-12-28', adjusted: 101, close: 100 }]),
+        : Response.json(gap ? [...history, { date: '2026-12-28', adjusted: 101, close: 100 }] : current),
   )
   const newer = await assistedRisk([eu], both, signal, progress)
   assert.deepEqual(newer.sources, ['EODHD'])
   assert.equal(newer.simulation?.to, '2026-12-28')
   assert.equal(newer.delayed, false)
+  gap = true
+  const discontinuous = await assistedRisk([eu], both, signal, progress)
+  assert.deepEqual(discontinuous.sources, ['Eulerpool'])
   blocked = true
   const partial = await assistedRisk([eu, us], both, signal, progress)
   assert.equal(partial.stopped, true)

@@ -93,6 +93,7 @@ async function load(
   code: string,
   feeds: Feeds,
   signal: AbortSignal,
+  included: Series[],
 ): Promise<{ prices: Series; source: string; stopped?: boolean } | undefined> {
   if (!row.isin || !validIsin(row.isin)) return
   let fallback: Series | undefined
@@ -135,8 +136,18 @@ async function load(
       (!fallback ||
         (prices.at(-1)!.date > fallback.at(-1)!.date &&
           prices.length >= Math.min(253, fallback.length) * 0.95))
-    )
+    ) {
+      if (fallback) {
+        const candidate = [...included, prices]
+        align(
+          candidate,
+          candidate.map(() => false),
+          null,
+          252,
+        )
+      }
       return { prices, source: 'EODHD' }
+    }
   } catch (error) {
     signal.throwIfAborted()
     if (!fallback) throw error
@@ -170,7 +181,7 @@ export async function assistedRisk(
     progress(`Verifica storico · ${i + 1}/${rows.length}`)
     signal.throwIfAborted()
     try {
-      const result = await load(row, code, feeds, signal)
+      const result = await load(row, code, feeds, signal, series)
       signal.throwIfAborted()
       if (!result) continue
       if (result.stopped) stopped = true
