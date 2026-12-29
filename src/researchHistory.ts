@@ -14,6 +14,9 @@ export type HistorySeries = {
   note?: string
 }
 
+// Distinguish missing bars from identity conflicts and denied requests.
+export class HistoryUnavailable extends Error {}
+
 // Keep a single adjustment methodology across the entire graph. A longer
 // archive is useful even when it stops short of the last completed session.
 export async function researchHistory(
@@ -89,7 +92,7 @@ export async function researchHistory(
       )
     }
   }
-  if (!best) throw Error(notes.join(' ') || 'Nessuna fonte disponibile per questo listino.')
+  if (!best) throw new HistoryUnavailable(notes.join(' ') || 'Nessuna fonte disponibile per questo listino.')
   if (best.history.at(-1)!.date !== last) notes.push(`Manca la chiusura del ${last}.`)
   return { ...best, note: notes.join(' ') }
 }

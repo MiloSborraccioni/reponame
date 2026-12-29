@@ -1,0 +1,182 @@
+import { total, type Position } from './book.ts'
+import { validIsin } from './isin.ts'
+import { listing, type ListingMatch } from './market.ts'
+import { marketData, MarketError } from './marketData.ts'
+import { HistoryUnavailable, researchHistory, type HistorySeries } from './researchHistory.ts'
+import { align, basketLimit, percentiles, risk, simulate } from './riskLabModel.ts'
+import { preferEuler } from './sourcePriority.ts'
+
+type Feeds = { market: boolean; eulerpool: boolean }
+type Series = Parameters<typeof align>[0][number]
+type Sample = ReturnType<typeof align>
+
+function scenarios({ returns, dates }: Sample, values: number[]) {
+  const { daily, volatility, drawdown, varLoss, es } = risk(returns, values, 95)
+  const median = percentiles.indexOf(50)
+  const fan = simulate(volatility, daily).map((p) => ({
+    low: p[0],
+    mid: p[median],
+    high: p.at(-1)!,
+  }))
+  return {
+    from: dates[0],
+    to: dates.at(-1)!,
+    sessions: daily.length,
+    volatility,
+    drawdown,
+    varLoss,
+    es,
+    fan,
+  }
+}
+
+export type AssistedRisk = {
+  summary: string
+  coverage: number
+  included: number
+  count: number
+  largest: number
+  stress: number
+  stopped: boolean
+  sources: string[]
+  simulation: ReturnType<typeof scenarios> | null
+}
+
+// Never round partial coverage up to 100%, even for a tiny excluded holding.
+export function coverageLabel(share: number, partial: boolean) {
+  if (partial && share >= 0.99995) return '>99,99% (parziale)'
+  if (partial && share < 0.00005) return '<0,01%'
+  return percent(share)
+}
+
+function percent(value: number) {
+  const n = value * 100
+  return (Math.abs(n) > 99999 ? n.toExponential(2) : n.toFixed(2)).replace('.', ',') + '%'
+}
+
+// Only derived percentages, validated dates and fixed methodology text leave this module for AI.
+function describe(data: Omit<AssistedRisk, 'summary'>) {
+  const { coverage, included, count, largest, stress, simulation: s } = data
+  const partial = included > 0 && included < count
+  const scope = [
+    `Paniere selezionato: peso massimo ${percent(largest)}; stress deterministico −10% sulla sola posizione maggiore: ${percent(stress)} sul paniere.`,
+    `Copertura storica: ${coverageLabel(coverage, partial)} del valore, ${percent(included / count)} delle posizioni.`,
+    'Cambi costanti, rischio valutario escluso.',
+  ].join(' ')
+  if (!s) return `${scope} Storico rettificato comune insufficiente o non verificabile: nessuna simulazione.`
+  const { low, mid, high } = s.fan.at(-1)!
+  return [
+    scope,
+    `Solo quota coperta, pesi rinormalizzati costanti, chiusure rettificate comuni ${s.from}–${s.to} (${s.sessions} intervalli).`,
+    `Volatilità annua ${percent(s.volatility)}, calo massimo ${percent(s.drawdown)}, perdite per seduta al 95%: VaR ${percent(s.varLoss)}, ES ${percent(s.es)}.`,
+    `Monte Carlo a 126 sedute: 5° percentile ${percent(low)}, mediana ${percent(mid)}, 95° percentile ${percent(high)}.`,
+    'Ricampionamento indipendente delle sedute storiche, media inclusa; ignora cambi di regime. Scenari, non previsioni.',
+  ].join(' ')
+}
+
+function adjusted(series: HistorySeries): Series | undefined {
+  if (series.basis !== 'adjusted') return
+  const prices = series.history
+    .slice(-1800)
+    .flatMap(({ date, adjusted }) => (adjusted === undefined ? [] : [{ date, adjusted }]))
+  if (prices.length >= 41) return prices
+}
+
+async function load(
+  row: Position,
+  code: string,
+  feeds: Feeds,
+  signal: AbortSignal,
+): Promise<{ prices: Series; source: string } | undefined> {
+  if (!row.isin || !validIsin(row.isin)) return
+  // Request one source at a time: a denial on the second call must not be
+  // hidden by the first source's usable but unadjusted series.
+  if (feeds.eulerpool && preferEuler(code)) {
+    const first = await researchHistory(code, { market: false, eulerpool: true }, signal, row.isin).catch(
+      (error) => {
+        if (error instanceof HistoryUnavailable && feeds.market) return null
+        throw error
+      },
+    )
+    signal.throwIfAborted()
+    if (!first) return load(row, code, { ...feeds, eulerpool: false }, signal)
+    const prices = adjusted(first)
+    if (prices) return { prices, source: 'Eulerpool' }
+    // Even a raw series authenticates the exact ISIN, listing and currency.
+    if (!feeds.market) return
+  } else {
+    if (!feeds.market) return
+    // EODHD bars have no identity of their own. Only send the ticker and
+    // require one exact local match before requesting the adjusted series.
+    const matches = await marketData<ListingMatch[]>({ action: 'lookup', query: code.split('.')[0] }, signal)
+    signal.throwIfAborted()
+    const exact = matches.filter((item) => item.code === code)
+    if (exact.length !== 1 || exact[0].isin !== row.isin || exact[0].currency !== row.currency) return
+  }
+  const series = await researchHistory(code, { market: true, eulerpool: false }, signal, row.isin)
+  signal.throwIfAborted()
+  const prices = adjusted(series)
+  if (prices) return { prices, source: 'EODHD' }
+}
+
+export async function assistedRisk(
+  rows: Position[],
+  feeds: Feeds,
+  signal: AbortSignal,
+  progress: (text: string) => void,
+): Promise<AssistedRisk> {
+  signal.throwIfAborted()
+  const nav = total(rows.map((r) => r.value))
+  if (!rows.length || rows.length > basketLimit || !Number.isFinite(nav) || rows.some((r) => !(r.value > 0)))
+    throw Error('Seleziona da una a quindici posizioni con valore positivo.')
+
+  const codes = rows.map((r) => listing(r))
+  const series: Series[] = []
+  const values: number[] = []
+  const sources = new Set<string>()
+  let sample: Sample | undefined
+  let stopped = false
+  for (const [i, row] of rows.entries()) {
+    const code = codes[i]
+    if (!feeds.market && !feeds.eulerpool) break
+    if (!code || codes.indexOf(code) !== codes.lastIndexOf(code)) continue
+    progress(`Verifica storico · ${i + 1}/${rows.length}`)
+    signal.throwIfAborted()
+    try {
+      const result = await load(row, code, feeds, signal)
+      signal.throwIfAborted()
+      if (!result) continue
+      // Rows arrive in weight order. A short or incompatible history should
+      // not invalidate the larger positions already retained.
+      const candidate = [...series, result.prices]
+      sample = align(
+        candidate,
+        candidate.map(() => false),
+        null,
+        252,
+      )
+      series.push(result.prices)
+      values.push(row.value)
+      sources.add(result.source)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof MarketError && [401, 402, 403, 429].includes(error.status)) {
+        stopped = true
+        break
+      }
+    }
+  }
+  signal.throwIfAborted()
+  const largest = Math.max(...rows.map((r) => r.value)) / nav
+  const data = {
+    coverage: total(values) / nav,
+    included: values.length,
+    count: rows.length,
+    largest,
+    stress: -0.1 * largest,
+    stopped,
+    sources: [...sources],
+    simulation: sample ? scenarios(sample, values) : null,
+  }
+  return { ...data, summary: describe(data) }
+}
