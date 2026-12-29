@@ -99,6 +99,38 @@
 .capital-source[data-mode='current'] i {
   background: var(--mint);
 }
+.auto-prices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-block: 6px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mint);
+  background: color-mix(in srgb, var(--mint) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mint) 35%, transparent);
+  border-radius: 10px;
+}
+.auto-prices:is(:hover, :focus-visible) {
+  border-color: var(--mint);
+}
+.price-gaps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.price-gaps button {
+  min-height: 42px;
+  color: var(--gold);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.price-gaps button + button {
+  color: var(--cyan);
+}
 .flow-value .session-jump {
   display: flex;
   justify-content: start;

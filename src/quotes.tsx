@@ -94,7 +94,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     // The user may have activated the feed while the checks were still running.
     configure()
   }
-  function configure(mapping?: QuoteMap, allowLocal = false) {
+  function configure(mapping?: QuoteMap, allowLocal = false, afterHours = false) {
     if (
       mapping &&
       (!enabled ||
@@ -110,6 +110,7 @@ export function useQuotes(book: Book, enabled: boolean) {
           allowLocal,
           selectedOnly: allowLocal,
           intraday: true,
+          afterHours,
           forex: hasUsd && Object.keys(mapping).length < maxTickers,
         }
       : null
@@ -153,7 +154,9 @@ export function useQuotes(book: Book, enabled: boolean) {
       }
       checked = Date.now()
       const codes = Object.values(active.mapping)
-      const wanted = active.intraday ? needsMinute(codes).filter((code) => !refused.has(code)) : codes
+      const wanted = active.intraday
+        ? needsMinute(codes).filter((code) => regularTime(code, checked) && !refused.has(code))
+        : codes
       if (!wanted.length) {
         setMessage(refusal)
         setBusy(false)
@@ -278,6 +281,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     requested: !book.demo && !!feed,
     fx,
     active,
+    authorized: () => !!active && JSON.stringify(savedFeed()) === JSON.stringify(active),
     live,
     recover: (quote: Quote) => {
       if (active)
@@ -320,7 +324,7 @@ function QuoteStatus({ book, feed }: { book: Book; feed: Quotes }) {
           style={{ background: `conic-gradient(var(--mint) ${c.weight}%, #344859 0)` }}
         />
         <span>
-          <b>{modeLabels[c.mode]}</b>
+          <b>Intraday · {modeLabels[c.mode]}</b>
           <small>
             {c.freshCount}/{book.stocks.length} coperte · {weight}% del peso
           </small>
@@ -386,6 +390,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
   const [draft, setDraft] = useState(() => feed.mapping)
   const [confirm, check] = useState(false)
   const [allowLocal, mix] = useState(feed.active?.allowLocal ?? true)
+  const [afterHours, includeClosings] = useState(feed.active?.afterHours ?? false)
   const [included, select] = useState(() => {
     if (feed.active) return new Set(Object.keys(feed.active.mapping))
     const supported = Object.keys(draft).filter((id) => draft[id])
@@ -420,11 +425,15 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                 onClick={() =>
                   live.running
                     ? feed.configure()
-                    : feed.configure(feed.active!.mapping, feed.active!.allowLocal)
+                    : feed.configure(feed.active!.mapping, feed.active!.allowLocal, feed.active!.afterHours)
                 }
               >
                 <Radio size={16} />
-                {live.running ? 'Ferma intraday' : 'Attiva intraday automatico'}
+                {live.running
+                  ? feed.active.afterHours
+                    ? 'Ferma prezzi automatici'
+                    : 'Ferma intraday'
+                  : 'Attiva intraday automatico'}
               </button>
             )}
           </div>
@@ -700,11 +709,14 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
       {feed.active ? (
         <>
           <p>
-            {feed.label}. Le posizioni originali e lo storico restano invariati. Se mancano prezzi validi
+            Copertura del solo intraday: {feed.label}. Le posizioni originali e lo storico restano invariati.
+            {feed.active.afterHours &&
+              ' Per i listini chiusi il portafoglio usa le chiusure verificate in Seduta.'}{' '}
+            Se mancano prezzi validi
             {feed.active.allowLocal
               ? ' si mantengono quelli locali per i soli titoli scoperti.'
               : ' si usano i prezzi locali per tutto il portafoglio.'}{' '}
-            Con chiusure, prezzi misti o sedute diverse non sommiamo le variazioni giornaliere.
+            Il risultato di seduta richiede tutti i contributi sulla stessa data.
           </p>
           <div className="statusrow">
             <button className="secondary" onClick={() => feed.configure()}>
@@ -723,6 +735,18 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
             <label className="check">
               <input
                 type="checkbox"
+                checked={afterHours}
+                onChange={(e) => {
+                  includeClosings(e.target.checked)
+                  check(false)
+                }}
+              />
+              Aggiorna anche le chiusure con Eulerpool, EODHD, listini ufficiali ed eventuale EUR/USD. Riprova
+              i dati mancanti ogni 30 minuti in primo piano. Possibile consumo di crediti.
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
                 disabled={!ready || !!conflicts.length}
                 checked={confirm}
                 onChange={(e) => check(e.target.checked)}
@@ -735,10 +759,10 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
               disabled={!ready || !confirm || conflicts.length > 0}
               onClick={() => {
                 check(false)
-                feed.configure(selection, allowLocal)
+                feed.configure(selection, allowLocal, afterHours)
               }}
             >
-              Attiva intraday automatico
+              {afterHours ? 'Attiva prezzi automatici' : 'Attiva intraday automatico'}
             </button>
           </>
         )

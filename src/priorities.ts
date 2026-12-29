@@ -14,10 +14,11 @@ export function reasons(s: Position, t: Thesis | undefined, day: string) {
   if (!t) return []
   const entries: { rank: number; text: string }[] = []
   if (t.state === 'Invalidata') entries.push({ rank: 0, text: t.state })
-  if (!s.archived && t.floor && s.price <= Number(t.floor.replace(',', '.')))
+  const eligible = !s.archived && !s.marketMark?.closeDate
+  if (eligible && t.floor && s.price <= Number(t.floor.replace(',', '.')))
     entries.push({ rank: 1, text: 'Soglia inferiore raggiunta' })
   if (t.state === 'In revisione') entries.push({ rank: 2, text: t.state })
-  if (!s.archived && t.target && s.price >= Number(t.target.replace(',', '.')))
+  if (eligible && t.target && s.price >= Number(t.target.replace(',', '.')))
     entries.push({ rank: 3, text: 'Obiettivo raggiunto' })
   if (calendarDate(t.review) && t.review <= day)
     entries.push({ rank: 4, text: t.review === day ? 'Revisione oggi' : 'Revisione scaduta' })

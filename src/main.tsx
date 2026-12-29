@@ -88,6 +88,7 @@ import { Bridge } from './bridge'
 import { DeskLinks } from './deskLinks'
 import { useForeground } from './foreground'
 import { SessionPanel, SessionSummary, useSession } from './sessionDesk'
+import { priceSummary } from './portfolioPrices'
 import './meridian.css'
 import { ChartDesk } from './chartDesk'
 import { Navigator } from './navigator'
@@ -335,7 +336,7 @@ function App({ first }: { first: Book }) {
       setBook(next)
     },
   )
-  const visibleBook = useMemo(() => {
+  const baseBook = useMemo(() => {
     if (feed.marked) return feed.marked
     if (book.demo) return book
     // The archive is still useful without any recent trades, but its daily
@@ -349,19 +350,35 @@ function App({ first }: { first: Book }) {
       })),
     }
   }, [feed.marked, book])
-  const stats = useMemo(
-    () => analyze(visibleBook, feed.marked?.marks ?? (book.demo ? undefined : new Map())),
-    [visibleBook, feed.marked, book.demo],
+  const baseStats = useMemo(
+    () => analyze(baseBook, feed.marked?.marks ?? (book.demo ? undefined : new Map())),
+    [baseBook, feed.marked, book.demo],
   )
-  const partial = feed.requested && feed.freshCount < stats.rows.length
+  const dollar = series.find((s) => s.key === 'EXR/D.USD.EUR.SP00.A' && s.unit === 'USD')?.points.at(-1)
+  const verifiedDollar = seriesChecks.some(
+    (c) => c.label === 'EUR/USD' && c.via !== 'Archivio' && c.date === dollar?.date,
+  )
   const session = useSession(
     book,
-    stats,
+    baseStats,
     feed,
     access.market && !accessIssue,
     access.eulerpool && !accessIssue,
     !accessIssue && (privateOpening || ['127.0.0.1', 'localhost'].includes(location.hostname)),
     access.six && !accessIssue,
+    verifiedDollar ? dollar : undefined,
+  )
+  const visibleBook = session.valuation?.book ?? baseBook
+  const stats = session.valuation?.stats ?? baseStats
+  const prices = priceSummary(stats.rows)
+  const partial =
+    feed.requested && !session.valuation && !session.toggleMixed && feed.freshCount < stats.rows.length
+  const marketFx = session.valuation ? session.valuation.usesFx && session.conversion : feed.marked && feed.fx
+  const autoPrices = !book.demo && session.canActivate && !session.automatic && (
+    <button className="auto-prices" onClick={session.activate}>
+      <Radar size={15} />
+      {feed.active ? 'Attiva chiusure automatiche' : 'Attiva prezzi automatici'}
+    </button>
   )
   function chart(id: string) {
     selectChart(id || undefined)
@@ -844,13 +861,17 @@ function App({ first }: { first: Book }) {
             </button>
           </p>
         )}
-        {book.fromPhoto && !book.quoteDate && !feed.marked && (page === 0 || page === 1) && (
-          <details className="origin-note">
-            <summary>Da foto · prezzi senza data, non in tempo reale</summary>
-            Verifica sedi e valute: le due quotazioni in USD sono presunte. Cambio BCE del{' '}
-            {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
-          </details>
-        )}
+        {book.fromPhoto &&
+          !book.quoteDate &&
+          !session.valuation &&
+          !feed.marked &&
+          (page === 0 || page === 1) && (
+            <details className="origin-note">
+              <summary>Da foto · prezzi senza data, non in tempo reale</summary>
+              Verifica sedi e valute: le due quotazioni in USD sono presunte. Cambio BCE del{' '}
+              {dateLabel(book.fxDate)}. Usa Dati → Quotazioni per registrare una rilevazione datata.
+            </details>
+          )}
         {!book.demo &&
           access.market &&
           !feed.active &&
@@ -864,26 +885,64 @@ function App({ first }: { first: Book }) {
                   : 'Attiva quotazioni e tempo reale · Verifica copertura EODHD'}
             </button>
           )}
-        {feed.active && (
-          <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
+        {session.valuation || session.automatic ? (
+          <button className="feed-note" onClick={() => show('Seduta')}>
             <Radar size={15} />
-            {feed.label}
-            {feed.live.running
-              ? feed.live.error
-                ? ' · Diretta sospesa'
-                : Object.values(feed.live.status).some((status) => status !== 'Connesso')
-                  ? ' · Verifica canali'
-                  : !feed.live.ticks.length
-                    ? ' · In attesa di scambi'
-                    : feed.live.ticks.every((q) => q.session !== 'open')
-                      ? ' · Scambi fuori seduta'
-                      : ''
-              : ' · Attiva intraday automatico'}
-            {feed.message ? ' · Verifica fonte' : ''}
-            {!feed.marked && !feed.busy
-              ? ' · Feed incompleto o non valido: controlla Mercati → Quotazioni'
-              : ''}
+            {session.busy
+              ? 'Verifica prezzi…'
+              : session.paused
+                ? 'Recupero sospeso · controlla Seduta'
+                : session.valuation
+                  ? `${prices.label} · ${prices.detail}`
+                  : feed.label}
+            {session.valuation?.usesFx &&
+              session.closingFx &&
+              ` · EUR/USD ${session.closingFx.source} ${dateLabel(session.closingFx.date)}`}
           </button>
+        ) : (
+          feed.active && (
+            <button className="feed-note" onClick={() => go(7, 'Quotazioni')}>
+              <Radar size={15} />
+              {feed.label}
+              {feed.live.running
+                ? feed.live.error
+                  ? ' · Diretta sospesa'
+                  : Object.values(feed.live.status).some((status) => status !== 'Connesso')
+                    ? ' · Verifica canali'
+                    : !feed.live.ticks.length
+                      ? ' · In attesa di scambi'
+                      : feed.live.ticks.every((q) => q.session !== 'open')
+                        ? ' · Scambi fuori seduta'
+                        : ''
+                : ' · Attiva intraday automatico'}
+              {feed.message ? ' · Verifica fonte' : ''}
+              {!feed.marked && !feed.busy
+                ? ' · Feed incompleto o non valido: controlla Mercati → Quotazioni'
+                : ''}
+            </button>
+          )
+        )}
+        {(page === 1 || (page === 0 && !charts)) && autoPrices}
+        {(page === 0 || page === 1) && session.missingPrices.length > 0 && (
+          <div className="price-gaps">
+            <button onClick={() => show('Seduta')}>
+              {session.toggleMixed &&
+                !session.valuation &&
+                `${stats.rows.length - session.missingPrices.length}/${stats.rows.length} prezzi verificati · `}
+              Prezzi di archivio:{' '}
+              {session.missingPrices
+                .slice(0, 3)
+                .map((s) => session.codes[s.id] || s.id)
+                .join(', ')}
+              {session.missingPrices.length > 3 && ` e altri ${session.missingPrices.length - 3}`} · Dettagli
+              ↗
+            </button>
+            {session.toggleMixed && (
+              <button onClick={session.toggleMixed}>
+                {session.valuation ? 'Torna all’archivio' : 'Mostra stima mista per questa sessione'}
+              </button>
+            )}
+          </div>
         )}
         {partial && (page === 0 || page === 1) && (
           <section className="panel pad fresh-summary">
@@ -907,6 +966,7 @@ function App({ first }: { first: Book }) {
             {charts && (
               <Bridge
                 {...{ book, stats, feed, vault, hidden, go, open }}
+                autoPrices={autoPrices}
                 session={session}
                 ask={() => show('Chiedi a Meridian')}
                 showSession={() => show('Seduta')}
@@ -1042,11 +1102,13 @@ function App({ first }: { first: Book }) {
                 name={
                   book.demo
                     ? 'Controvalore'
-                    : !feed.marked
-                      ? 'Controvalore di archivio'
-                      : partial
-                        ? 'Stima mista'
-                        : 'Controvalore intraday'
+                    : session.valuation
+                      ? `Controvalore · ${prices.label}`
+                      : !feed.marked
+                        ? 'Controvalore di archivio'
+                        : partial
+                          ? 'Stima mista'
+                          : 'Controvalore intraday'
                 }
                 value={hidden ? '••••' : eur(stats.nav)}
               />
@@ -1164,12 +1226,13 @@ function App({ first }: { first: Book }) {
         )}
         <footer>
           <button onClick={() => show('Metodo')}>
-            <ShieldCheck size={14} /> {book.demo ? 'Demo · azioni simulate' : feed.label} ·{' '}
+            <ShieldCheck size={14} />{' '}
+            {book.demo ? 'Demo · azioni simulate' : session.valuation ? prices.detail : feed.label} ·{' '}
             {vault.active ? 'Sincronizzazione attiva' : 'Archivio locale'}
           </button>
           <button onClick={() => show('Dati')}>
-            EUR/USD {fmt(visibleBook.fx, 4)} ·{' '}
-            {feed.marked && feed.fx ? 'EODHD intraday' : dateLabel(book.fxDate)} <ArrowUpRight size={13} />
+            EUR/USD {fmt(visibleBook.fx, 4)} · {marketFx ? 'EODHD intraday' : dateLabel(visibleBook.fxDate)}{' '}
+            <ArrowUpRight size={13} />
           </button>
         </footer>
       </main>
@@ -1376,8 +1439,13 @@ function App({ first }: { first: Book }) {
               </p>
               <p>
                 <b>Cambio.</b> 1 EUR = {fmt(visibleBook.fx, 4)} USD · {dateLabel(visibleBook.fxDate)}
-                {feed.marked && feed.fx ? ' · medio EODHD' : ' · registro'}. Carico e quotazione convertiti
-                allo stesso cambio. Il risultato non include la variazione del dollaro dalla data di acquisto.
+                {marketFx
+                  ? ' · EODHD intraday'
+                  : session.valuation?.usesFx
+                    ? ` · ${session.closingFx?.source}`
+                    : ' · registro'}
+                . Carico e quotazione convertiti allo stesso cambio. Il risultato non include la variazione
+                del dollaro dalla data di acquisto.
               </p>
               <p>
                 <b>Macro.</b> Serie BCE, ciascuna con una data propria, e comunicati BCE e Fed. Le variazioni

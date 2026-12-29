@@ -205,6 +205,7 @@ export type Feed = {
   id: string
   mapping: QuoteMap
   intraday?: boolean
+  afterHours?: boolean
   forex?: boolean
   allowLocal?: boolean
   selectedOnly?: boolean

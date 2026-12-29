@@ -119,7 +119,7 @@ export function total(xs: number[]) {
   return sum + correction
 }
 export const stockKey = (s: Stock) => `${s.exchange}:${s.symbol}`
-export type PriceMark = { source: string; timestamp: number }
+export type PriceMark = { source: string; timestamp: number; closeDate?: string }
 export function analyze({ stocks, fx }: Book, marks?: Map<string, PriceMark>) {
   const values = stocks.map((s) => (s.quantity * s.price) / (s.currency === 'USD' ? fx : 1))
   const bases = stocks.map((s) => (s.quantity * s.cost) / (s.currency === 'USD' ? fx : 1))

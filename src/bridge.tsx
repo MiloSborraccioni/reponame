@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { dateLabel, eur, fmt, signed, pct, tone, type Analysis, type Book, type Position } from './book'
 import { SessionSummary, type Session } from './sessionDesk'
+import { priceSummary } from './portfolioPrices'
 import { capitalSlices, filament, type Slice } from './capitalMap'
 import { Logo } from './visuals'
 import type { Quotes } from './quotes'
@@ -31,6 +32,7 @@ import type { Services } from './procurement'
 import './bridgeFocus.css'
 
 type Props = {
+  autoPrices?: React.ReactNode
   book: Book
   stats: Analysis
   feed: Pick<Quotes, 'coverage' | 'freshCount' | 'requested' | 'changed'>
@@ -266,6 +268,7 @@ function Leaders({ stats, session, open, go }: Pick<Props, 'stats' | 'session' |
 }
 
 export function Bridge({
+  autoPrices,
   book,
   stats,
   feed,
@@ -287,19 +290,32 @@ export function Bridge({
   const n = stats.rows.length
   const [impact, showImpact] = useState(false)
   const byAmount = impact && !hidden && session.amount != null
-  const prices = n ? `${feed.freshCount}/${n} entro 15 min` : 'Nessun titolo'
-  const mode = book.demo ? 'demo' : (feed.coverage?.mode ?? 'archive')
-  const label = {
-    demo: 'Simulazione',
-    current: 'Intraday',
-    mixed: 'Stima mista',
-    archive: 'Archivio',
-  }[mode]
+  const summary = priceSummary(stats.rows)
+  const prices = session.valuation
+    ? summary.detail
+    : n
+      ? `${feed.freshCount}/${n} entro 15 min`
+      : 'Nessun titolo'
+  const mode = book.demo
+    ? 'demo'
+    : session.valuation
+      ? summary.local
+        ? 'mixed'
+        : 'current'
+      : (feed.coverage?.mode ?? 'archive')
+  const label = session.valuation
+    ? summary.label
+    : {
+        demo: 'Simulazione',
+        current: 'Intraday',
+        mixed: 'Stima mista',
+        archive: 'Archivio',
+      }[mode]
   const source = book.demo
     ? 'Prezzi illustrativi'
     : feed.changed
       ? 'Riconferma i codici'
-      : feed.requested || !n
+      : session.valuation || feed.requested || !n
         ? prices
         : book.quoteDate
           ? `Rilevazione · ${dateLabel(book.quoteDate)}`
@@ -366,12 +382,20 @@ export function Bridge({
               )}
               <small title="A cambi costanti">Dal carico</small>
             </div>
-            <button className="capital-source" data-mode={mode} onClick={() => go(7, 'Quotazioni')}>
+            <button
+              className="capital-source"
+              data-mode={mode}
+              onClick={summary.closed ? showSession : () => go(7, 'Quotazioni')}
+            >
               <i />
               {label} · {source}
-              {!book.demo && feed.coverage?.marked && ` · ${feed.coverage.sources.join(' · ')}`}
+              {!book.demo &&
+                !summary.closed &&
+                feed.coverage?.marked &&
+                ` · ${feed.coverage.sources.join(' · ')}`}
               <ChevronRight size={14} />
             </button>
+            {autoPrices}
             <button className="session-jump" onClick={showSession}>
               Seduta <ArrowUpRight size={15} />
               {session.moves.size ? (

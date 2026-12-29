@@ -1,5 +1,6 @@
 import { measuredFetch } from './meter.ts'
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { priceSummary } from './portfolioPrices'
 import {
   ArrowRight,
   AudioLines,
@@ -111,14 +112,14 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
   const last = b.tactical[0]
   const fx = markets.indicators.find((m) => m.unit === 'USD')
   const quoteDate = book.quoteDate ?? book.asOf
-  const live = b.holdings.filter(({ s }) => s.marketMark).length
+  const prices = priceSummary(b.holdings.map(({ s }) => s))
   return (
     <section className="panel">
       <div className="panel-title">
         <h2>Briefing locale</h2>
         <small>
-          {live
-            ? `${live === b.holdings.length ? 'Intraday' : 'Misto'} · ${live}/${b.holdings.length} entro 15 min`
+          {prices.live || prices.closed
+            ? `${prices.label} · ${prices.detail}`
             : `${book.demo ? 'Demo' : 'Archivio'} · ${dateLabel(quoteDate)}`}
         </small>
       </div>

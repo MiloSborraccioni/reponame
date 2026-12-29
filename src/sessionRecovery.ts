@@ -21,11 +21,23 @@ type Request = {
   six?: boolean
   ticks: Quote[]
   needFx: boolean
+  allowClosingFx?: boolean
+  automatic?: boolean
   signal: AbortSignal
 }
 
 // One explicitly requested snapshot. Only send symbols, not the local holdings.
-export async function recoverSession({ positions, eod, euler, six = false, ticks, needFx, signal }: Request) {
+export async function recoverSession({
+  positions,
+  eod,
+  euler,
+  six = false,
+  ticks,
+  needFx,
+  allowClosingFx = false,
+  automatic = false,
+  signal,
+}: Request) {
   const codes = [...positions.keys()]
   const now = Date.now()
   const calendar = new Map(codes.map((code) => [code, sessionDates(code, now)]))
@@ -46,6 +58,7 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
   let stop = false
   const received: Quote[] = []
   let fx: FxTick | undefined
+  let closingFx: SessionData['closingFx']
   const available = (source: Provider) =>
     !stop && !paused.has(source) && (source === 'Eulerpool' ? euler : source === 'SIX' ? six : eod)
   const warn = (code: string, reason: string) => {
@@ -164,7 +177,7 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
     }
   }
 
-  const open = codes.filter((code) => needed(code, true))
+  const open = automatic ? [] : codes.filter((code) => needed(code, true))
   if (eod && open.length) {
     try {
       const result = await minutes(open, signal)
@@ -195,13 +208,20 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
       failure(error, 'EODHD')
     }
   }
+  if (needFx && allowClosingFx && !fx && available('EODHD') && !sessionDates('USD.US', Date.now()).live) {
+    try {
+      closingFx = await marketData<SessionData['closingFx']>({ action: 'closingFx' }, signal)
+    } catch (error) {
+      failure(error, 'EODHD')
+    }
+  }
   // Public files do not consume either subscription's quota. Load once per
   // snapshot, including when the other providers have no credentials or data.
   const listings = codes.filter(
     (code) =>
       officialSource(code) &&
       !conflicts.has(code) &&
-      (/\.(MI|F|XETRA)$/.test(code) || needed(code, true) || needed(code, false)),
+      ((!automatic && /\.(MI|F|XETRA)$/.test(code)) || needed(code, true) || needed(code, false)),
   )
   if (!stop && listings.length) {
     try {
@@ -266,7 +286,12 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
         }
         // The server positively identifies Xetra closing auction prices without
         // turnover. A normal print (including the last Milan trade) is not one.
-        if (code.endsWith('.XETRA') && row.auctions?.length && !complete.has(code)) {
+        if (
+          code.endsWith('.XETRA') &&
+          row.auctions?.length &&
+          !complete.has(code) &&
+          !validPrice(referenceAt(bars[code] ?? [], date, position.isin)?.close)
+        ) {
           const refs = row.auctions
             .filter(
               (a) =>
@@ -296,6 +321,8 @@ export async function recoverSession({ positions, eod, euler, six = false, ticks
     official,
     ticks: received,
     fx,
+    closingFx,
+    stopped: stop || paused.size > 0,
     issues,
     conflicts: [...conflicts],
     issue: [...notes].join(' · '),

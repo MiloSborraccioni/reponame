@@ -130,7 +130,8 @@ export async function runAnalysis(
   const offline = { market: false, eulerpool: false }
   const access = book.demo ? offline : feeds
   const archived = rows.filter((s) => s.archived).length
-  const scope = `${rows.length}/${book.stocks.length} posizioni. Pesi % sul portafoglio all’avvio${book.demo ? ' · simulazione' : archived ? ` · ${archived} prezzi di archivio su ${rows.length} (non attuali)` : ''}.`
+  const closed = rows.filter((s) => s.marketMark?.closeDate).length
+  const scope = `${rows.length}/${book.stocks.length} posizioni. Pesi % sul portafoglio all’avvio${book.demo ? ' · simulazione' : archived ? ` · ${archived} prezzi di archivio su ${rows.length} (non attuali)` : ''}${closed ? ` · ${closed} prezzi di chiusura` : ''}.`
   const b: Brief = { book, rows, task, question, at: Date.now(), scope, issues: [] }
   function emit() {
     signal.throwIfAborted()
