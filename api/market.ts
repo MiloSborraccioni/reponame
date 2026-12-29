@@ -1,5 +1,5 @@
 import { authorize, error, json, payload } from '../server/access.ts'
-import { marketQuery, ProviderError, eodSession, sessionQuote, sessionFx } from '../server/eod.ts'
+import { marketQuery, ProviderError, eodSession, sessionQuote, sessionFx, closingFx } from '../server/eod.ts'
 import {
   eulerConfigured,
   EulerError,
@@ -164,13 +164,16 @@ export async function POST(req: Request) {
       return error('Parametri seduta non validi.', 400)
     return sessionGroup(input.codes, input.action === 'eulerSessionGroup', input.trade)
   }
-  if (input?.action === 'sessionFx') {
+  if (input?.action === 'sessionFx' || input?.action === 'closingFx') {
     if (Object.keys(input).length !== 1) return error('Cambio non valido.', 400)
+    const closing = input.action === 'closingFx'
+    if (closing && !eodToken()) return error('EODHD non configurato.', 503)
     try {
-      return json(await sessionFx())
+      return json(await (closing ? closingFx() : sessionFx()))
     } catch (e) {
       if (e instanceof ProviderError && [401, 402, 403, 429].includes(e.status))
         return error(e.message, e.status)
+      if (closing) return error('Cambio EUR/USD EODHD di chiusura non disponibile.', 502)
       return error('Cambio EUR/USD EODHD entro 15 min non disponibile.', 502)
     }
   }

@@ -15,6 +15,8 @@ import {
   type Report,
   type EconomicEvent,
 } from '../src/market.ts'
+import { regularTime } from '../src/marketHours.ts'
+import { lastSession } from '../src/session.ts'
 import { monthsBefore, type Bar, type Usage } from '../src/priceHistory.ts'
 import { catalysts } from './catalysts.ts'
 import { eodToken } from './credentials.ts'
@@ -407,6 +409,49 @@ export function sessionFx() {
     if (!freshFx(tick, Date.now()) || tick.rate < 0.1 || tick.rate > 10 || tick.timestamp > Date.now())
       throw new ProviderError(422)
     return tick
+  })
+}
+
+function closingFxDate(now: number) {
+  const code = 'AAPL.US'
+  if (regularTime(code, now)) return ''
+  const date = lastSession(code, now)
+  // Even on equity half-days, the same-day FX candle can still be trading.
+  const time = new Date(now).toLocaleTimeString('sv-SE', { timeZone: 'America/New_York', hourCycle: 'h23' })
+  return date === marketDate(code, now) && time < '17:15' ? '' : date
+}
+
+export async function closingFx() {
+  const date = closingFxDate(Date.now())
+  if (!date) throw new ProviderError(422)
+  return load('eod/EURUSD.FOREX', { from: date, to: date, period: 'd', order: 'a' }, 0, (data) => {
+    // A single-day query must yield exactly one row, even before filtering.
+    if (!Array.isArray(data) || data.length !== 1 || closingFxDate(Date.now()) !== date)
+      throw new ProviderError(422)
+    const r = row(data[0])
+    const rate = num(r.close)
+    // The daily endpoint normally omits metadata. Reject any contradictory echo.
+    const consistent = (fields: unknown[], ...allowed: unknown[]) =>
+      fields.every((v) => v === undefined || allowed.includes(v))
+    if (
+      r.date !== date ||
+      r.timestamp !== undefined ||
+      (r.period !== undefined && r.period !== 'd') ||
+      estimated(r) ||
+      !consistent([r.final, r.isFinal, r.is_final], true) ||
+      !consistent([r.provisional, r.isProvisional, r.is_provisional, r.preliminary, r.adjusted], false) ||
+      (r.status !== undefined && !/^(final|closed|complete|completed)$/i.test(text(r.status))) ||
+      !consistent([r.code, r.symbol, r.ticker, r.pair], 'EURUSD.FOREX', 'EURUSD') ||
+      (r.exchange !== undefined && r.exchange !== 'FOREX') ||
+      !consistent([r.base, r.base_currency], 'EUR') ||
+      !consistent([r.currency, r.quote, r.quote_currency], 'USD') ||
+      (typeof r.close === 'string' && !/^\d+(?:\.\d+)?$/.test(r.close)) ||
+      rate === null ||
+      rate < 0.1 ||
+      rate > 10
+    )
+      throw new ProviderError(422)
+    return { date, rate }
   })
 }
 
