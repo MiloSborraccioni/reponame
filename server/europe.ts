@@ -1,27 +1,24 @@
 import { calendarDate } from '../src/book.ts'
 import { validIsin } from '../src/isin.ts'
-import { marketDate, venues } from '../src/market.ts'
-import { lastSession, sessionDates, validPrice } from '../src/session.ts'
-import type { Exchange, EuropeanBoard, EuropeanRow } from '../src/europe.ts'
+import { venues } from '../src/market.ts'
+import { sessionDates, validPrice } from '../src/session.ts'
+import { marketMic, type Exchange, type EuropeanBoard, type EuropeanRow } from '../src/europe.ts'
+import { catalogIsins } from './directory.ts'
 import { estimated, loadEod, ProviderError } from './eod.ts'
-import { milanDirectory } from './directory.ts'
-
-function requestDate(exchange: Exchange, now: number) {
-  if (Object.hasOwn(venues, exchange)) return lastSession(`.${exchange}`, now)
-  // Outside the portfolio calendar, request a completed civil day only.
-  const day = marketDate('', now)
-  return new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10)
-}
+import { europeDays } from './europeCalendar.ts'
+export { europeDays }
 
 type Ticker = Pick<EuropeanRow, 'code' | 'name' | 'currency' | 'isin'>
 const ticker = /^[A-Z0-9][A-Z0-9.-]{0,28}$/
 function symbols(raw: unknown, exchange: Exchange) {
   if (!Array.isArray(raw) || raw.length > 100000) throw Error()
   const items = new Map<string, Ticker>()
+  const seen = new Set<string>()
   const duplicates = new Set<string>()
   for (const r of raw) {
     if (!r || r.Exchange !== exchange || typeof r.Code !== 'string' || !ticker.test(r.Code)) continue
-    if (items.has(r.Code)) duplicates.add(r.Code)
+    if (seen.has(r.Code)) duplicates.add(r.Code)
+    seen.add(r.Code)
     if (!['Common Stock', 'Preferred Stock'].includes(r.Type)) continue
     const isin = r.Isin ?? r.ISIN
     items.set(r.Code, {
@@ -36,8 +33,13 @@ function symbols(raw: unknown, exchange: Exchange) {
   return items
 }
 
-// EODHD silently rolls a holiday back. Use only the most recent returned
-// date; never join different sessions just to fill a missing symbol.
+export async function europeSymbols(exchange: Exchange) {
+  if (exchange === 'MI') throw new ProviderError(404)
+  return loadEod(`exchange-symbol-list/${exchange}`, {}, 3600000, (raw) => symbols(raw, exchange))
+}
+
+// The bulk API can silently roll a holiday back, or return no rows at all.
+// Never promote that older print to the requested session.
 function prices(raw: unknown, exchange: Exchange, requested: string) {
   if (!Array.isArray(raw) || raw.length > 100000) throw Error()
   const rows = new Map<string, Record<string, unknown> | null>()
@@ -107,34 +109,30 @@ export function cachedPair(code: string, isin: string | undefined, now: number) 
 }
 
 export async function europeBoard(exchange: Exchange, now: number): Promise<EuropeanBoard> {
-  const requested = requestDate(exchange, now)
+  const { date: requested, prior } = await europeDays(exchange, now)
   const cached = recent.get(exchange)
-  if (cached && cached.expires > now && cached.board.requested === requested) return cached.board
-  let items: Map<string, Ticker>
+  if (cached && cached.expires > now && cached.board.requested === requested && cached.board.prior === prior)
+    return cached.board
+  const items = await europeSymbols(exchange)
   const issues: string[] = []
-  try {
-    items = await loadEod(`exchange-symbol-list/${exchange}`, {}, 3600000, (raw) => symbols(raw, exchange))
-  } catch (e) {
-    if (exchange !== 'MI' || (e instanceof ProviderError && e.status !== 404)) throw e
-    // The published EODHD exchange list does not guarantee Milan.
-    items = new Map(
-      milanDirectory().map((item) => [
-        item.symbol.split('.')[0],
-        { code: item.symbol, name: item.name, isin: item.isin, currency: item.currency },
-      ]),
-    )
-    issues.push('Anagrafica locale di Milano. Il catalogo EODHD non ha confermato la sede.')
-  }
   const day = (date: string) =>
     loadEod(`eod-bulk-last-day/${exchange}`, { date }, 15 * 60000, (raw) => prices(raw, exchange, date))
   const latest = await day(requested)
-  const priorDate = new Date(Date.parse(latest.date) - 86400000).toISOString().slice(0, 10)
-  const before = await day(priorDate).catch((e) => {
-    issues.push(
-      e instanceof ProviderError ? e.message : 'Nessun confronto disponibile per la seduta precedente.',
-    )
-    return null
-  })
+  let limited = false
+  let before
+  if (latest.date === requested) {
+    try {
+      const previous = await day(prior)
+      if (previous.date === prior) before = previous
+      else
+        issues.push(
+          `Richiesta la chiusura del ${prior}, ricevuta quella del ${previous.date}: confronto escluso.`,
+        )
+    } catch (e) {
+      limited = e instanceof ProviderError && [401, 402, 403, 429].includes(e.status)
+      issues.push(e instanceof ProviderError ? e.message : `Nessun confronto disponibile per il ${prior}.`)
+    }
+  } else issues.push('Ultima seduta attesa assente. Dati di archivio esclusi dai confronti.')
   const rows: EuropeanRow[] = []
   for (const [code, meta] of items) {
     const current = values(meta, latest.rows.get(code))
@@ -145,7 +143,16 @@ export async function europeBoard(exchange: Exchange, now: number): Promise<Euro
       ...(current ?? { close: null, open: null, high: null, low: null, volume: null }),
     })
   }
-  const board = { exchange, requested, rows, date: latest.date, prior: before?.date ?? '', issues }
+  const board = {
+    exchange,
+    requested,
+    rows,
+    date: latest.date,
+    prior,
+    issues,
+    limited,
+    catalog: catalogIsins(marketMic[exchange]),
+  }
   if (before && Object.hasOwn(venues, exchange)) recent.set(exchange, { expires: now + 15 * 60000, board })
   return board
 }

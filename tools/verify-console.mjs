@@ -41,7 +41,24 @@ for (const engine of [webkit, chromium]) {
       }
       if (url === 'https://meridian.test/api/market' && route.request().method() === 'POST') {
         const query = route.request().postDataJSON()
-        if (['tradeBoard', 'europeBoard'].includes(query.action)) {
+        if (query.action === 'europeResearch') {
+          boards.push(query)
+          return route.fulfill({
+            json: {
+              ...query,
+              currency: 'EUR',
+              warnings: [],
+              through: '2026-02-10',
+              basis: 'close',
+              bars: ['2026-02-09', '2026-02-10'].map((date, i) => ({
+                date,
+                close: 100 + 25 * i,
+                volume: 612,
+              })),
+            },
+          })
+        }
+        if (['tradeBoard', 'europeBoard', 'europeCatalog'].includes(query.action)) {
           boards.push(query)
           const row = {
             currency: 'EUR',
@@ -68,8 +85,14 @@ for (const engine of [webkit, chromium]) {
               requested: '2026-02-10',
               issues: [],
               rows: [
-                { ...row, ...sample, code: 'PRY.MI', name: 'Prysmian' },
-                { ...row, code: 'XXX.MI', name: 'Senza confronto' },
+                {
+                  ...row,
+                  ...sample,
+                  ...(query.exchange === 'MI'
+                    ? { code: 'PRY.MI', isin: 'IT0004176001', name: 'Prysmian' }
+                    : { code: 'ASML.AS', isin: 'NL0010273215', name: 'ASML Holding' }),
+                },
+                { ...row, code: `XXX.${query.exchange}`, name: 'Senza confronto' },
               ],
             },
           })
@@ -366,21 +389,48 @@ for (const engine of [webkit, chromium]) {
     assert.deepEqual(boards, [])
     await europe.getByText('Scambi gratuiti').click()
     await europe.getByText('1/2 scambi').waitFor()
+    await europe.getByText(/Importa riferimenti NextHistory/).click()
+    await europe.getByText(/Due CSV BRED_LST_MTA/).waitFor()
+    await page.setViewportSize({ width: 320, height: 700 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const listings = europe.locator(':scope > details')
     await europe.getByRole('searchbox').fill('pry')
-    assert.equal(await europe.locator('details').count(), 1)
-    assert.match(await europe.locator('details').innerText(), /\+12,00%/)
+    assert.equal(await listings.count(), 1)
+    assert.match(await listings.innerText(), /\+12,00%/)
     await europe.getByRole('searchbox').fill('')
     await europe.getByLabel('Vista').selectOption('missing')
-    assert.match(await europe.locator('details').innerText(), /XXX.MI/)
+    assert.match(await listings.innerText(), /XXX.MI/)
     await europe.getByLabel('Vista').selectOption('name')
+    assert.equal(await europe.getByText(/Chiusure · fino/).count(), 0)
+    await europe.getByRole('combobox', { name: 'Piazza' }).selectOption('AS')
+    await europe.getByText(/Solo catalogo/).click()
+    await europe.getByText(/prezzi di listino non richiesti/).waitFor()
+    await europe.getByRole('searchbox').fill('NL0010273215')
+    assert.equal(await listings.count(), 1)
+    assert.equal(
+      boards.some((b) => b.action === 'europeBoard' || b.action === 'europeResearch'),
+      false,
+    )
+    await europe.getByRole('searchbox').fill('')
     await europe.getByText(/Chiusure · fino/).click()
     await europe.getByText('1/2 chiusure').waitFor()
-    await europe.getByText('Prysmian').click()
+    await europe.getByText(/Senza due chiusure · 1/).click()
+    assert.match(await europe.locator('details').innerText(), /XXX.AS/)
+    await europe.getByLabel('Vista').selectOption('name')
+    await europe.getByText('ASML Holding').click()
     await europe.getByText(/Volume 612/).waitFor()
-    assert.deepEqual(boards, [
-      { action: 'tradeBoard', exchange: 'MI' },
-      { action: 'europeBoard', exchange: 'MI' },
-    ])
+    await europe.getByRole('button', { name: 'Storico · 1 credito' }).click()
+    await europe.getByRole('slider', { name: /Esplora le sedute di ASML/ }).waitFor()
+    assert.deepEqual(
+      boards.filter((b) => b.exchange !== 'AS' || b.action !== 'tradeBoard'),
+      [
+        { action: 'tradeBoard', exchange: 'MI' },
+        { action: 'europeCatalog', exchange: 'AS' },
+        { action: 'europeBoard', exchange: 'AS' },
+        { action: 'europeResearch', exchange: 'AS', code: 'ASML.AS', isin: 'NL0010273215', kind: 'history' },
+      ],
+    )
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 })
       assert.equal(

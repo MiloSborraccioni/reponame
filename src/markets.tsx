@@ -575,6 +575,8 @@ function Explorer({
       <EuropeBoard
         active={tab === 'Europa'}
         enabled={enabled}
+        eulerpool={eulerpool}
+        six={services.six}
         radar={enabled || eulerpool ? (code) => analyzeListing(code, 'Radar') : undefined}
       />
       {listingDetail && (
