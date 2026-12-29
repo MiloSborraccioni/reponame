@@ -87,28 +87,32 @@ export function AssistedRiskView({ data }: { data: AssistedRisk }) {
             selezionato. Solo quota coperta, pesi rinormalizzati.
           </span>
           <Fan fan={simulation.fan} />
+          {data.delayed && (
+            <small className="ma-warning">
+              Storico incompleto: per almeno un titolo manca l’ultima chiusura attesa.
+            </small>
+          )}
           <span>
             Volatilità annua {fmt(simulation.volatility * 100)}% · Calo massimo{' '}
             {pct(simulation.drawdown * 100)}
             <br />
-            Perdite al 95% per seduta: VaR {fmt(simulation.varLoss * 100)}% · ES{' '}
-            {fmt(simulation.es * 100)}%.
+            Perdite al 95% per seduta: VaR {fmt(simulation.varLoss * 100)}% · ES {fmt(simulation.es * 100)}%.
           </span>
           <small>
             {data.sources.join(' e ')} · {simulation.from} – {simulation.to} · {simulation.sessions}{' '}
-            intervalli comuni rettificati. 1.000 percorsi da sedute storiche ricampionate
-            indipendentemente. Scenari, non previsioni.
+            intervalli comuni rettificati. 1.000 percorsi da sedute storiche ricampionate indipendentemente.
+            Scenari, non previsioni.
           </small>
         </>
       ) : (
         <span>
-          Copertura storica 0/{count}. Nessuna simulazione: servono almeno 41 chiusure rettificate comuni
-          con ISIN e listino verificati.
+          Copertura storica 0/{count}. Nessuna simulazione: servono almeno 41 chiusure rettificate comuni con
+          ISIN e listino verificati.
         </span>
       )}
       <span className="ar-stress">
-        Peso maggiore nel paniere: <b>{fmt(largest * 100)}%</b>. Se solo questa posizione perde il 10%,
-        il paniere varia del <b>{pct(stress * 100)}</b>.
+        Peso maggiore nel paniere: <b>{fmt(largest * 100)}%</b>. Se solo questa posizione perde il 10%, il
+        paniere varia del <b>{pct(stress * 100)}</b>.
       </span>
       <small>Cambi costanti · rischio valutario escluso.</small>
     </section>

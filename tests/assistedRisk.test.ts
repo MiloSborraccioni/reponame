@@ -40,13 +40,13 @@ const history = Array.from({ length: 70 }, (_, i) => ({
 })).filter(({ date }) => ![0, 6].includes(new Date(date).getUTCDay()))
 const euler = { code: 'ABJ.XETRA', isin: eu.isin, currency: 'EUR', basis: 'adjusted', history }
 
-function mock(t: TestContext, respond: (action: string) => Response) {
+function mock(t: TestContext, respond: (action: string, code: string) => Response) {
   const requests: unknown[] = []
   t.mock.method(Date, 'now', () => Date.parse('2026-12-28T20:00Z'))
   t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body))
     requests.push(body)
-    return respond(body.action)
+    return respond(body.action, body.code)
   })
   return requests
 }
@@ -65,8 +65,9 @@ test('senza fonti: stress sulla posizione maggiore, nessuno storico sintetico o 
 })
 
 test('copertura sul valore passato, non sul dossier; ricampionamento solo delle date compatibili', async (t) => {
-  const requests = mock(t, (action) => {
+  const requests = mock(t, (action, code) => {
     if (action === 'eulerHistory') return Response.json(euler)
+    if (code === euler.code) return Response.json(history)
     if (action === 'lookup') return Response.json([listing])
     return Response.json(
       history.map((bar) => ({
@@ -78,10 +79,12 @@ test('copertura sul valore passato, non sul dossier; ricampionamento solo delle 
   const data = await assistedRisk([eu, us], both, signal, progress)
   assert.deepEqual(requests, [
     { action: 'eulerHistory', code: euler.code },
+    { action: 'history', code: euler.code },
     { action: 'lookup', query: 'AAPL' },
     { action: 'history', code: listing.code },
   ])
   assert.equal(data.included, 1)
+  assert.deepEqual(data.covered, [0])
   assert.equal(data.coverage, 2 / 3)
   assert.match(data.summary, /66,67% del valore, 50,00% delle posizioni/)
   assert.match(data.summary, /Cambi costanti/)
@@ -90,6 +93,26 @@ test('copertura sul valore passato, non sul dossier; ricampionamento solo delle 
   const daily = history.slice(1).map((bar, i) => bar.adjusted / history[i].adjusted - 1)
   assert.equal(data.simulation?.sessions, daily.length)
   assert.equal(data.simulation?.fan.at(-1)?.mid, simulate(0, daily).at(-1)![5])
+})
+
+test('storico datato: usa la serie alternativa più recente o conserva quella valida in caso di limite', async (t) => {
+  let blocked = false
+  mock(t, (action) =>
+    action === 'eulerHistory'
+      ? Response.json(euler)
+      : blocked
+        ? Response.json({}, { status: 429 })
+        : Response.json([...history, { date: '2026-12-28', adjusted: 101, close: 100 }]),
+  )
+  const newer = await assistedRisk([eu], both, signal, progress)
+  assert.deepEqual(newer.sources, ['EODHD'])
+  assert.equal(newer.simulation?.to, '2026-12-28')
+  assert.equal(newer.delayed, false)
+  blocked = true
+  const partial = await assistedRisk([eu, us], both, signal, progress)
+  assert.equal(partial.stopped, true)
+  assert.deepEqual(partial.sources, ['Eulerpool'])
+  assert.equal(partial.delayed, true)
 })
 
 test('listini misti: pesi in euro e sole date comuni, senza rischio di cambio', async (t) => {
