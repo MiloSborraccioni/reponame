@@ -22,6 +22,20 @@ export function portfolioPrices(
     const unchanged = { ...s, change: undefined, dayEUR: undefined }
     if (!codes[id] || (feed && feed.mapping[id] !== codes[id])) return unchanged
     const price = report.moves.get(id) ?? report.standalone.get(id)
+    const trade = report.lastTrades.get(id)
+    if (
+      !price &&
+      trade &&
+      s.currency === 'EUR' &&
+      (previewMixed || (feed?.afterHours && feed.allowLocal && feed.estimateFromTrades === true))
+    ) {
+      marks.set(id, {
+        source: 'Ultimo scambio Euronext',
+        timestamp: trade.timestamp,
+        lastTradeDate: trade.date,
+      })
+      return { ...unchanged, price: trade.price }
+    }
     if (!price || !validPrice(price.price) || (!price.at && !price.closeDate)) return unchanged
     if (s.currency === 'USD') {
       if (!fx) return unchanged
@@ -40,15 +54,20 @@ export function portfolioPrices(
 export function priceSummary(rows: Position[]) {
   const dates = new Set<string>()
   let live = 0
+  let estimated = 0
   for (const { marketMark: mark } of rows) {
     if (mark?.closeDate) dates.add(mark.closeDate)
-    else if (mark) live++
+    else if (mark?.lastTradeDate) {
+      dates.add(mark.lastTradeDate)
+      estimated++
+    } else if (mark) live++
   }
   const closed = rows.filter((s) => s.marketMark?.closeDate).length
-  const local = rows.length - live - closed
+  const local = rows.length - live - closed - estimated
   const detail = [
-    closed &&
-      `${closed}/${rows.length} ${closed === 1 ? 'chiusura' : 'chiusure'} · ${[...dates].sort().map(dateLabel).join(' / ')}`,
+    closed && `${closed}/${rows.length} ${closed === 1 ? 'chiusura' : 'chiusure'}`,
+    estimated && `${estimated} ${estimated === 1 ? 'ultimo scambio' : 'ultimi scambi'} Euronext`,
+    [...dates].sort().map(dateLabel).join(' / '),
     live && `${live} entro 15 min`,
     local && `${local} in archivio`,
   ]
@@ -56,10 +75,12 @@ export function priceSummary(rows: Position[]) {
     .join(' · ')
   return {
     closed,
+    estimated,
     live,
     local,
     detail,
-    label: local ? 'Stima mista' : !closed ? 'Intraday' : live ? 'Intraday e chiusure' : 'Chiusura',
+    label:
+      local || estimated ? 'Stima mista' : !closed ? 'Intraday' : live ? 'Intraday e chiusure' : 'Chiusura',
   }
 }
 

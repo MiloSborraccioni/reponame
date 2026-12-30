@@ -94,7 +94,7 @@ export function useQuotes(book: Book, enabled: boolean) {
     // The user may have activated the feed while the checks were still running.
     configure()
   }
-  function configure(mapping?: QuoteMap, allowLocal = false, afterHours = false) {
+  function configure(mapping?: QuoteMap, allowLocal = false, afterHours = false, estimateFromTrades = false) {
     if (
       mapping &&
       (!enabled ||
@@ -111,6 +111,7 @@ export function useQuotes(book: Book, enabled: boolean) {
           selectedOnly: allowLocal,
           intraday: true,
           afterHours,
+          estimateFromTrades: estimateFromTrades && afterHours && allowLocal,
           forex: hasUsd && Object.keys(mapping).length < maxTickers,
         }
       : null
@@ -391,6 +392,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
   const [confirm, check] = useState(false)
   const [allowLocal, mix] = useState(feed.active?.allowLocal ?? true)
   const [afterHours, includeClosings] = useState(feed.active?.afterHours ?? false)
+  const [estimateTrades, allowTradeEstimate] = useState(feed.active?.estimateFromTrades ?? false)
   const [included, select] = useState(() => {
     if (feed.active) return new Set(Object.keys(feed.active.mapping))
     const supported = Object.keys(draft).filter((id) => draft[id])
@@ -425,7 +427,12 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
                 onClick={() =>
                   live.running
                     ? feed.configure()
-                    : feed.configure(feed.active!.mapping, feed.active!.allowLocal, feed.active!.afterHours)
+                    : feed.configure(
+                        feed.active!.mapping,
+                        feed.active!.allowLocal,
+                        feed.active!.afterHours,
+                        feed.active!.estimateFromTrades,
+                      )
                 }
               >
                 <Radio size={16} />
@@ -712,12 +719,25 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
             Copertura del solo intraday: {feed.label}. Le posizioni originali e lo storico restano invariati.
             {feed.active.afterHours &&
               ' Per i listini chiusi il portafoglio usa le chiusure verificate in Seduta.'}{' '}
-            Se mancano prezzi validi
+            {feed.active.allowLocal && feed.active.afterHours && feed.active.estimateFromTrades
+              ? 'Se mancano sia la quotazione sia la stima Euronext'
+              : 'Se mancano prezzi validi'}
             {feed.active.allowLocal
               ? ' si mantengono quelli locali per i soli titoli scoperti.'
               : ' si usano i prezzi locali per tutto il portafoglio.'}{' '}
             Il risultato di seduta richiede tutti i contributi sulla stessa data.
           </p>
+          {feed.active.allowLocal && feed.active.afterHours && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={feed.active.estimateFromTrades === true}
+                onChange={(e) => feed.configure(feed.active!.mapping, true, true, e.target.checked)}
+              />
+              Se manca la chiusura, stima il valore con l’ultimo scambio Euronext della seduta. Non entra nel
+              risultato giornaliero.
+            </label>
+          )}
           <div className="statusrow">
             <button className="secondary" onClick={() => feed.configure()}>
               Disattiva
@@ -744,6 +764,20 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
               Aggiorna anche le chiusure con Eulerpool, EODHD, listini ufficiali ed eventuale EUR/USD. Riprova
               i dati mancanti ogni 30 minuti in primo piano. Possibile consumo di crediti.
             </label>
+            {allowLocal && afterHours && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={estimateTrades}
+                  onChange={(e) => {
+                    allowTradeEstimate(e.target.checked)
+                    check(false)
+                  }}
+                />
+                Se manca la chiusura, stima il valore con l’ultimo scambio Euronext della seduta. Non entra
+                nel risultato giornaliero.
+              </label>
+            )}
             <label className="check">
               <input
                 type="checkbox"
@@ -759,7 +793,7 @@ function FeedEditor({ book, feed, enabled, eulerpool }: FeedProps) {
               disabled={!ready || !confirm || conflicts.length > 0}
               onClick={() => {
                 check(false)
-                feed.configure(selection, allowLocal, afterHours)
+                feed.configure(selection, allowLocal, afterHours, estimateTrades)
               }}
             >
               {afterHours ? 'Attiva prezzi automatici' : 'Attiva intraday automatico'}

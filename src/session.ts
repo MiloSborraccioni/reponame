@@ -11,7 +11,8 @@ import {
 } from './market.ts'
 import { openingTime, regularTime } from './marketHours.ts'
 import type { Bar } from './priceHistory.ts'
-import type { OfficialPrice } from './official.ts'
+import { officialSource, type OfficialPrice } from './official.ts'
+import { validIsin } from './isin.ts'
 
 // A close is a reference, never a live price. Do not silently skip a missing
 // trading day, or use a preliminary daily candle while the venue is open.
@@ -97,6 +98,7 @@ export function sessionReport(
   const moves = new Map<string, Move>()
   const gaps = new Map<string, string>()
   const observations = new Map<string, OfficialPrice>()
+  const lastTrades = new Map<string, { date: string; price: number; timestamp: number }>()
   const tradeComparisons = new Map<string, number>()
   const standalone = new Map<string, Omit<Move, 'previous' | 'change' | 'amount'>>()
   const provisional = new Map<string, { price: number; date: string; change?: number }>()
@@ -199,6 +201,21 @@ export function sessionReport(
       continue
     }
     if (!validPrice(price)) {
+      // An order-book print can support a separately labelled estimate only.
+      // Include the short closing auction window, not extended-hours trades.
+      const observation = observations.get(s.id)
+      const trade = observation?.trade
+      if (
+        !live &&
+        observation?.source === 'Euronext' &&
+        officialSource(code) === 'Euronext' &&
+        trade?.observedAfterClose === true &&
+        validIsin(observation.isin) &&
+        Number.isSafeInteger(trade.timestamp) &&
+        (regularTime(code, trade.timestamp) || regularTime(code, trade.timestamp - 10 * 60000))
+      ) {
+        lastTrades.set(s.id, { date, price: trade.price, timestamp: trade.timestamp })
+      }
       if (!live && last?.source === 'Eulerpool' && validPrice(last.indicative)) {
         provisional.set(s.id, {
           price: last.indicative,
@@ -287,6 +304,7 @@ export function sessionReport(
     tradeComparisons,
     gaps,
     observations,
+    lastTrades,
     standalone,
     provisional,
     conversion,

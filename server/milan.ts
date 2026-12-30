@@ -191,16 +191,20 @@ function trades(period: Period, now: number, date: string, exchange: EuronextVen
 
 async function milanTrades(now: number, exchange: EuronextVenue = 'MI') {
   const date = marketDate('.MI', now)
+  const session = sessionDates('.' + exchange, now)
+  // A cache hit across the bell is not a post-market read.
+  const currentKey = session.live ? `${date}:live` : date
   const [current, previous] = await Promise.all([
-    trades('CURRENT_TRADING_DAY', now, date, exchange),
+    trades('CURRENT_TRADING_DAY', now, currentKey, exchange),
     trades('PREVIOUS_TRADING_DAY', now, date, exchange),
   ])
   // During the rollover CURRENT can return 404 while PREVIOUS still
   // points to an older session. Keep at most one post-market file per
   // venue in memory. Never fill holes in a replacement file or live session.
-  const session = sessionDates('.' + exchange, now)
   const matches = (q: Quote) => marketDate(q.code, q.timestamp) === session.date
-  if (!session.live && session.date === date && current.prices && [...current.prices.values()].some(matches))
+  const currentMatches = current.prices && [...current.prices.values()].some(matches)
+  const previousMatches = previous.prices && [...previous.prices.values()].some(matches)
+  if (!session.live && session.date === date && current.prices && currentMatches)
     overnight.set(exchange, { date, at: now, prices: current.prices })
   const saved = overnight.get(exchange)
   const useSaved =
@@ -211,9 +215,10 @@ async function milanTrades(now: number, exchange: EuronextVenue = 'MI') {
     now > saved.at &&
     now - saved.at < 18 * 3600000 &&
     previous.prices &&
-    ![...previous.prices.values()].some(matches)
+    !previousMatches
   return {
     savedAt: useSaved ? saved.at : undefined,
+    published: currentMatches || previousMatches,
     checkedAt: Math.max(current.checkedAt, previous.checkedAt),
     unavailable: !current.prices && !previous.prices,
     quote(code: string, session?: string) {
@@ -267,10 +272,12 @@ async function exchangePrices(
       const previous = batch.quote(code, prior)
       if (previous?.isin === isin && previous.segment === quote.segment)
         result.priorTrade = { price: previous.price, timestamp: previous.timestamp }
-    } else
+    } else {
+      if (batch.published) result.noTradeDate = date
       result.issue = batch.unavailable
         ? 'File Euronext non disponibili'
         : `Nessuno scambio verificato per il ${date}`
+    }
     return result
   })
 }

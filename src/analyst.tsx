@@ -118,7 +118,7 @@ function Briefing({ b, book, markets }: { b: Brief; book: Book; markets: Markets
       <div className="panel-title">
         <h2>Briefing locale</h2>
         <small>
-          {prices.live || prices.closed
+          {prices.live || prices.closed || prices.estimated
             ? `${prices.label} · ${prices.detail}`
             : `${book.demo ? 'Demo' : 'Archivio'} · ${dateLabel(quoteDate)}`}
         </small>

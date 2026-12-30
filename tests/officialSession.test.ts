@@ -78,6 +78,8 @@ test('senza chiavi: solo aste Xetra nella variazione, scambi e book differiti re
   assert.equal(r.amount, null)
   assert.equal(withSession(stats, r).nav, stats.nav)
   assert.equal(r.observations.get('BIT:1NESN')?.trade?.price, 94.75)
+  assert.equal(r.lastTrades.get('BIT:1NESN')?.price, 94.75)
+  assert.equal(r.lastTrades.size, 1)
   assert.equal(r.observations.get('F:RR')?.book?.bid, 17.904)
   assert.equal(r.observations.get('F:RR')?.trade?.price, 17.84)
   assert.match(r.gaps.get('F:RR')!, /Denaro e lettera.*nessuno scambio/)
@@ -85,7 +87,19 @@ test('senza chiavi: solo aste Xetra nella variazione, scambi e book differiti re
   assert.equal(data.ticks.length, 0)
   const next = sessionReport(book, stats, mapping, data, Date.parse('2026-12-29T10:00Z'))
   assert.equal(next.observations.size, 0)
+  assert.equal(next.lastTrades.size, 0)
   assert.equal(next.moves.size, 0)
+})
+
+test('solo un file sostitutivo della seduta può ritirare la stima già ricevuta', async (t) => {
+  const replacement = { ...nestle, trade: undefined, noTradeDate: '2026-12-28' }
+  const prices = [replacement]
+  snapshot(t, prices)
+  assert.equal((await recoverSession(request)).official[nestle.code].noTradeDate, '2026-12-28')
+  replacement.noTradeDate = '2026-12-23'
+  assert.equal((await recoverSession(request)).official[nestle.code], undefined)
+  prices.length = 0
+  assert.equal((await recoverSession(request)).official[nestle.code], undefined)
 })
 
 test('nessuna sostituzione per sede, ISIN o data errati, book invertito o asta duplicata', async (t) => {

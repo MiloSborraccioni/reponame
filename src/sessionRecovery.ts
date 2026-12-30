@@ -258,12 +258,20 @@ export async function recoverSession({
           dated(book.timestamp, date)
             ? book
             : undefined
-        if (last || depth)
+        const noTradeDate = source === 'Euronext' && !trade && row.noTradeDate === date ? date : undefined
+        if (last || depth || noTradeDate)
           official[code] = {
             code,
             source: row.source,
             isin: row.isin,
-            trade: last,
+            noTradeDate,
+            // Never promote an observation collected during trading to an
+            // end-of-day estimate simply because the clock passed the bell.
+            trade: last && {
+              price: last.price,
+              timestamp: last.timestamp,
+              ...(!live && source === 'Euronext' && { observedAfterClose: true }),
+            },
             priorTrade:
               last &&
               source === 'Euronext' &&

@@ -541,7 +541,7 @@ export function PortfolioChart({
     ? 'Valore titoli'
     : !marked
       ? 'Valore di archivio'
-      : marked === rows.length
+      : marked === rows.length && !rows.some((s) => s.marketMark?.lastTradeDate)
         ? rows.every((s) => s.marketMark?.closeDate)
           ? 'Valore di chiusura'
           : rows.some((s) => s.marketMark?.closeDate)

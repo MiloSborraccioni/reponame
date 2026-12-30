@@ -5,6 +5,12 @@ const rome = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', timeSty
 
 export function PriceOrigin({ s, book }: { s: Position; book?: Book }) {
   const mark = s.marketMark
+  if (mark?.lastTradeDate)
+    return (
+      <small className="amber">
+        Stima · {mark.source} · {dateLabel(mark.lastTradeDate)} · {rome.format(mark.timestamp)} Roma
+      </small>
+    )
   if (mark?.closeDate)
     return (
       <small className="price-intraday">

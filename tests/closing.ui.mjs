@@ -14,6 +14,7 @@ for (const engine of [webkit, chromium]) {
     await page.clock.setFixedTime(new Date('2026-12-29T00:42:00Z'))
     const errors = []
     const queries = []
+    let endOfDay = false
     page.on('pageerror', (e) => errors.push(e.message))
     await page.route('**/*', (route) => {
       const req = route.request()
@@ -25,7 +26,22 @@ for (const engine of [webkit, chromium]) {
         return route.fulfill({ json: { market: true, eulerpool: true, privateOpening: true } })
       const query = req.postDataJSON()
       queries.push(query)
-      if (query.action === 'officialSession') return route.fulfill({ json: { prices: [], issues: [] } })
+      if (query.action === 'officialSession')
+        return route.fulfill({
+          json: {
+            prices: endOfDay
+              ? [
+                  {
+                    source: 'Euronext',
+                    code: 'PRY.MI',
+                    isin: 'IT0004176001',
+                    trade: { timestamp: Date.parse('2026-12-28T16:35:23Z'), price: 95 },
+                  },
+                ]
+              : [],
+            issues: [],
+          },
+        })
       if (query.action === 'eulerSessionGroup')
         return route.fulfill({ json: [{ code: 'ASML.AS', bars: [] }] })
       if (query.action === 'sessionGroup')
@@ -142,6 +158,37 @@ for (const engine of [webkit, chromium]) {
     assert.equal(
       await page.evaluate(() => JSON.parse(localStorage.getItem('meridian.feed.v1')).allowLocal),
       false,
+    )
+    endOfDay = true
+    await page.reload()
+    await page.locator('.price-gaps').filter({ hasText: 'PRY 17:35:23 Roma' }).waitFor()
+    assert.match(await amount.innerText(), /320/)
+    await page.getByText('Mostra stima mista per questa sessione').click()
+    assert.match(await amount.innerText(), /440/)
+    await page
+      .locator('.capital-source[data-mode="mixed"]')
+      .filter({ hasText: '1 ultimo scambio Euronext' })
+      .waitFor()
+    await page.evaluate(() => {
+      const key = 'meridian.feed.v1'
+      const feed = JSON.parse(localStorage.getItem(key))
+      localStorage.setItem(key, JSON.stringify({ ...feed, allowLocal: true, estimateFromTrades: true }))
+    })
+    await page.reload()
+    await page
+      .locator('.capital-source[data-mode="mixed"]')
+      .filter({ hasText: '1 ultimo scambio Euronext' })
+      .waitFor()
+    assert.match(await amount.innerText(), /440/)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await page.locator('.leader-all').click()
+    await page
+      .getByText(/Stima · Ultimo scambio Euronext · .*17:35:23 Roma/)
+      .first()
+      .waitFor()
+    assert.equal(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('meridian.v1')).stocks[1].price),
+      80,
     )
     assert.deepEqual(errors, [])
     console.log(engine.name(), '01:42 Roma: consenso, fallback, controvalore, riapertura e revoca OK')
