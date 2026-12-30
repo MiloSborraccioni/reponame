@@ -36,6 +36,7 @@ import type releases from './news.json'
 import './analyst.css'
 import './briefMixer.css'
 import { analystModel, deskNames, type Desk } from './analystModel'
+import { analystNotice, useServiceStatus } from './serviceStatus'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import { CommitteeRoom } from './committeeRoom'
@@ -934,6 +935,15 @@ function Assistant({
   )
 }
 
+function LocalNotice() {
+  const status = useServiceStatus()
+  return (
+    <small>
+      Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. {analystNotice(status)}
+    </small>
+  )
+}
+
 export function Analyst({
   book,
   archive,
@@ -1008,10 +1018,7 @@ export function Analyst({
               <h2>
                 <ShieldCheck /> Modalità locale
               </h2>
-              <small>
-                Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. Per consultare{' '}
-                {analystModel.name} serve una chiave API OpenAI abilitata.
-              </small>
+              <LocalNotice />
             </section>
             <SignalMixer b={b} />
           </>

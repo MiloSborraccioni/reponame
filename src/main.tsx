@@ -52,6 +52,7 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
+import { serviceMessages, setServiceStatus, useServiceStatus, watchServiceStatus } from './serviceStatus'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { needsPhotoUpdate, PhotoConflict } from './photoUpdate'
 import { useQuotes } from './quotes'
@@ -300,10 +301,10 @@ function App({ first }: { first: Book }) {
   const [seriesChecks, setSeriesChecks] = useState<Check[]>([])
   const [pressChecks, setPressChecks] = useState<Check[]>([])
   const refreshing = useRef(false)
-  const [access, setAccess] = useState(offline)
-  const [privateOpening, allowOpening] = useState(false)
-  const [accessIssue, setAccessIssue] = useState(false)
-  const [accessAttempt, retryAccess] = useState(0)
+  const serviceStatus = useServiceStatus()
+  const { access, privateOpening } = serviceStatus
+  const accessIssue = serviceStatus.phase !== 'verified'
+  const serviceMonitor = useRef<ReturnType<typeof watchServiceStatus> | null>(null)
   const [historyFailed, setHistoryFailed] = useState('')
   const [historyAttempt, retryHistory] = useState(0)
   const pendingPhotos = book.fromPhoto && !book.demo && (!book.activity || needsPhotoUpdate(book))
@@ -577,74 +578,14 @@ function App({ first }: { first: Book }) {
   })
   useEffect(() => {
     if (location.protocol === 'file:') return
-    let checked = 0
-    let current: AbortController | undefined
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let failures = 0
-    const update = () => {
-      if (document.hidden || !navigator.onLine || current) return
-      clearTimeout(retry)
-      const controller = (current = new AbortController())
-      void fetch('/api/market', {
-        cache: 'no-store',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
-      })
-        .then((r) => {
-          if (controller.signal.aborted) return
-          if (r.status >= 400 && r.status < 500 && r.status !== 408) failures = 3
-          if ([401, 403].includes(r.status) || r.redirected) {
-            allowOpening(false)
-            setAccess(offline)
-            failures = 3
-            throw Error()
-          }
-          if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error()
-          return r.json()
-        })
-        .then((a) => {
-          if (controller.signal.aborted) return
-          if (typeof a?.market !== 'boolean') throw Error()
-          failures = 0
-          setAccessIssue(false)
-          allowOpening(a.privateOpening === true && a.preview !== true)
-          setAccess({
-            market: a.market === true,
-            eulerpool: a.eulerpool === true,
-            ai: a.ai === true,
-            institutional: a.institutional === true,
-            lseg: a.lseg === true,
-            six: a.six === true,
-            capitalIq: a.capitalIq === true,
-            calendar: a.calendar === true,
-          })
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return
-          // A failed status refresh is not evidence of credential revocation.
-          // Do not tear down working price streams during a transient outage.
-          setAccessIssue(true)
-          if (failures < 3) retry = setTimeout(update, [3000, 10000, 30000][failures++])
-        })
-        .finally(() => {
-          current = undefined
-        })
-      if (Date.now() - checked >= 900000) {
-        checked = Date.now()
-        backgroundRefresh()
-      }
-    }
-    update()
-    const timer = setInterval(update, 900000)
-    window.addEventListener('online', update)
-    document.addEventListener('visibilitychange', update)
+    const monitor = watchServiceStatus(setServiceStatus, () => backgroundRefresh())
+    serviceMonitor.current = monitor
     return () => {
-      current?.abort()
-      clearTimeout(retry)
-      clearInterval(timer)
-      window.removeEventListener('online', update)
-      document.removeEventListener('visibilitychange', update)
+      monitor.dispose()
+      serviceMonitor.current = null
+      setServiceStatus()
     }
-  }, [accessAttempt])
+  }, [])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -783,12 +724,14 @@ function App({ first }: { first: Book }) {
         </div>
       </header>
       {!overview && page !== 1 && indicators}
-      {accessIssue && (
+      {accessIssue && serviceStatus.phase !== 'local' && (
         <div className="wrap sub-error" role="status">
-          Stato dei servizi non verificato. Controlla rete e accesso all’app.
-          <button className="text-button" onClick={() => retryAccess((n) => n + 1)}>
-            Riprova
-          </button>
+          {serviceMessages[serviceStatus.phase]}
+          {serviceStatus.phase !== 'checking' && (
+            <button className="text-button" onClick={() => serviceMonitor.current?.retry()}>
+              Riprova
+            </button>
+          )}
         </div>
       )}
       {vault.active && vault.attention && (
