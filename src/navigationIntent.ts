@@ -54,6 +54,14 @@ const normalize = (text: string) =>
 // This action is only available to the local parser, never to the online router.
 export type LocalCommand = Destination | 'tesiPortafoglio'
 
+export function councilIntent(question: string) {
+  const text = normalize(question)
+  return (
+    !/^(apri|mostra(?:mi)?|vai|portami|visualizza|elenca)\b/.test(text) &&
+    /\b(tesi|controtesi|consigl(?:i|io|iami|ieresti)|priorita|comitato|cosa (?:devo )?rivedere)\b/.test(text)
+  )
+}
+
 function requestsPortfolioTheses(text: string) {
   if (!/\btesi\b/.test(text)) return false
   const write =

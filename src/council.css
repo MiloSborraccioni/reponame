@@ -1,0 +1,219 @@
+.council {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 12px 0 20px;
+  padding: clamp(14px, 2.3vw, 28px);
+  background: radial-gradient(ellipse at 88% 0, #ad672527, transparent 52%), var(--surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 19px;
+  color: var(--copy);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  box-shadow: var(--lift);
+}
+.council .cc-title,
+.cc-actions,
+.council .cc-title span,
+.cc-roles div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.council .cc-title,
+.cc-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.cc-title span,
+.cc-title strong {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+.cc-title strong[data-rank='0'],
+.council .cc-gap {
+  color: var(--red);
+}
+.cc-title strong[data-rank='2'] {
+  color: var(--mint);
+}
+.council h2,
+.council h3 {
+  display: block;
+  margin: 12px 0 4px;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  line-height: 1.14;
+}
+.council h2 {
+  font-size: clamp(24px, 4cqi, 34px);
+}
+.council h3 {
+  font-size: 20px;
+}
+.cc-title h3 {
+  margin: 0;
+}
+.council p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--copy);
+  white-space: pre-line;
+  margin: 6px 0 12px;
+}
+.council small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sub);
+  margin: 5px 0;
+}
+.cc-roles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 16px 0;
+}
+.cc-roles div {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cc-roles svg {
+  color: var(--copper);
+  flex-shrink: 0;
+}
+.council fieldset {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0 0 12px;
+}
+.council :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+  padding: 11px;
+  border-radius: 11px;
+  line-height: 1.35;
+  min-height: 46px;
+}
+.studio .council select {
+  appearance: none;
+  height: 46px;
+  padding-right: 35px;
+  text-overflow: ellipsis;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--amber) 50%),
+    linear-gradient(135deg, var(--amber) 50%, transparent 50%);
+  background-repeat: no-repeat;
+  background-position:
+    right 19px center,
+    right 13px center;
+  background-size: 6px 6px;
+}
+.council textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+.council textarea::placeholder {
+  color: var(--sub);
+  opacity: 1;
+}
+.council label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.council input[type='checkbox'] {
+  flex: 0 0 19px;
+  height: 19px;
+  width: 19px;
+  margin: 0;
+  accent-color: var(--amber);
+}
+.council details {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--line);
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+}
+.council summary {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--amber);
+  cursor: pointer;
+  min-height: 44px;
+}
+.council .cc-run,
+.council .cc-actions {
+  margin-top: 14px;
+}
+.council .cc-run {
+  width: 100%;
+  justify-content: center;
+  min-height: 48px;
+}
+.cc-report:not(:empty) {
+  border-top: 1px solid var(--accent-border);
+  padding-top: 14px;
+  margin-top: 18px;
+}
+.cc-report article {
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 16px 0;
+  padding: clamp(12px, 2.4cqi, 23px);
+}
+.cc-report section {
+  border-radius: 10px;
+  background: var(--card);
+  padding: 14px;
+  margin: 10px 0;
+}
+.cc-report b {
+  color: var(--gold);
+}
+.cc-report .cc-advice {
+  color: var(--text);
+  font-size: 16px;
+  margin: 14px 0 5px;
+}
+.cc-report .cc-choose {
+  padding: 8px 0;
+  color: var(--gold);
+  font-weight: 600;
+}
+@container (max-width:480px) {
+  .cc-roles div {
+    flex-direction: column;
+    padding: 10px 4px;
+    text-align: center;
+    line-height: 1.25;
+    font-size: 12px;
+  }
+  .cc-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+  .council textarea {
+    min-height: 116px;
+  }
+}

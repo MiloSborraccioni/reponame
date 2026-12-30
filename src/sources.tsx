@@ -141,7 +141,10 @@ function Configuration({ keys }: { keys: string }) {
 function KeyStatus({ provider }: { provider: keyof Services }) {
   const status = useServiceStatus()
   return (
-    <small className="source-key" data-configured={status.access[provider]}>
+    <small
+      className="source-key"
+      data-configured={status.phase === 'verified' ? status.last[provider] : undefined}
+    >
       <KeyRound aria-hidden size={14} />
       {keyLabel(status, provider)}
     </small>
@@ -233,8 +236,8 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
         <ProviderCheck book={book} services={services} />
       ) : (
         <p role="status">
-          {serviceMessages[status.phase] || 'Il server non ha indicato lo stato di tutte le fonti.'}{' '}
-          Le prove su un titolo sono sospese.
+          {serviceMessages[status.phase] || 'Il server non ha indicato lo stato di tutte le fonti.'} Le prove
+          su un titolo sono sospese.
         </p>
       )}
       <MeterDesk />
@@ -295,7 +298,9 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
             Una chiusura giornaliera non aggiorna mai i prezzi intraday.
           </p>
           {services.eulerpool ? (
-            <small>Opportunità → Eulerpool · scegli il listino e avvia l’analisi per verificare i dati.</small>
+            <small>
+              Opportunità → Eulerpool · scegli il listino e avvia l’analisi per verificare i dati.
+            </small>
           ) : status.phase === 'verified' && status.last.eulerpool === false ? (
             <small>Configura Eulerpool sul server per usare la prova in Opportunità.</small>
           ) : null}

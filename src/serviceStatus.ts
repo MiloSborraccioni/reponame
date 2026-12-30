@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext } from 'react'
 import { offline, type Services } from './procurement.ts'
 
 type Phase = 'checking' | 'verified' | 'temporary' | 'session' | 'preview' | 'offline' | 'local'
@@ -17,21 +17,9 @@ export function initialStatus(phase: Phase = 'checking'): ServiceStatus {
 
 // A single in-memory snapshot for the app, analyst and market sources.
 // Opening a panel never starts another check or restores a previous session.
-const initial = initialStatus(
-  typeof location !== 'undefined' && location.protocol === 'file:' ? 'local' : 'checking',
-)
-let snapshot = initial
-const listeners = new Set<() => void>()
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+export const ServiceContext = createContext(initialStatus())
 export function useServiceStatus() {
-  return useSyncExternalStore(subscribe, () => snapshot)
-}
-export function setServiceStatus(next = initial) {
-  snapshot = next
-  for (const listener of listeners) listener()
+  return useContext(ServiceContext)
 }
 
 export const serviceMessages: Record<Phase, string> = {

@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Book } from '../src/book.ts'
 import { offline } from '../src/procurement.ts'
+import { initialStatus, ServiceContext } from '../src/serviceStatus.ts'
 
 const hooks = registerHooks({
   load(url, context, next) {
@@ -34,13 +35,19 @@ test('Fonti distingue le due chiavi e non interroga il mercato alla prima visual
   const fetch = t.mock.method(globalThis, 'fetch', unexpected)
   for (const market of [true, false]) {
     for (const eulerpool of [true, false]) {
+      const services = { ...offline, market, eulerpool }
+      const value = { ...initialStatus('verified'), access: services, last: { market, eulerpool } }
       const html = renderToStaticMarkup(
-        createElement(Sources, {
-          book,
-          services: { ...offline, market, eulerpool },
-          explore: unexpected,
-          navigate: unexpected,
-        }),
+        createElement(
+          ServiceContext,
+          { value },
+          createElement(Sources, {
+            book,
+            services,
+            explore: unexpected,
+            navigate: unexpected,
+          }),
+        ),
       )
       assert.match(html, /non confermano la copertura dei singoli titoli/)
       assert.deepEqual(
@@ -67,6 +74,8 @@ test('in demo senza navigazione restano i percorsi e Radar, non pulsanti inattiv
       explore: unexpected,
     }),
   )
+  assert.match(html, /Verifica dei servizi in corso/)
+  assert.doesNotMatch(html, /Chiave non configurata|data-configured=/)
   assert.match(html, /importa prima le posizioni/)
   assert.match(html, /Opportunità → Eulerpool/)
   assert.match(html, /Apri Radar/)
