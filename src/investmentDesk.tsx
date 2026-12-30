@@ -57,7 +57,13 @@ function CompanyCard({ finding: f, expanded }: { finding: Finding; expanded: boo
         <b>{f.code}</b> · {view ? 'OpenAI' : f.observations.length ? 'Indicatori' : 'Da verificare'}
         {f.profile && <small>{f.profile}</small>}
       </summary>
-      {view && <p className="iv-thesis">{view.case}</p>}
+      {view && (
+        <div className="iv-lens">
+          <b>Ipotesi · {lenses.case}</b>
+          <p className="iv-thesis">{view.case}</p>
+        </div>
+      )}
+      {!!f.observations.length && <b className="iv-heading">Indicatori calcolati e fonti</b>}
       {!!f.observations.length && (
         <div className="iv-grid">
           {f.observations.map(({ label, value }) => (
@@ -76,6 +82,7 @@ function CompanyCard({ finding: f, expanded }: { finding: Finding; expanded: boo
           {s}
         </small>
       ))}
+      {view && <b className="iv-heading">Ipotesi e verifiche proposte da OpenAI</b>}
       {view &&
         (Object.keys(lenses) as (keyof CompanyView)[])
           .filter((k) => k !== 'case')
