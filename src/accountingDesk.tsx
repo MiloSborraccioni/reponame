@@ -896,8 +896,8 @@ function JournalResults({
             <Amount label="In perdita" n={photos.losses} format={String} />
           </div>
           <p>
-            Diario → Chiuse · Investing.com. Risultati riportati nelle foto, non ricalcolati dai prezzi. Non
-            documentano incassi, commissioni o imposte e non si sommano alle vendite manuali.
+            Diario → Vendite · Investing.com. Risultati riportati nelle foto, non ricalcolati dai prezzi. Non
+            documentano incassi, commissioni o imposte. In contabilità restano separati dalle vendite manuali.
           </p>
           <details>
             <summary>

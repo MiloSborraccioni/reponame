@@ -688,7 +688,6 @@ tbody tr:hover,
 }
 .instrument small,
 .thesis small,
-.journal small,
 .alert-item small {
   margin-top: 4px;
   font-size: 11px;
@@ -871,7 +870,6 @@ footer {
 }
 .risk-row,
 .thesis,
-.journal,
 .alert-item {
   border-top: 1px solid var(--weak);
   width: 100%;
@@ -886,8 +884,7 @@ footer {
 .thesis .tag {
   justify-self: start;
 }
-.thesis .idea,
-.journal span {
+.thesis .idea {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -898,12 +895,8 @@ footer {
   grid-template-columns: 1fr 110px 120px;
 }
 .risk-row > b,
-.risk-row > span,
-.journal span:last-child {
+.risk-row > span {
   text-align: right;
-}
-.journal {
-  grid-template-columns: 130px 1fr 160px;
 }
 .split {
   display: grid;
@@ -1334,7 +1327,6 @@ option {
   .dialog-body,
   .thesis,
   .risk-row,
-  .journal,
   .filters {
     padding: 15px;
   }
@@ -1384,22 +1376,13 @@ option {
   .thesis > span:nth-child(3) {
     display: none;
   }
-  .risk-row,
-  .journal {
+  .risk-row {
     grid-template-columns: 1fr auto;
     gap: 8px;
     font-size: 12px;
   }
   .risk-row > span {
     display: none;
-  }
-  .journal span:first-child {
-    grid-column: 1/-1;
-    display: flex;
-    gap: 10px;
-  }
-  .journal small {
-    margin: 1px 0;
   }
   .statusrow,
   footer {

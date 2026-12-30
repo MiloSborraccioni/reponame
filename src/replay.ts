@@ -1,52 +1,39 @@
 import type { Activity } from './activity.ts'
-import type { Execution } from './book.ts'
-
-type Event = {
-  date: string
-  type: Execution['type']
-  symbol: string
-  qty: number
-  realized?: number
-  cash?: number
-}
+import { runningTotal, type Execution } from './book.ts'
+import { lotEvents, saleValue, type JournalEntry } from './journal.ts'
 
 export type Frame = {
   date: string
-  events: Event[]
+  events: JournalEntry[]
   realized: number
   balance: number
+  result: number
+  recorded: number
 }
 
-// A frame represents the end of one day with events. The broker gives
-// realized cents, but no execution FX/fees. Never synthesize cash from lots.
-export function replay(source: Activity | Execution[]): Frame[] {
-  const manual = Array.isArray(source)
-  const events: Event[] = []
-  if (manual) {
-    for (const trade of source) events.push(trade)
-  } else {
-    for (const lot of [...source.open, ...source.closed]) {
-      const { symbol, qty } = lot
-      events.push({ date: lot.opened, type: 'Acquisto', symbol, qty })
-      if ('closed' in lot)
-        events.push({ date: lot.closed, type: 'Vendita', symbol, qty, realized: lot.realized })
-    }
-  }
+export function journalFrames(events: JournalEntry[], manualOnly: boolean, lots = false): Frame[] {
   const frames: Frame[] = []
-  let balance = 0
-  let realized = 0
-  for (const event of events.sort((a, b) => a.date.localeCompare(b.date))) {
-    if (event.type === 'Vendita' && event.realized != null)
-      realized += manual ? event.realized : Math.round(event.realized * 100)
-    balance += manual ? event.cash! : event.type === 'Acquisto' ? 1 : -1
+  const sales = runningTotal(),
+    balance = runningTotal(),
+    result = runningTotal()
+  let recorded = 0
+  for (const event of [...events].sort((a, b) => a.date.localeCompare(b.date))) {
+    const realized = saleValue(event, manualOnly) ?? 0
     if (frames.at(-1)?.date !== event.date)
-      frames.push({ date: event.date, events: [], realized: 0, balance: 0 })
+      frames.push({ date: event.date, events: [], realized: 0, balance: 0, result: 0, recorded: 0 })
     const frame = frames.at(-1)!
     frame.events.push(event)
-    frame.realized = manual ? realized : realized / 100
-    frame.balance = balance
+    frame.realized = sales(realized)
+    frame.result = result(event.type === 'Dividendo' ? (event.cash ?? 0) : realized)
+    frame.balance = balance(lots ? (event.type === 'Acquisto' ? 1 : -1) : (event.cash ?? 0))
+    if (event.cash != null) recorded++
+    frame.recorded = recorded
   }
   return frames
+}
+
+export function replay(source: Activity | Execution[]) {
+  return Array.isArray(source) ? journalFrames(source, true) : journalFrames(lotEvents(source), false, true)
 }
 
 export function tapeCurve(values: number[]) {

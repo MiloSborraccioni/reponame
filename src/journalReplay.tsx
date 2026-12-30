@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, Rewind } from 'lucide-react'
-import { dateLabel, signed, tone, type Book } from './book'
-import { replay, tapeCurve } from './replay.ts'
+import { dateLabel, signed, tone } from './book'
+import { journalFrames, replay, tapeCurve } from './replay.ts'
+import { saleValue, type JournalEntry } from './journal'
 import { AnalystNote } from './analystNote'
 import './replay.css'
 
@@ -22,21 +23,42 @@ const sampleTrades = [0, 330, -95, 510, 160, -105, 180, 430, -97, 422].map((resu
   note: '',
 }))
 
-export function Replay({ book, manual }: { book: Book; manual: boolean }) {
-  const example = manual && book.demo && !book.trades.length
-  const source = manual ? (example ? sampleTrades : book.trades) : book.activity!
-  const frames = useMemo(() => replay(source), [source])
+export function Replay({
+  entries,
+  manual,
+  example,
+  lots,
+  label,
+}: {
+  entries: JournalEntry[]
+  manual: boolean
+  example: boolean
+  lots: boolean
+  label: string
+}) {
+  const frames = useMemo(
+    () => (example ? replay(sampleTrades) : journalFrames(entries, manual, lots)),
+    [entries, example, lots, manual],
+  )
   const end = frames.length - 1
-  const [index, setIndex] = useState(end)
+  const [index, setIndex] = useState<number>()
   const [playing, play] = useState(false)
   const touch = useRef<{ x: number; y: number } | null>(null)
-  const [mode, setMode] = useState<'realized' | 'balance'>('realized')
+  const [metric, setMode] = useState<'realized' | 'balance' | 'result'>('realized')
+  const dividends = entries.some((e) => e.type === 'Dividendo')
+  const flows = !!frames.at(-1)?.recorded
+  const mode =
+    metric === 'balance' && !lots && !flows
+      ? 'realized'
+      : metric === 'result' && !dividends
+        ? 'realized'
+        : metric
   const id = useId()
   const curve = useMemo(() => tapeCurve(frames.map((f) => f[mode])), [frames, mode])
-  const i = Math.min(end, index)
+  const i = Math.min(end, index ?? end)
   const frame = frames[i]
   const dot = curve.dots[i]
-  const money = manual || mode === 'realized'
+  const money = !lots || mode !== 'balance'
 
   useEffect(() => {
     if (!playing || i >= end) return
@@ -56,9 +78,14 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
     const { left, width } = e.currentTarget.getBoundingClientRect()
     seek(Math.round((((e.clientX - left) / width - 0.04) * end) / 0.92))
   }
-  const figure = money ? `${signed(frame[mode])} €` : `${frame.balance}`
+  const missing =
+    mode === 'balance'
+      ? !frame.recorded
+      : !example &&
+        !entries.some((e) => saleValue(e, manual) != null || (mode === 'result' && e.type === 'Dividendo'))
+  const figure = !money ? `${frame.balance}` : missing ? 'n.d.' : `${signed(frame[mode])} €`
   const daily = frame.realized - (frames[i - 1]?.realized ?? 0)
-  const moves = frame.events.filter((e) => e.type === 'Vendita' && e.realized != null)
+  const moves = frame.events.filter((e) => saleValue(e, manual) != null)
   const results = (gain: boolean) =>
     moves
       .filter((e) => (gain ? e.realized! > 0 : e.realized! < 0))
@@ -74,9 +101,7 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
         <h2>
           <Rewind size={17} /> Replay
         </h2>
-        <small>
-          {example ? 'Esempio simulato' : manual ? 'Registro manuale' : 'Investing.com · tutti i lotti'}
-        </small>
+        <small>{example ? 'Esempio simulato' : label}</small>
       </div>
       <div className="replay-body">
         <div className="replay-readout">
@@ -84,11 +109,18 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
             <button aria-pressed={mode === 'realized'} onClick={() => setMode('realized')}>
               P/L vendite
             </button>
-            <button aria-pressed={mode === 'balance'} onClick={() => setMode('balance')}>
-              {manual ? 'Flusso netto' : 'Lotti aperti'}
-            </button>
+            {dividends && (
+              <button aria-pressed={mode === 'result'} onClick={() => setMode('result')}>
+                Con dividendi
+              </button>
+            )}
+            {(lots || flows) && (
+              <button aria-pressed={mode === 'balance'} onClick={() => setMode('balance')}>
+                {lots ? 'Lotti aperti' : 'Flusso noto'}
+              </button>
+            )}
           </div>
-          <strong className={money ? tone(frame[mode]) : ''}>{figure}</strong>
+          <strong className={money && figure !== 'n.d.' ? tone(frame[mode]) : ''}>{figure}</strong>
           <small>
             {money ? 'Cumulato fino al' : 'A fine giornata ·'} {dateLabel(frame.date)}
           </small>
@@ -136,9 +168,9 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id={id} gradientUnits="userSpaceOnUse" x2="100">
-                  <stop stopColor="#9486ff" />
-                  <stop offset=".48" stopColor="#4cc6ff" />
-                  <stop offset="1" stopColor="#63ffd8" />
+                  <stop stopColor="#d88764" />
+                  <stop offset=".48" stopColor="#ffbf73" />
+                  <stop offset="1" stopColor="#ffe7b5" />
                 </linearGradient>
                 <clipPath id={`${id}-lit`}>
                   <rect width={dot.x} height="100" />
@@ -210,19 +242,22 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
           <div key={n}>
             <b>{event.symbol}</b>
             <small>
-              {event.type} · {event.qty.toLocaleString('it-IT', { maximumFractionDigits: 8 })}
+              {event.type}
+              {event.qty != null && ` · ${event.qty.toLocaleString('it-IT', { maximumFractionDigits: 8 })}`}
+              {event.lot ? ' · Foto' : event.execution ? ' · Manuale' : ''}
             </small>
             {event.type === 'Vendita' && event.realized != null && (
-              <span className={tone(event.realized)}>P/L {signed(event.realized)} €</span>
+              <span className={tone(event.realized)}>
+                {event.overlap && !manual ? 'Escluso' : 'P/L'} {signed(event.realized)} €
+              </span>
             )}
+            {event.type === 'Dividendo' && event.cash != null && <span>{signed(event.cash)} €</span>}
           </div>
         ))}
       </div>
-      <small>
-        Trascina sul grafico. Un passo per giorno con movimenti{manual ? '' : ', senza operazioni manuali'}.
-      </small>
+      <small>Trascina sul grafico. Un passo per giorno con movimenti nella selezione.</small>
       <AnalystNote
-        context={`${example ? 'Simulazione' : manual ? 'Manuale' : 'Investing.com'} · ${dateLabel(frame.date)}`}
+        context={`${example ? 'Simulazione' : label} · ${dateLabel(frame.date)}`}
         title={
           moves.length
             ? `Le vendite del giorno ${Math.abs(daily) < 0.005 ? 'lasciano invariato il risultato' : `portano un risultato di ${signed(daily)} €`}.`
@@ -231,9 +266,9 @@ export function Replay({ book, manual }: { book: Book; manual: boolean }) {
         positives={results(true)}
         risks={results(false)}
         watch={
-          manual
-            ? 'Il flusso netto include acquisti e capitale incassato con le vendite. Non equivale al guadagno realizzato.'
-            : 'Il risultato cumulato esclude le posizioni ancora aperte. Il numero di lotti non misura il capitale esposto.'
+          lots
+            ? 'I lotti sono quelli delle foto, non le posizioni di oggi.'
+            : 'Il P/L esclude le posizioni ancora aperte. Solo gli eseguiti manuali documentano i flussi di cassa.'
         }
       />
     </section>

@@ -38,7 +38,13 @@ export type Trade = {
   tactical: boolean
   note: string
 }
-export type Execution = Trade & { cash: number; realized: number; name: string; currency: string }
+export type Execution = Trade & {
+  cash: number
+  realized: number
+  name: string
+  currency: string
+  positionOpened?: string
+}
 export type Assumptions = {
   eps: number
   years: number
@@ -108,15 +114,21 @@ export function dateLabel(date: string) {
 }
 
 // Neumaier summation retains small contributions when gains and losses cancel.
-export function total(xs: number[]) {
+export function runningTotal() {
   let sum = 0
   let correction = 0
-  for (const x of xs) {
+  return (x: number) => {
     const next = sum + x
     correction += Math.abs(sum) >= Math.abs(x) ? sum - next + x : x - next + sum
     sum = next
+    return sum + correction
   }
-  return sum + correction
+}
+export function total(xs: number[]) {
+  const add = runningTotal()
+  let result = 0
+  for (const x of xs) result = add(x)
+  return result
 }
 export const stockKey = (s: Stock) => `${s.exchange}:${s.symbol}`
 export type PriceMark = { source: string; timestamp: number; closeDate?: string; lastTradeDate?: string }
@@ -383,7 +395,9 @@ export function execute(book: Book, t: Trade, newStock?: Stock): Book {
   }
   const stocks = book.stocks.filter((x) => stockKey(x) !== t.symbol)
   if (qty > 0) stocks.push(row)
-  const trades = [{ ...t, fx, name: s.name, currency: s.currency, cash, realized }, ...book.trades]
+  // On a full sale the holding disappears, including any CSV-only opening date.
+  const opening = !qty && old?.opened ? { positionOpened: old.opened } : {}
+  const trades = [{ ...t, ...opening, fx, name: s.name, currency: s.currency, cash, realized }, ...book.trades]
   return {
     ...reconcileResearch(book, stocks),
     trades,

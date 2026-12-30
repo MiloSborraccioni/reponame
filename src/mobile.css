@@ -224,7 +224,6 @@ nav button {
   .allocation .select-mini select {
     font-size: 13px;
   }
-  .journal span,
   .statusrow p {
     overflow-wrap: anywhere;
   }

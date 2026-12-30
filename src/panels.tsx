@@ -6,9 +6,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   ArrowUpDown,
-  ChartNoAxesCombined,
   ChevronRight,
-  Download,
   ExternalLink,
   FileText,
   RefreshCw,
@@ -30,7 +28,7 @@ import {
 } from './book'
 import { Logo, Spark } from './visuals'
 import { PriceOrigin } from './priceOrigin'
-import { blank, saveFile } from './forms'
+import { blank } from './forms'
 import { pathFor } from './sample'
 import type ecb from './ecb.json'
 import type releases from './news.json'
@@ -43,13 +41,11 @@ import { Eurostat, SourceChecks } from './eurostat'
 import type { Session } from './sessionDesk'
 import type { Check } from './macroRecovery'
 import { device, nativeAction } from './ios'
-import { cashMonths, contributions, type Driver } from './flows'
+import { contributions, type Driver } from './flows'
 import { AnalystNote } from './analystNote'
 import { contributionNote, riskNote, thesisNote } from './portfolioNotes'
-import { HistoryJournal } from './lotHistory'
 import { ThesisDeck } from './thesisDeck'
 import { ShockFlow } from './shockFlow'
-import { Replay } from './journalReplay'
 import { flag } from './priorities'
 import './holdings.css'
 
@@ -792,192 +788,6 @@ export function Macro({
               <ExternalLink size={15} />
             </a>
           ))}
-      </section>
-    </>
-  )
-}
-type JournalProps = { book: Book; trade: () => void }
-export function Journal({ manual, ...props }: JournalProps & { manual: boolean }) {
-  const { activity } = props.book
-  const register = (
-    <>
-      <Replay key={props.book.trades.length} book={props.book} manual />
-      <ManualJournal {...props} />
-    </>
-  )
-  if (!activity) return register
-  return (
-    <HistoryJournal
-      key={props.book.trades.length}
-      activity={activity}
-      replay={<Replay book={props.book} manual={false} />}
-      manual={manual}
-      download={(data) => saveFile('storico-posizioni.json', data)}
-    >
-      {register}
-    </HistoryJournal>
-  )
-}
-function ManualJournal({ book, trade }: JournalProps) {
-  const [month, setMonth] = useState(''),
-    [tactical, setTactical] = useState(false)
-  const [instrument, select] = useState('')
-  const [kind, setKind] = useState('')
-  const [metric, measure] = useState<'cash' | 'realized'>('cash')
-  const scope = book.trades.filter(
-    (t) =>
-      (!tactical || t.tactical) && (!instrument || t.symbol === instrument) && (!kind || kind === t.type),
-  )
-  const months = cashMonths(scope, metric)
-  const peak = Math.max(1, ...months.map(([, cash]) => Math.abs(cash)))
-  const trades = scope.filter((t) => t.date.startsWith(month))
-  return (
-    <>
-      <div className="metrics panel">
-        {['Flusso di cassa', 'P/L vendite', 'Dividendi netti dei costi'].map((label, i) => (
-          <Metric
-            key={label}
-            name={label}
-            value={eur(
-              total(
-                trades.map((t) =>
-                  i === 0 ? t.cash : t.type === (i === 1 ? 'Vendita' : 'Dividendo') ? t.realized : 0,
-                ),
-              ),
-            )}
-          />
-        ))}
-        <Metric name="Operazioni" value={trades.length} />
-      </div>
-      <section className="panel">
-        {!!book.trades.length && (
-          <div className="filters">
-            <select
-              aria-label="Titolo del diario"
-              value={instrument}
-              onChange={(e) => {
-                select(e.target.value)
-                setMonth('')
-              }}
-            >
-              <option value="">Tutti i titoli</option>
-              {[...new Set(book.trades.map((t) => t.symbol))].sort().map((id) => (
-                <option key={id}>{id}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Tipo di eseguito"
-              value={kind}
-              onChange={(e) => {
-                setKind(e.target.value)
-                setMonth('')
-              }}
-            >
-              <option value="">Tutte le operazioni</option>
-              <option>Acquisto</option>
-              <option>Vendita</option>
-              <option>Dividendo</option>
-            </select>
-            <select
-              aria-label="Indicatore mensile"
-              value={metric}
-              onChange={(e) => measure(e.target.value === 'cash' ? 'cash' : 'realized')}
-            >
-              <option value="cash">Flusso mensile</option>
-              <option value="realized">P/L vendite + dividendi</option>
-            </select>
-          </div>
-        )}
-        {months.length > 0 && (
-          <div
-            className="cash-strip"
-            role="group"
-            aria-label={metric === 'cash' ? 'Flussi mensili in euro' : 'Risultati mensili in euro'}
-          >
-            {months.map(([key, cash]) => (
-              <button
-                key={key}
-                aria-pressed={month === key}
-                onClick={() => setMonth(month === key ? '' : key)}
-              >
-                <small>{key}</small>
-                <span>
-                  <i
-                    className={tone(cash)}
-                    style={{
-                      height: `${(Math.abs(cash) / peak) * 50}%`,
-                      bottom: cash >= 0 ? '50%' : 'auto',
-                      top: cash < 0 ? '50%' : 'auto',
-                    }}
-                  />
-                </span>
-                {signed(cash)} €
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="filters">
-          <select aria-label="Mese" value={month} onChange={(e) => setMonth(e.target.value)}>
-            <option value="">Tutti i mesi</option>
-            {months.map(([m]) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={tactical}
-              onChange={(e) => {
-                setTactical(e.target.checked)
-                setMonth('')
-              }}
-            />
-            Solo tattiche
-          </label>
-          <button
-            className="text-button"
-            disabled={!trades.length}
-            onClick={() => saveFile('diario.json', JSON.stringify(trades, null, 2))}
-          >
-            <Download />
-            Esporta selezione
-          </button>
-        </div>
-        {trades.map((t, index) => (
-          <div key={index} className="journal">
-            <span>
-              {dateLabel(t.date)}
-              <small>{t.tactical ? 'Tattica' : 'Portafoglio'}</small>
-            </span>
-            <span>
-              {t.type} · {t.name}
-              <small>
-                {t.qty} × {t.price} {t.currency} · Costi {fmt(t.fee)} · {t.note}
-              </small>
-            </span>
-            <span className={tone(t.cash)}>
-              {signed(t.cash)} €<small>{t.type !== 'Acquisto' && `Risultato ${eur(t.realized)}`}</small>
-            </span>
-          </div>
-        ))}
-        {!trades.length && (
-          <div className="empty">
-            <ChartNoAxesCombined size={32} />
-            <h2>Nessuna operazione registrata per la selezione</h2>
-            <p>
-              {book.activity
-                ? 'Qui compaiono solo le operazioni inserite a mano.'
-                : 'Una fotografia delle posizioni non contiene lo storico degli eseguiti.'}
-            </p>
-            <button className="secondary" onClick={trade}>
-              Registra operazione
-            </button>
-          </div>
-        )}
-        <p className="caption">
-          Il flusso include il capitale restituito dalle vendite. Il P/L usa il costo medio e converte il
-          risultato al cambio dell’operazione. Nessuna imposta calcolata.
-        </p>
       </section>
     </>
   )

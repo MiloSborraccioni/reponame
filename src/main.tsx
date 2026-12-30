@@ -63,7 +63,8 @@ import { sample, exchange } from './sample'
 import { Allocation, PortfolioChart } from './visuals'
 import { MacroStrip } from './macroStrip'
 import { Modal, TradeForm, Dossier, DataForm, saveFile } from './forms'
-import { Drivers, Positions, ThesisList, Journal, Macro, Risk, Metric } from './panels'
+import { Drivers, Positions, ThesisList, Macro, Risk, Metric } from './panels'
+import { Journal } from './journalDesk'
 import './cockpit.css'
 import { Desk } from './desk'
 import { Pulse, ReviewQueue } from './pulse'
@@ -294,7 +295,6 @@ function App({ first }: { first: Book }) {
   const [marketTab, setMarketTab] = useState('Titoli')
   const [thesisRequest, requestTheses] = useState(0)
   const [marketVisit, setMarketVisit] = useState(0)
-  const [manualJournal, setManualJournal] = useState(false)
   const [radarCodes, setRadarCodes] = useState<string[]>()
   const [shock, setShock] = useState<{ sector: string; move: number }>()
   const [valuation, setValuation] = useState<string>()
@@ -436,7 +436,6 @@ function App({ first }: { first: Book }) {
   function go(i: number, tab = 'Mondo') {
     setPage(i)
     if (i !== 8) requestTheses(0)
-    setManualJournal(false)
     setShock(undefined)
     setValuation(undefined)
     setMacroKey(undefined)
@@ -515,10 +514,7 @@ function App({ first }: { first: Book }) {
     setBook(next)
     show(null)
     if (dialog === 'Dati') go(0)
-    if (dialog === 'Operazione') {
-      go(5)
-      setManualJournal(true)
-    }
+    if (dialog === 'Operazione') go(5)
   }
   async function refresh() {
     if (refreshing.current) return
@@ -1133,11 +1129,9 @@ function App({ first }: { first: Book }) {
               />
             </div>
             {links}
-            {book.activity && (
-              <button className="feed-note" onClick={() => go(5)}>
-                <BookOpen size={16} /> Diario · {book.activity.closed.length} posizioni chiuse
-              </button>
-            )}
+            <button className="feed-note" onClick={() => go(5)}>
+              <BookOpen size={16} /> Diario · Storico e operazioni
+            </button>
             <PeerDesk {...view} />
             <Positions {...view} session={session} />
             {indicators}
@@ -1166,7 +1160,16 @@ function App({ first }: { first: Book }) {
             calendar={access.calendar}
           />
         )}
-        {page === 5 && <Journal book={book} trade={trade} manual={manualJournal} />}
+        {page === 5 && (
+          <Journal
+            key={`${book.trades.length}:${!!book.activity}`}
+            book={book}
+            rows={stats.rows}
+            open={open}
+            trade={trade}
+            pending={!!pendingPhotos}
+          />
+        )}
         {page === 6 && <Research key={valuation} {...props} rows={stats.rows} initial={valuation} />}
         {page === 7 && (
           <Markets

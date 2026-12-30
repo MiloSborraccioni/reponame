@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { analyze, execute, makeBook, readCSV } from '../src/book.ts'
-import { cashMonths, contributions } from '../src/flows.ts'
+import { contributions } from '../src/flows.ts'
+import { journalMonths } from '../src/journal.ts'
 
 const book = makeBook(
   readCSV(`symbol;exchange;name;currency;sector;cost;price;quantity;dayEUR
@@ -53,14 +54,20 @@ test('diario: i flussi mensili includono il capitale e sono ordinati dal più re
   const bought = execute(book, buy)
   const sold = execute(bought, { ...buy, type: 'Vendita', price: 16, date: '2024-01-31' })
   const final = execute(sold, { ...buy, date: '2025-01-01' })
-  assert.deepEqual(cashMonths(final.trades), [
-    ['2025-01', -11],
-    ['2024-01', 4],
-  ])
-  assert.deepEqual(cashMonths([]), [])
+  assert.deepEqual(
+    journalMonths(final.trades, true).map((m) => [m.month, m.cash]),
+    [
+      ['2025-01', -11],
+      ['2024-01', 4],
+    ],
+  )
+  assert.deepEqual(journalMonths([], true), [])
   const paid = execute(final, { ...buy, type: 'Dividendo', date: '2025-01-02', price: 3 })
-  assert.deepEqual(cashMonths(paid.trades, 'realized'), [
-    ['2025-01', 2],
-    ['2024-01', 15 - 91 / 11],
-  ])
+  assert.deepEqual(
+    journalMonths(paid.trades, true).map((m) => [m.month, m.result]),
+    [
+      ['2025-01', 2],
+      ['2024-01', 15 - 91 / 11],
+    ],
+  )
 })
