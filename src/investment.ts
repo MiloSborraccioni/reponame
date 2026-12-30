@@ -118,7 +118,8 @@ function fundamentals(f: Finding, accounts: Accounts, today: string) {
   // on older dates; compare only like-for-like items, never fill vendor gaps.
   const other = counterpart(r, pair)
   const disputed = (rows: Period[], frequency: 'yearly' | 'quarterly') =>
-    other && rows.some(({ date }) => {
+    other &&
+    rows.some(({ date }) => {
       if (!other[frequency].some((p) => p.date === date)) return false
       const result = statementFacts([r, other], frequency, date, today)
       return result.facts?.some((v) => v.gap !== null && v.gap > tolerance)
@@ -142,19 +143,23 @@ function fundamentals(f: Finding, accounts: Accounts, today: string) {
       property: 'LTV, occupazione e FFO per azione',
       financial: 'Requisiti patrimoniali del comparto',
     }
-    f.limits.push(`Modello specialistico: niente test su cassa o leva industriale. ${missing[specialist]} non verificati.`)
+    f.limits.push(
+      `Modello specialistico: niente test su cassa o leva industriale. ${missing[specialist]} non verificati.`,
+    )
   }
   if (!a) f.limits.push('Esercizio recente univoco non verificato.')
   else {
     f.sources.push(`Esercizi consecutivi ${periods.at(-1)!.date} → ${a.date}`)
     const sales = metric(periods, 'revenue').change
+    const income = metric(periods, 'income')
+    const equity = metric(periods, 'equity').value
     const margin = metric(periods, 'operatingMargin')
     observe(f, 'Ricavi a/a', sales)
-    observe(f, 'Utile a/a', metric(periods, 'income').change)
+    observe(f, 'Utile a/a', income.change)
     observe(f, 'Ricavi CAGR 3 anni', annualGrowth(periods, 'revenue', 3))
     observe(f, 'Utile CAGR 3 anni', annualGrowth(periods, 'income', 3))
-    if (Number.isFinite(a.income) && a.income! <= 0) f.limits.push('Ultimo esercizio senza utile positivo.')
-    if (Number.isFinite(a.equity) && a.equity! <= 0) f.limits.push('Patrimonio non positivo: ROE non significativo.')
+    if (income.value !== null && income.value <= 0) f.limits.push('Ultimo esercizio senza utile positivo.')
+    if (equity !== null && equity <= 0) f.limits.push('Patrimonio non positivo: ROE non significativo.')
     observe(f, 'ROE su capitale medio', averageReturn(periods, 'equity'))
     if (specialist) {
       observe(f, 'Patrimonio / attivo', metric(periods, 'equityRatio').value)
@@ -192,18 +197,21 @@ function fundamentals(f: Finding, accounts: Accounts, today: string) {
         f.tests.push(
           'Ricavi in crescita ma margine in calo: verifica se la crescita richiede sconti o maggiori costi.',
         )
-      if (Number.isFinite(a.income) && a.income! > 0 && Number.isFinite(a.operatingCash) && a.operatingCash! <= 0)
-        f.tests.push('Utile positivo ma cassa operativa non positiva: verifica incassi e capitale circolante.')
+      const cash = metric(periods, 'operatingCash').value
+      if (income.value !== null && income.value > 0 && cash !== null && cash <= 0)
+        f.tests.push(
+          'Utile positivo ma cassa operativa non positiva: verifica incassi e capitale circolante.',
+        )
     }
   }
   const latest = interim[0]
   if (latest) {
+    const income = metric(latest, 'income')
     f.sources.push(`Trimestre ${latest[0].date} vs ${latest[1].date}`)
     observe(f, 'Ricavi trim. a/a', metric(latest, 'revenue').change)
-    observe(f, 'Utile trim. a/a', metric(latest, 'income').change)
+    observe(f, 'Utile trim. a/a', income.change)
     if (!specialist) observe(f, 'Margine trim. a/a', metric(latest, 'operatingMargin').change, ' pp')
-    if (Number.isFinite(latest[0].income) && latest[0].income! <= 0)
-      f.limits.push('Ultimo trimestre senza utile positivo.')
+    if (income.value !== null && income.value <= 0) f.limits.push('Ultimo trimestre senza utile positivo.')
   } else f.limits.push('Trimestre recente con confronto a/a non verificato.')
   f.details = statementDetails(periods, interim, specialist)
   if (
@@ -254,7 +262,14 @@ function market(f: Finding, series: HistorySeries, now: number) {
       observe(f, `${n} intervalli`, 100 * (rows.at(-1)!.adjusted! / rows.at(-1 - n)!.adjusted! - 1))
   observe(f, 'Volatilità annua', 100 * stats.volatility)
   observe(f, 'Calo massimo', 100 * stats.drawdown)
-  f.details = [...marketDetails(dates, rows.map((r) => r.adjusted!), stats), ...(f.details ?? [])]
+  f.details = [
+    ...marketDetails(
+      dates,
+      rows.map((r) => r.adjusted!),
+      stats,
+    ),
+    ...(f.details ?? []),
+  ]
 }
 
 export async function investigateCompany(target: Target, services: Services, signal: AbortSignal) {
@@ -305,11 +320,14 @@ export async function investigateCompany(target: Target, services: Services, sig
   }
   if (!stop)
     try {
-      const identity = verifiedIsin ?? isin
+      const identity = verifiedIsin ?? isin ?? issuer?.isin
       const series = target.series ?? (await researchHistory(code, services, signal, identity))
       signal.throwIfAborted()
       stop = !!series.stopped
-      if (series.code !== code || (series.isin && (!validIsin(series.isin) || (identity && series.isin !== identity))))
+      if (
+        series.code !== code ||
+        (series.isin && (!validIsin(series.isin) || (identity && series.isin !== identity)))
+      )
         return { ...reject(), stop }
       if (isin && !verifiedIsin && !series.isin) {
         // An EODHD price series alone cannot establish a position's identity.
@@ -334,7 +352,10 @@ export async function investigateCompany(target: Target, services: Services, sig
       stop ||= denied(e)
       f.limits.push('Storico rettificato assente o troppo discontinuo.')
     }
-  if (!f.observations.length) f.limits.push('Dati insufficienti per la lettura AI.')
+  if (!f.observations.length) {
+    delete f.details
+    f.limits.push('Dati insufficienti per la lettura AI.')
+  }
   return { finding: f, stop }
 }
 

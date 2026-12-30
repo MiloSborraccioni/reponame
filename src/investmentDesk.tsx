@@ -74,6 +74,19 @@ function CompanyCard({ finding: f, expanded }: { finding: Finding; expanded: boo
           ))}
         </div>
       )}
+      {!!f.details?.length && (
+        <details>
+          <summary>Approfondisci i dati · {f.details.length} indicatori</summary>
+          <div className="iv-grid">
+            {f.details.map(({ label, value }) => (
+              <div key={label}>
+                <small>{label}</small>
+                <b>{value}</b>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
       {f.sources.map((s) => (
         <small key={s}>{s}</small>
       ))}

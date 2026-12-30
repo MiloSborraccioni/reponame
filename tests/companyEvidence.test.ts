@@ -91,7 +91,12 @@ test('il limite conserva avvertenze, fonti e metriche chiave senza spezzare un d
   const data = evidenceOf(f)
   assert.ok(data.facts.length <= 3000)
   assert.doesNotMatch(data.facts, /Fuori misura/)
-  for (const part of [...f.limits, ...f.sources, ...f.tests, ...f.observations.map((d) => `${d.label}: ${d.value}`)])
+  for (const part of [
+    ...f.limits,
+    ...f.sources,
+    ...f.tests,
+    ...f.observations.map((d) => `${d.label}: ${d.value}`),
+  ])
     assert.ok(data.facts.includes(part), part)
   assert.match(data.facts, /Storico non aggiornato/)
   assert.match(data.facts, /Persistenza/)
@@ -109,7 +114,10 @@ test('dati incompleti non producono zeri, medie o confronti inventati; lo zero r
   b.fcf = null
   const facts = evidenceOf(await run(item)).facts
   assert.match(facts, /FCF \/ ricavi: 0,00%/)
-  assert.doesNotMatch(facts, /ROA|σ |utili positivi|debito netto\/FCF|FCF cumulato|cassa operativa|NaN|Infinity/)
+  assert.doesNotMatch(
+    facts,
+    /ROA|σ |utili positivi|debito netto\/FCF|FCF cumulato|cassa operativa|NaN|Infinity/,
+  )
   a.operatingCash = 0
   assert.match(evidenceOf(await run(item)).facts, /Utile positivo ma cassa operativa non positiva/)
   a.income = -unit
@@ -169,4 +177,19 @@ test('conflitti storici o ISIN discordanti non lasciano trapelare dettagli già 
   assert.equal(rejected.observations.length, 0)
   assert.equal(rejected.details, undefined)
   assert.equal(evidenceOf(rejected).facts, 'Sede o ISIN non confermati. Analisi sospesa.')
+})
+
+test('i dettagli non rendono idonea una scheda senza indicatori verificabili', async (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const item = fixture()
+  const report = item.accounts.report
+  report.pe = null
+  report.quarterly = []
+  report.yearly = [{ ...report.yearly[0], operating: null, fcf: null, netDebt: null }]
+  item.series.basis = 'close'
+  const finding = await run(item)
+  assert.equal(finding.observations.length, 0)
+  assert.equal(finding.details, undefined)
+  assert.match(evidenceOf(finding).facts, /Dati insufficienti/)
+  assert.doesNotMatch(evidenceOf(finding).facts, /margine netto|cassa operativa|Rischio storico/)
 })
