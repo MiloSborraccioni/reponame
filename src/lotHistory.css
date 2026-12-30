@@ -2,7 +2,11 @@
 .lot-months,
 .lot-card summary,
 .lot-total,
-.lot-search {
+.diary-search,
+.diary-options,
+.diary-stats,
+.diary-holding,
+.diary-move > summary {
   display: grid;
   align-items: center;
   gap: 8px;
@@ -12,7 +16,7 @@
   grid-template-columns: repeat(3, 1fr);
   margin-bottom: 14px;
   padding: 4px;
-  background: #081420;
+  background: var(--field);
   border-radius: 12px;
 }
 .lot-tabs button,
@@ -26,11 +30,14 @@
 }
 .lot-tabs button[aria-pressed='true'],
 .lot-months button[aria-pressed='true'] {
-  background: #103346;
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px #246076;
+  background: var(--accent-wash);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 .lot-history.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 16px;
   gap: 14px;
   padding: clamp(12px, 4vw, 24px);
 }
@@ -47,10 +54,12 @@
 }
 .lot-months {
   gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
 }
 .lot-months button {
   display: grid;
-  grid-template-columns: 5.2em 1fr 7em;
+  grid-template-columns: 5.2em minmax(0, 1fr) minmax(7em, auto);
   gap: 8px;
   align-items: center;
   padding-inline: 8px;
@@ -71,13 +80,110 @@
   border-radius: inherit;
   background: currentColor;
 }
-.lot-search {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
+.diary-search {
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
 }
-.lot-search input {
-  font-size: 16px;
+.diary-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+}
+.diary :is(select, input[type='search']) {
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
+  font-size: 16px;
+}
+.diary .text-button {
+  min-height: 44px;
+}
+.diary-summary {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr 1.3fr;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--feature);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.diary-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 15px;
+}
+.diary-stats span,
+.diary-holding > span,
+.diary-move > summary span,
+.lot-months small {
+  display: grid;
+  gap: 4px;
+}
+.diary-holding,
+.diary-move,
+.diary-archive {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.diary-holding,
+.diary-move > summary,
+.diary-archive > summary {
+  width: 100%;
+  padding: 14px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.diary-holding {
+  grid-template-columns: 1.4fr 1fr 1fr;
+}
+.diary-holding > span:last-child,
+.diary-move > summary span:nth-child(2) {
+  text-align: right;
+}
+.diary-move > summary {
+  list-style: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) 16px;
+}
+.diary-move > summary::-webkit-details-marker {
+  display: none;
+}
+.diary-move[open] > summary svg {
+  transform: rotate(180deg);
+}
+.diary-move[open] {
+  background: var(--field);
+  padding-inline: 10px;
+}
+.diary .replay-modes {
+  grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr));
+}
+@media (max-width: 800px) {
+  .diary-search,
+  .diary-options,
+  .diary-holding {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .diary-holding > .instrument {
+    grid-column: 1/-1;
+  }
+  .diary-summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .diary-stats {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+    grid-template-columns: 1fr;
+  }
+  .diary-stats span {
+    display: flex;
+    justify-content: space-between;
+  }
+  .diary .lot-tabs {
+    gap: 2px;
+  }
+  .diary .lot-tabs button {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
 }
 .lot-history small,
 .lot-card dt {
@@ -110,7 +216,7 @@
 }
 .lot-card dl {
   margin: 0 0 14px;
-  background: #081420;
+  background: var(--field);
   border-radius: 10px;
   padding: 10px;
   font-size: 13px;

@@ -49,6 +49,7 @@ export function readArchive(raw: string): Book {
       (t) =>
         t &&
         calendarDate(t.date) &&
+        (t.positionOpened === undefined || (calendarDate(t.positionOpened) && t.positionOpened <= t.date)) &&
         [t.symbol, t.name, t.type, t.note].every(text) &&
         [t.qty, t.price].every(positive) &&
         validFx(t.fx) &&

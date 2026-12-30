@@ -1,18 +1,11 @@
-import { useState, type ReactNode } from 'react'
-import { ChevronDown, Download } from 'lucide-react'
-import { closedSummary, type Activity, type ClosedLot, type OpenLot } from './activity'
+import { ChevronDown } from 'lucide-react'
+import type { Activity, ClosedLot, OpenLot } from './activity'
 import { dateLabel, pct, signed, tone } from './book'
 import './lotHistory.css'
 
 const unit = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
-const monthName = (key: string) =>
-  new Date(`${key}-01T12:00Z`).toLocaleDateString('it-IT', {
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Europe/Rome',
-  })
 
-function LotCard({ lot }: { lot: OpenLot | ClosedLot }) {
+export function LotCard({ lot }: { lot: OpenLot | ClosedLot }) {
   const closed = 'closed' in lot
   const amount = closed ? lot.realized : 'gainEUR' in lot ? lot.gainEUR : lot.dayEUR
   const ratio = 'returnPct' in lot ? lot.returnPct : lot.change
@@ -99,130 +92,5 @@ export function DossierHistory({ activity, symbol }: { activity: Activity; symbo
         <LotCard lot={lot} key={i} />
       ))}
     </section>
-  )
-}
-
-export function HistoryJournal({
-  activity,
-  replay,
-  children,
-  download,
-  manual,
-}: {
-  activity: Activity
-  replay: ReactNode
-  children: ReactNode
-  download: (data: string) => void
-  manual: boolean
-}) {
-  const [tab, select] = useState<'closed' | 'open' | 'manual'>(manual ? 'manual' : 'closed')
-  const [month, filter] = useState('')
-  const [query, search] = useState('')
-  const isClosed = tab === 'closed'
-  const matches = (row: ClosedLot | OpenLot) =>
-    [row.name, row.symbol, row.ticker].join(' ').toLowerCase().includes(query.toLowerCase().trim())
-  const all = activity.closed.filter(matches)
-  const months = [...new Set(all.map((row) => row.closed.slice(0, 7)))].sort().map((key) => ({
-    key,
-    ...closedSummary(all.filter((row) => row.closed.startsWith(key))),
-  }))
-  const max = Math.max(1, ...months.map((m) => Math.abs(m.net)))
-  const closed = all
-    .filter((row) => row.closed.startsWith(month))
-    .sort((a, b) => b.closed.localeCompare(a.closed))
-  const rows = isClosed
-    ? closed
-    : activity.open.filter(matches).sort((a, b) => b.opened.localeCompare(a.opened))
-  const { net, gains, losses } = closedSummary(closed)
-  return (
-    <>
-      <div className="lot-tabs" role="group" aria-label="Sezione del diario">
-        {(['closed', 'open', 'manual'] as const).map((key) => (
-          <button
-            key={key}
-            aria-pressed={tab === key}
-            onClick={() => {
-              select(key)
-              filter('')
-              search('')
-            }}
-          >
-            {key === 'closed'
-              ? `Chiuse · ${activity.closed.length}`
-              : key === 'open'
-                ? `Aperte · ${activity.open.length}`
-                : 'Manuale'}
-          </button>
-        ))}
-      </div>
-      {tab !== 'manual' && replay}
-      {tab === 'manual' ? (
-        children
-      ) : (
-        <section className="panel pad lot-history">
-          <div className="panel-title">
-            <h2>{isClosed ? 'Posizioni chiuse' : 'Posizioni aperte nelle foto'}</h2>
-            <small>Investing.com</small>
-          </div>
-          {isClosed && (
-            <>
-              <div aria-live="polite" className="lot-total">
-                <small>P/L realizzato · {month ? monthName(month) : 'tutti i mesi'}</small>
-                <strong className={tone(net)}>{signed(net)} €</strong>
-                <span>
-                  {gains} in utile · {losses} in perdita
-                  {closed.length > gains + losses ? ` · ${closed.length - gains - losses} in pari` : ''}
-                </span>
-              </div>
-              <div className="lot-months" role="group" aria-label="Filtra per mese di vendita">
-                {months.map((m) => (
-                  <button
-                    key={m.key}
-                    aria-pressed={month === m.key}
-                    onClick={() => filter(month === m.key ? '' : m.key)}
-                  >
-                    <span>{monthName(m.key)}</span>
-                    <span aria-hidden className="lot-bar">
-                      <i className={tone(m.net)} style={{ width: `${(Math.abs(m.net) / max) * 100}%` }} />
-                    </span>
-                    <b className={tone(m.net)}>{signed(m.net)} €</b>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="lot-search">
-            <input
-              type="search"
-              aria-label="Cerca nello storico"
-              placeholder="Nome o ticker"
-              value={query}
-              onChange={(e) => {
-                search(e.target.value)
-                filter('')
-              }}
-            />
-            <button
-              className="text-button"
-              disabled={!rows.length}
-              onClick={() => download(JSON.stringify(rows, null, 2))}
-            >
-              <Download size={16} /> Esporta
-            </button>
-          </div>
-          <small>
-            {isClosed
-              ? 'Risultati riportati da Investing.com, non ricalcolati dai prezzi arrotondati. Il registro manuale è separato.'
-              : 'Valori originali, non aggiornati. Ogni lotto indica se la variazione è di seduta o dal carico. Per i valori attuali apri Portafoglio.'}
-          </small>
-          <div>
-            {rows.map((lot, i) => (
-              <LotCard key={`${tab}-${lot.symbol}-${lot.opened}-${i}`} lot={lot} />
-            ))}
-            {!rows.length && <p>Nessun lotto per questa ricerca.</p>}
-          </div>
-        </section>
-      )}
-    </>
   )
 }

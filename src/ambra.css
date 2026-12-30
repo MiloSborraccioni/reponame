@@ -950,7 +950,7 @@
     box-shadow: none;
   }
   .studio
-    :is(.thesis-strip, .flow-tabs, .cash-strip)
+    :is(.thesis-strip, .flow-tabs)
     button:not([aria-pressed="true"]) {
     background: var(--chrome);
     color: var(--copy);
@@ -982,8 +982,7 @@
       .trajectory-presets,
       .stress-presets,
       .thesis-strip,
-      .flow-tabs,
-      .cash-strip
+      .flow-tabs
     )
     button[aria-pressed="true"],
   .studio .ranges button.selected,
@@ -1003,7 +1002,7 @@
     border-color: var(--gold);
   }
   .studio .panel tbody tr:is(:hover, :focus-within),
-  .studio .panel :is(.driver, .journal, .thesis, .estimate-row, .news):hover,
+  .studio .panel :is(.driver, .thesis, .estimate-row, .news):hover,
   .studio .leaders button.leader:hover,
   .studio :is(.tape button, .peer-row, .match, .nav-example, .day-line):hover,
   .studio .match:focus-visible {

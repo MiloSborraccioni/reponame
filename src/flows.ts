@@ -1,4 +1,4 @@
-import { total, type Execution, type Position } from './book.ts'
+import { total, type Position } from './book.ts'
 
 export type Driver = 'Tutti' | 'Positivi' | 'Negativi'
 export function contributions(rows: Position[], day: boolean) {
@@ -15,13 +15,4 @@ export function contributions(rows: Position[], day: boolean) {
     losses,
     share: gains === losses ? 0 : (100 * gains) / (gains - losses),
   }
-}
-
-export function cashMonths(trades: Execution[], metric: 'cash' | 'realized' = 'cash') {
-  const months = new Map<string, number>()
-  for (const t of trades) {
-    const month = t.date.slice(0, 7)
-    months.set(month, (months.get(month) ?? 0) + t[metric])
-  }
-  return [...months].sort(([a], [b]) => b.localeCompare(a))
 }

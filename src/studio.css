@@ -158,7 +158,6 @@ body {
     .orbit .ranges .selected,
     .measure [aria-pressed='true'],
     .flow-tabs [aria-pressed='true'],
-    .cash-strip [aria-pressed='true'],
     .thesis-strip [aria-pressed='true']
   ) {
   color: var(--cyan);
@@ -327,7 +326,7 @@ body {
   color: var(--sub);
 }
 .studio .panel tbody tr:hover,
-.studio .panel :is(.driver, .journal, .thesis, .estimate-row, .news):hover {
+.studio .panel :is(.driver, .thesis, .estimate-row, .news):hover {
   background: #19293a;
 }
 .studio .panel :is(.instrument b, .driver b) {
@@ -336,7 +335,7 @@ body {
 .studio .panel .logo {
   border-radius: 9px;
 }
-.studio :is(.thesis-strip, .flow-tabs, .cash-strip) button:not([aria-pressed='true']) {
+.studio :is(.thesis-strip, .flow-tabs) button:not([aria-pressed='true']) {
   background: #0b1420;
   border-color: var(--line);
 }
