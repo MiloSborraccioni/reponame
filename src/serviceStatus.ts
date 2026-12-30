@@ -79,11 +79,18 @@ async function readStatus(signal: AbortSignal) {
     return initialStatus('temporary') // Do not retry client errors or rate limits automatically.
   if (!response.ok || mime !== 'application/json') throw Error()
   const data = await response.json()
-  if (data?.preview === true) return initialStatus('preview')
+  // The local API marks its simulated identity as preview even when development
+  // subscriptions are configured. Never grant it the private portfolio opening.
+  const local =
+    data?.preview === true &&
+    typeof location !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(location.hostname) &&
+    keys.some((key) => data[key] === true)
+  if (data?.preview === true && !local) return initialStatus('preview')
   if (typeof data?.market !== 'boolean') throw Error()
-  if (data.privateOpening !== true) return initialStatus('session')
+  if (!local && data.privateOpening !== true) return initialStatus('session')
   const status = initialStatus('verified')
-  status.privateOpening = status.hadPrivateAccess = true
+  status.privateOpening = status.hadPrivateAccess = !local
   status.access = { ...offline }
   for (const key of keys) {
     if (typeof data[key] !== 'boolean') continue
@@ -144,7 +151,7 @@ export function watchServiceStatus(
     const now = Date.now()
     if (current && now < requestExpires) return
     interrupt()
-    if (!status.privateOpening || now >= expires) suspend('checking')
+    if (status.phase !== 'verified' || now >= expires) suspend('checking')
     const controller = (current = new AbortController())
     // WebKit may leave a request unresolved even after abort. Release the slot
     // ourselves and never let a late response clear a newer request.
@@ -153,14 +160,14 @@ export function watchServiceStatus(
     void readStatus(controller.signal).then(
       (result) => {
         if (current !== controller) return
-        if (result.privateOpening && Date.now() >= requestExpires) return failed()
+        if (result.phase === 'verified' && Date.now() >= requestExpires) return failed()
         interrupt()
         clearTimeout(expiry)
         failures = 0
         manualOnly = result.phase === 'session' || result.phase === 'temporary'
         if (result.phase === 'temporary') return suspend('temporary')
         publish(result)
-        if (result.privateOpening) {
+        if (result.phase === 'verified') {
           expires = Date.now() + validity
           retry = setTimeout(update, validity - 60_000)
           expiry = setTimeout(() => suspend(current ? 'checking' : 'temporary'), validity)
@@ -183,7 +190,7 @@ export function watchServiceStatus(
   update()
   const timer = setInterval(() => {
     refreshIfDue()
-    if (!status.privateOpening) update()
+    if (status.phase !== 'verified') update()
   }, validity)
   events.addEventListener('online', update)
   events.addEventListener('offline', disconnect)

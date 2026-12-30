@@ -221,3 +221,27 @@ test('anteprima e scadenza in background non ereditano accessi privati', async (
   assert.match(analystNotice(status()), /anteprima/)
   assert.equal(keyLabel(status(), 'market'), 'Anteprima')
 })
+
+test('su localhost i servizi espliciti di sviluppo non aprono né inizializzano il portafoglio privato', async (t) => {
+  Object.defineProperty(globalThis, 'location', {
+    value: new URL('http://127.0.0.1:5183'),
+    configurable: true,
+  })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'location')
+  })
+  const { calls, status, emit } = setup(t)
+  calls[0].reply(Response.json({ preview: true, market: true, ai: true, eulerpool: false }))
+  await settle()
+  assert.equal(status().phase, 'verified')
+  assert.equal(status().access.ai, true)
+  assert.equal(status().access.market, true)
+  assert.equal(status().access.eulerpool, false)
+  assert.equal(status().privateOpening, false)
+  assert.equal(status().hadPrivateAccess, false)
+  emit('focus')
+  calls[1].reply(Response.json({ preview: true, market: false }))
+  await settle()
+  assert.equal(status().phase, 'preview')
+  assert.deepEqual(status().access, offline)
+})
