@@ -361,7 +361,15 @@ export function reviewedBook(book: Book, minutes: Minutes, selected: string[]): 
     const id = minutes.ids[code]
     const group = minutes.groups.find((g) => g.verdict?.decisions[code])
     const d = group?.verdict?.decisions[code]
-    if (!d || !id || !group || (previousText(theses[id]) && !group.mandate.shareTheses))
+    const original = previousText(theses[id])
+    const company = group?.mandate.companies.find((c) => c.code === code)
+    if (
+      !d ||
+      !id ||
+      !group ||
+      !company ||
+      (original && (!group.mandate.shareTheses || company.thesis !== original))
+    )
       throw Error('Manca un confronto verificabile con la tesi precedente.')
     const before = book.theses[id]
     const rules = before?.invalid.split('\n').filter((line) => parseRule(line)) ?? []

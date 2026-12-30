@@ -86,7 +86,8 @@ export function availableSources(m: Mandate, c: Company) {
 }
 const opinionFields = ['reading', 'risk', 'test']
 const decisionFields = ['advice', 'dissent', 'idea', 'watch', 'invalid']
-const prose = (v: unknown) => text(v, 650) && !operational.test(v) && !/https?:|www\.|[<>]/i.test(v)
+// Generated text must never introduce an executable threshold in the saved thesis.
+const prose = (v: unknown) => text(v, 650) && !operational.test(v) && !/https?:|www\.|[<>]|\[Test\]/i.test(v)
 function validCards(data: unknown, m: Mandate, final: boolean) {
   if (
     !exact(
