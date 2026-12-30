@@ -40,7 +40,9 @@ import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import { CommitteeRoom } from './committeeRoom'
 import { CommitteeTheses } from './committeeTheses'
-import { localDestination } from './navigationIntent'
+import { localDestination, matchHoldings } from './navigationIntent'
+import { PortfolioStudy, Sectors } from './investmentDesk'
+import { researchMode } from './investmentProtocol'
 import { mandates, order, type Role } from './committeeProtocol'
 import { statementKey } from './statementHistory'
 import './committee.css'
@@ -623,6 +625,8 @@ function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
 function Assistant({
   prepare,
   onTheses,
+  feeds,
+  codes,
   b,
   markets,
   evidence,
@@ -631,6 +635,8 @@ function Assistant({
 }: {
   prepare: Ref<Prepare>
   onTheses: () => void
+  feeds: { market: boolean; eulerpool: boolean }
+  codes: Record<string, string>
   b: Brief
   markets: Markets
   evidence: ReturnType<typeof committeeEvidence>
@@ -647,6 +653,9 @@ function Assistant({
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
   const [focus, focusOn] = useState('')
+  const study = !b.demo && !batch && question !== prompt && question.length <= 400 && researchMode(question)
+  const rows = b.holdings.map(({ s }) => s)
+  const selected = focus ? rows.filter((s) => s.id === focus) : matchHoldings(rows, question)
   const [shareChecks, share] = useState(false)
   const [review, setReview] = useState<RequestData>()
   const [result, setResult] = useState<{ data: RequestData; answer: string; model: string }>()
@@ -814,6 +823,18 @@ function Assistant({
             }}
           />
         </label>
+        {study === 'rotation' && <Sectors market={feeds.market} ai demo={false} question={question} />}
+        {study === 'companies' && rows.length > 0 && (
+          <PortfolioStudy
+            key={selected.map((s) => s.id).join()}
+            rows={rows}
+            focus={selected}
+            services={{ ...feeds, ai: true }}
+            codes={codes}
+            question={question}
+          />
+        )}
+        {study && <small>In alternativa, consulta il comitato con il solo contesto già disponibile.</small>}
         <div className="statusrow">
           {batch && (
             <small>Il comitato usa l’archivio locale per tutte le posizioni. Nessun invio a OpenAI.</small>
@@ -918,6 +939,7 @@ export function Analyst({
   archive,
   thesisRequest,
   feeds,
+  codes,
   stats,
   series,
   news,
@@ -928,6 +950,7 @@ export function Analyst({
   archive: Book
   thesisRequest: number
   feeds: { market: boolean; eulerpool: boolean }
+  codes: Record<string, string>
   stats: Analysis
   series: typeof ecb
   news: typeof releases
@@ -975,7 +998,10 @@ export function Analyst({
           )}
         </CommitteePanel>
         {enabled ? (
-          <Assistant {...{ b, markets, evidence, desk, prepare, onTheses }} prompt={report.prompt} />
+          <Assistant
+            {...{ b, markets, evidence, desk, prepare, onTheses, feeds, codes }}
+            prompt={report.prompt}
+          />
         ) : (
           <>
             <section className="panel pad cm-online">

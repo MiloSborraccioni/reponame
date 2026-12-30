@@ -325,22 +325,34 @@ export async function investigate(
     throw Error('Seleziona da 1 a 15 titoli distinti.')
   paceAnalysis(signal, progress)
   const findings: Finding[] = []
-  const summaries: Investigation['summaries'] = []
-  let issue = ''
-  const emit = () => {
-    signal.throwIfAborted()
-    display({ findings: [...findings], summaries: [...summaries], issue })
-  }
   for (const [i, target] of targets.entries()) {
     progress(`${i + 1}/${targets.length} · ${target.code} · bilanci e storico`)
     const { finding, stop } = await investigateCompany(target, services, signal)
+    signal.throwIfAborted()
     findings.push(finding)
-    if (stop) issue = 'Limite o accesso della fonte: recupero sospeso. Restano i dati già letti.'
-    emit()
-    if (stop) break
+    display({
+      findings: [...findings],
+      summaries: [],
+      issue: stop ? 'Limite o accesso della fonte: recupero sospeso. Restano i dati già letti.' : undefined,
+    })
+    if (stop) return
   }
+  if (ai) await interpretFindings(findings, question, signal, progress, display, rotation)
+}
+
+// A follow-up uses only the dated observations, never the previous model's claims.
+export async function interpretFindings(
+  snapshot: Finding[],
+  question: string,
+  signal: AbortSignal,
+  progress: (s: string) => void,
+  display: (result: Investigation) => void,
+  rotation?: () => string | undefined,
+) {
+  const findings = snapshot.map((f): Finding => ({ ...f, view: undefined }))
+  const summaries: Investigation['summaries'] = []
+  let issue = ''
   const usable = findings.filter((f) => f.observations.length)
-  if (!ai || issue) return
   for (let i = 0; i < usable.length; i += batchSize) {
     const group = usable.slice(i, i + batchSize)
     progress(`OpenAI · ${group.map((f) => f.code).join(', ')}`)
@@ -357,7 +369,8 @@ export async function investigate(
       signal.throwIfAborted()
       issue = 'Lettura OpenAI non disponibile o incompleta. Mostro le verifiche locali.'
     }
-    emit()
+    signal.throwIfAborted()
+    display({ findings: [...findings], summaries: [...summaries], issue })
     if (issue) break
   }
 }

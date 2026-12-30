@@ -83,7 +83,7 @@ export function researchMode(question: string) {
   )
     return 'rotation'
   if (
-    /\b(fossat[oi]|moats?|vantagg[io]+|competitiv[oaie]|opportunit[aà]|catalizzator[ei]|controtesi|qualit[aà] dell.azienda|analizza (?:i titoli|le aziende|le societ[aà]))/i.test(
+    /\b(fossat[oi]|moats?|vantagg(?:io|i)|competitiv[oaie]|opportunit[aà]|catalizzator[ei]|controtesi|qualit[aà] dell.azienda|analizza (?:i titoli|le aziende|le societ[aà]))(?!\p{L})/iu.test(
       question,
     )
   )

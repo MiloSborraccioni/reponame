@@ -539,7 +539,7 @@ export function MarketRadar({
             ))}
           </datalist>
           <button type="submit" className="primary" disabled={!ready}>
-            {busy ? 'Caricamento…' : demo ? 'Analizza' : 'Analizza titolo'}
+            {busy ? 'Caricamento…' : demo ? 'Analizza' : 'Grafico e bilanci'}
           </button>
         </form>
         {!demo && (
@@ -576,7 +576,7 @@ export function MarketRadar({
         )}
         {!demo && (
           <small>
-            Analizza titolo: fino a {Number(services.market) + Number(services.eulerpool)} richieste per
+            Grafico e bilanci: fino a {Number(services.market) + Number(services.eulerpool)} richieste per
             storico e {Number(services.market) + 4 * Number(services.eulerpool)} per i bilanci del primo
             titolo. Solo identificativi, nessun importo del portafoglio.
             {issuer &&

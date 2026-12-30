@@ -1190,6 +1190,7 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && (
           <Analyst
+            codes={session.codes}
             {...{
               book: visibleBook,
               archive: book,
@@ -1276,7 +1277,7 @@ function App({ first }: { first: Book }) {
               initialStudy={
                 dialog === 'Imprese e fossati' ? 'companies' : dialog === 'Rotazioni' ? 'rotation' : undefined
               }
-              codes={Object.fromEntries(stats.rows.map((s) => [s.id, session.codes[s.id] ?? '']))}
+              codes={session.codes}
               initial={
                 page === 2
                   ? 'theses'

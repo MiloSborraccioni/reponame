@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftRight, Microscope, Sparkles } from 'lucide-react'
-import { investigate, interpretResearch, type Finding, type Investigation, type Target } from './investment'
+import {
+  investigate,
+  interpretFindings,
+  interpretResearch,
+  type Finding,
+  type Investigation,
+  type Target,
+} from './investment'
 import { batchSize, lenses, type CompanyView } from './investmentProtocol'
-import { listing, validCode } from './market'
-import { rotationEvidence } from './rotation'
+import { validCode } from './market'
+import { rotationEvidence, rotationSymbols } from './rotation'
 import { rotationSession } from './rotationData'
 import { RotationDesk } from './rotationDesk'
 import type { Position } from './book'
@@ -90,34 +97,45 @@ function CompanyCard({ finding: f, expanded }: { finding: Finding; expanded: boo
   )
 }
 
-function InvestigationPanel({ targets, services, question = '', disabled }: Props) {
+function InvestigationPanel({ targets, services, question: external, disabled }: Props) {
+  const [draft, edit] = useState('')
+  const question = external ?? draft
   const [results, display] = useState<Investigation>()
   const [status, progress] = useState('')
   const [error, warn] = useState('')
   const [asked, setAsked] = useState('')
+  const [includeSectors, include] = useState(false)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const ai = services.ai
   const rotation = services.market ? rotationSession.current() : undefined
   const combined = rotation && rotationEvidence(rotation)
-  async function start(withAI: boolean) {
+  async function start(withAI: boolean, reuse = false) {
     if (pending.current || disabled || !targets.length) return
     const controller = new AbortController()
     pending.current = controller
-    display(undefined)
+    if (!reuse) display(undefined)
     warn('')
-    setAsked(question.trim())
     try {
-      await investigate(
-        targets,
-        services,
-        question,
-        withAI,
-        controller.signal,
-        progress,
-        display,
-        combined ? () => rotationEvidence(rotation) ?? undefined : undefined,
-      )
+      let context = combined ? rotation : undefined
+      if (withAI && services.market && includeSectors && !context) {
+        const { report, stopped } = await rotationSession.load(
+          controller.signal,
+          ({ message, done, total }) => progress(`Settori ${done}/${total} · ${message}`),
+        )
+        controller.signal.throwIfAborted()
+        if (stopped) return warn(stopped)
+        if (report && rotationEvidence(report)) context = report
+        else warn('Settori incompleti: proseguo con le sole evidenze aziendali.')
+      }
+      const sectors = context ? () => rotationEvidence(context) ?? undefined : undefined
+      const show = (result: Investigation) => {
+        setAsked(question.trim())
+        display(result)
+      }
+      if (reuse && results)
+        return await interpretFindings(results.findings, question, controller.signal, progress, show, sectors)
+      await investigate(targets, services, question, withAI, controller.signal, progress, show, sectors)
     } catch {
       warn(
         controller.signal.aborted
@@ -141,6 +159,16 @@ function InvestigationPanel({ targets, services, question = '', disabled }: Prop
         mercato.
       </p>
       <small>{targets.map((t) => t.code).join(' · ')}</small>
+      {ai && external === undefined && (
+        <input
+          aria-label="Domanda sull’impresa"
+          placeholder="Domanda facoltativa per OpenAI"
+          maxLength={400}
+          value={draft}
+          disabled={disabled || !!status}
+          onChange={(e) => edit(e.target.value)}
+        />
+      )}
       {status ? (
         <div role="status" className="iv-busy">
           <b>{status}</b>
@@ -153,9 +181,26 @@ function InvestigationPanel({ targets, services, question = '', disabled }: Prop
           <small>
             Storico e bilanci a consumo.{' '}
             {ai
-              ? `Con AI: fino a ${calls} ${calls === 1 ? 'richiesta' : 'richieste'} OpenAI a pagamento, con domanda, ticker, profilo pubblico, indicatori, date e fonti. Niente quantità, carichi o note salvate.`
+              ? `Con AI: fino a ${calls} ${calls === 1 ? 'richiesta' : 'richieste'} OpenAI a pagamento, con domanda, ticker, profilo pubblico, indicatori, date e fonti. Non aggiungo quantità, carichi o note salvate. Non scrivere dati privati.`
               : 'OpenAI non disponibile. Calcolo gli indicatori e i controlli sul dispositivo.'}
           </small>
+          {ai && services.market && !combined && (
+            <label className="check iv-context">
+              <input
+                type="checkbox"
+                checked={includeSectors}
+                disabled={disabled}
+                onChange={(e) => include(e.target.checked)}
+              />
+              <span>
+                Incrocia i settori Europa / USA con OpenAI
+                <small>
+                  Fino a {rotation?.missing.length ?? rotationSymbols.length} letture EODHD aggiuntive. Invio
+                  anche panieri e rendimenti in USD.
+                </small>
+              </span>
+            </label>
+          )}
           {ai && combined && (
             <small className="iv-heading">
               <ArrowLeftRight size={16} />
@@ -163,11 +208,25 @@ function InvestigationPanel({ targets, services, question = '', disabled }: Prop
             </small>
           )}
           <div className="iv-actions">
+            {ai &&
+              results &&
+              !results.issue &&
+              results.findings.some((f) => f.observations.length) &&
+              (!results.summaries.length || (question.trim() && question.trim() !== asked)) && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={disabled}
+                  onClick={() => start(true, true)}
+                >
+                  Chiedi a OpenAI sugli stessi dati aziendali
+                </button>
+              )}
             {ai && (
               <button type="button" className="primary" disabled={disabled} onClick={() => start(true)}>
                 <Sparkles size={16} />{' '}
                 {results
-                  ? 'Ripeti con OpenAI'
+                  ? 'Aggiorna e studia con OpenAI'
                   : targets.length === 1
                     ? 'Studia con OpenAI'
                     : 'Confronta con OpenAI'}
@@ -256,10 +315,8 @@ export function PortfolioStudy({
       : /^\d+$/.test(choice)
         ? rows.slice(+choice, +choice + 15)
         : rows.filter((s) => s.id === choice)
-  const targets = batch
-    .map((s) => ({ code: codes[s.id] ?? listing(s), isin: s.isin }))
-    .filter((t) => validCode(t.code))
-  const excluded = batch.filter((s) => !validCode(codes[s.id] ?? listing(s)))
+  const targets = batch.map((s) => ({ code: codes[s.id], isin: s.isin })).filter((t) => validCode(t.code))
+  const excluded = batch.filter((s) => !validCode(codes[s.id]))
   return (
     <div className="ma-panel">
       <label>

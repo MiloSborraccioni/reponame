@@ -113,8 +113,15 @@ export function Navigator(
             placeholder="Cosa devo sapere oggi?"
             onChange={(e) => {
               setQuestion(e.target.value)
-              const next = researchMode(e.target.value)
-              if (next || !e.target.value) switchMode(next ?? 'brief')
+              const text = e.target.value
+              const next = researchMode(text)
+              if (next) switchMode(next)
+              else if (!text || localDestination(text) !== 'nessuna') switchMode('brief')
+              else if (
+                /\b(analizza|studia|confronta|esamina)\b/i.test(text) &&
+                matchHoldings(rows, text).length
+              )
+                switchMode('companies')
               report('')
               choose(undefined)
             }}
@@ -123,16 +130,34 @@ export function Navigator(
       )}
       {!busy && !reading && (
         <div className="iv-modes" role="group" aria-label="Tipo di analisi">
-          <button aria-pressed={study === 'brief'} onClick={() => switchMode('brief')}>
+          <button
+            aria-pressed={study === 'brief'}
+            onClick={() => {
+              switchMode('brief')
+              setQuestion('')
+            }}
+          >
             Portafoglio
           </button>
           {!input.book.demo && !!rows.length && (
-            <button aria-pressed={study === 'companies'} onClick={() => switchMode('companies')}>
+            <button
+              aria-pressed={study === 'companies'}
+              onClick={() => {
+                switchMode('companies')
+                if (question === prompts[input.initial]) setQuestion('')
+              }}
+            >
               <Microscope size={16} />
               Imprese e fossati
             </button>
           )}
-          <button aria-pressed={study === 'rotation'} onClick={() => switchMode('rotation')}>
+          <button
+            aria-pressed={study === 'rotation'}
+            onClick={() => {
+              switchMode('rotation')
+              if (question === prompts[input.initial]) setQuestion('')
+            }}
+          >
             <ArrowLeftRight size={16} />
             Rotazioni
           </button>

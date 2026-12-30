@@ -1,5 +1,4 @@
-.iv-panel,
-.iv-entry {
+.iv-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
@@ -66,8 +65,22 @@
 .iv-modes {
   margin-bottom: 12px;
 }
-.iv-modes button:only-child {
-  flex: auto;
+.iv-panel .iv-context {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0;
+  min-height: 44px;
+  align-items: center;
+  font-size: 13px;
+  color: #c5f4f0;
+}
+.iv-panel .iv-context input {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  flex: none;
+  accent-color: var(--mint);
 }
 .iv-panel .iv-limit,
 .iv-limit,
