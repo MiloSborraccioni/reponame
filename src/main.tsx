@@ -923,23 +923,45 @@ function App({ first }: { first: Book }) {
           )
         )}
         {(page === 1 || (page === 0 && !charts)) && autoPrices}
-        {(page === 0 || page === 1) && session.missingPrices.length > 0 && (
+        {(page === 0 || page === 1) && (session.missingPrices.length > 0 || session.estimates.length > 0) && (
           <div className="price-gaps">
             <button onClick={() => show('Seduta')}>
               {session.toggleMixed &&
-                !session.valuation &&
-                `${stats.rows.length - session.missingPrices.length}/${stats.rows.length} prezzi verificati · `}
-              Prezzi di archivio:{' '}
-              {session.missingPrices
-                .slice(0, 3)
-                .map((s) => session.codes[s.id] || s.id)
-                .join(', ')}
-              {session.missingPrices.length > 3 && ` e altri ${session.missingPrices.length - 3}`} · Dettagli
-              ↗
+                !session.previewing &&
+                `${stats.rows.length - session.missingPrices.length - session.estimates.length}/${stats.rows.length} prezzi verificati · `}
+              {session.estimates.length > 0 && (
+                <>
+                  {prices.estimated ? 'Stima' : 'Stima disponibile'} da ultimo scambio Euronext:{' '}
+                  {session.estimates
+                    .slice(0, 2)
+                    .map(
+                      (s) =>
+                        `${s.symbol} ${new Date(s.marketMark!.timestamp).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })}`,
+                    )
+                    .join(', ')}{' '}
+                  Roma
+                  {session.estimates.length > 2 && ` e altri ${session.estimates.length - 2}`} ·{' '}
+                </>
+              )}
+              {session.missingPrices.length > 0 && (
+                <>
+                  Prezzi di archivio:{' '}
+                  {session.missingPrices
+                    .slice(0, 3)
+                    .map((s) => session.codes[s.id] || s.id)
+                    .join(', ')}
+                  {session.missingPrices.length > 3 && ` e altri ${session.missingPrices.length - 3}`} ·{' '}
+                </>
+              )}
+              Dettagli ↗
             </button>
             {session.toggleMixed && (
               <button onClick={session.toggleMixed}>
-                {session.valuation ? 'Torna all’archivio' : 'Mostra stima mista per questa sessione'}
+                {session.previewing
+                  ? feed.active?.allowLocal
+                    ? 'Escludi ultimi scambi'
+                    : 'Torna all’archivio'
+                  : 'Mostra stima mista per questa sessione'}
               </button>
             )}
           </div>

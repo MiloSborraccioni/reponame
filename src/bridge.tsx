@@ -299,7 +299,7 @@ export function Bridge({
   const mode = book.demo
     ? 'demo'
     : session.valuation
-      ? summary.local
+      ? summary.local || summary.estimated
         ? 'mixed'
         : 'current'
       : (feed.coverage?.mode ?? 'archive')
@@ -385,12 +385,13 @@ export function Bridge({
             <button
               className="capital-source"
               data-mode={mode}
-              onClick={summary.closed ? showSession : () => go(7, 'Quotazioni')}
+              onClick={summary.closed || summary.estimated ? showSession : () => go(7, 'Quotazioni')}
             >
               <i />
               {label} · {source}
               {!book.demo &&
                 !summary.closed &&
+                !summary.estimated &&
                 feed.coverage?.marked &&
                 ` · ${feed.coverage.sources.join(' · ')}`}
               <ChevronRight size={14} />

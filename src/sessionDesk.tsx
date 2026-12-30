@@ -49,7 +49,6 @@ export function useSession(
   const snapshot: SessionData = stored?.identity === identity ? stored : { bars: {}, ticks: [] }
   useEffect(() => {
     setSnapshot(undefined)
-    setPreview(undefined)
     attempts.current.clear()
     paused.current = false
     report('')
@@ -59,6 +58,9 @@ export function useSession(
       pending.current = null
     }
   }, [identity])
+  useEffect(() => {
+    setPreview(undefined)
+  }, [identity, feed.active?.allowLocal, feed.active?.estimateFromTrades])
   const now = Date.now()
   const data = { ...snapshot, ecbFx, ticks: [...snapshot.ticks, ...feed.quotes] }
   const checked = Object.fromEntries(Object.entries(mapping).filter(([, code]) => unique.includes(code)))
@@ -67,9 +69,15 @@ export function useSession(
   // total. A one-off preview never changes the saved consent or requests data.
   const candidate =
     stored?.identity === identity ? portfolioPrices(book, result, feed.active, checked, true) : null
+  const estimates = candidate?.stats.rows.filter((s) => s.marketMark?.lastTradeDate) ?? []
   const missingPrices = candidate?.stats.rows.filter((s) => s.archived) ?? []
-  const offerMixed = missingPrices.length > 0 && !feed.active?.allowLocal
-  const valuation = offerMixed && preview !== identity ? null : candidate
+  const automaticEstimates =
+    feed.active?.allowLocal && feed.active.afterHours && feed.active.estimateFromTrades === true
+  const offerMixed =
+    (missingPrices.length > 0 && !feed.active?.allowLocal) || (estimates.length > 0 && !automaticEstimates)
+  const previewing = offerMixed && preview === identity
+  const valuation =
+    offerMixed && !previewing ? portfolioPrices(book, result, feed.active, checked) : candidate
   const positions = valuation?.stats ?? stats
   useEffect(() => {
     if (!Object.keys(snapshot.bars).length && !snapshot.ticks.length && !snapshot.fx && !snapshot.official)
@@ -190,6 +198,12 @@ export function useSession(
         // withdrawn bid or ask from a previous snapshot.
         const next = latest.official[code]
         const old = official[code]
+        // A new file for the session supersedes a withdrawn print. An
+        // unavailable file during nightly rotation supplies no such evidence.
+        if (next?.noTradeDate) {
+          delete official[code]
+          continue
+        }
         if (next || old?.trade) {
           official[code] = {
             ...(next ?? old),
@@ -306,15 +320,17 @@ export function useSession(
     const mixed = feed.active?.allowLocal ?? !feed.active
     if (
       window.confirm(
-        `Attivare i prezzi automatici su questo dispositivo per ${names}? Verifica listini e valute.\n\nIn primo piano: diretta EODHD e dati al minuto ogni 2 minuti se necessario. A mercati chiusi: Eulerpool, EODHD e listini ufficiali, con EUR/USD se necessario. Possibile consumo di crediti. Riprovo le chiusure mancanti ogni 30 minuti.\n\n${mixed ? 'Per i titoli scoperti uso i prezzi di archivio e segnalo il totale misto.' : 'Se manca un prezzo mantengo tutto il portafoglio in archivio.'} Disattiva da Mercati → Quotazioni.`,
+        `Attivare i prezzi automatici su questo dispositivo per ${names}? Verifica listini e valute.\n\nIn primo piano: diretta EODHD e dati al minuto ogni 2 minuti se necessario. A mercati chiusi: Eulerpool, EODHD e listini ufficiali, con EUR/USD se necessario. Possibile consumo di crediti. Riprovo le chiusure mancanti ogni 30 minuti.\n\n${mixed ? 'Se manca la chiusura uso come stima l’ultimo scambio Euronext della seduta, altrimenti il prezzo di archivio. Segnalo il totale misto.' : 'Se manca un prezzo mantengo tutto il portafoglio in archivio.'} Disattiva da Mercati → Quotazioni.`,
       )
     )
-      feed.configure(selection, mixed, true)
+      feed.configure(selection, mixed, true, mixed)
   }
   return {
     ...result,
     valuation,
     missingPrices,
+    estimates,
+    previewing,
     toggleMixed: offerMixed ? () => setPreview(preview === identity ? undefined : identity) : undefined,
     automatic,
     canActivate,
@@ -558,6 +574,11 @@ export function SessionPanel({
                       : s.gaps.get(row.id)}
                   </small>
                   {observation && <ExchangeDetails observation={observation} />}
+                  {row.marketMark?.lastTradeDate && (
+                    <small className="amber">
+                      Usato solo per stimare il controvalore, non per la variazione di seduta.
+                    </small>
+                  )}
                   {price && (
                     <small>
                       {price.source} · {fmt(price.price, 3)} {row.currency} · {dateLabel(price.date)}

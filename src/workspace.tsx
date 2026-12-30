@@ -65,23 +65,25 @@ function QualityMap({ book, stats, feed, go, open, estimate }: Props) {
   const q = feed.coverage?.prices.get(code)
   const price = book.demo
     ? 'Simulazione'
-    : row.marketMark?.closeDate
-      ? `${row.marketMark.source} · ${dateLabel(row.marketMark.closeDate)}`
-      : !validCode(code)
-        ? 'Sede o valuta non supportata'
-        : feed.blocked.includes(code)
-          ? 'Conflitto di identità'
-          : feed.changed
-            ? 'Riconferma le posizioni'
-            : !feed.active?.mapping[row.id]
-              ? 'Flusso non attivo sul titolo'
-              : !regularTime(code, Date.now())
-                ? 'Fuori orario ordinario'
-                : !q
-                  ? 'Nessuna quotazione idonea entro 15 minuti'
-                  : row.currency === 'USD' && !feed.coverage?.fx
-                    ? 'Cambio EUR/USD non idoneo'
-                    : `${q.source ?? 'EODHD'} · ${new Date(q.timestamp).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma`
+    : row.marketMark?.lastTradeDate
+      ? `Stima · ${row.marketMark.source} · ${dateLabel(row.marketMark.lastTradeDate)} · ${new Date(row.marketMark.timestamp).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma`
+      : row.marketMark?.closeDate
+        ? `${row.marketMark.source} · ${dateLabel(row.marketMark.closeDate)}`
+        : !validCode(code)
+          ? 'Sede o valuta non supportata'
+          : feed.blocked.includes(code)
+            ? 'Conflitto di identità'
+            : feed.changed
+              ? 'Riconferma le posizioni'
+              : !feed.active?.mapping[row.id]
+                ? 'Flusso non attivo sul titolo'
+                : !regularTime(code, Date.now())
+                  ? 'Fuori orario ordinario'
+                  : !q
+                    ? 'Nessuna quotazione idonea entro 15 minuti'
+                    : row.currency === 'USD' && !feed.coverage?.fx
+                      ? 'Cambio EUR/USD non idoneo'
+                      : `${q.source ?? 'EODHD'} · ${new Date(q.timestamp).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' })} Roma`
   return (
     <details className="fact-map">
       <summary>Verifica per posizione · {row.id}</summary>
@@ -167,12 +169,16 @@ export function DataHealth(props: Props) {
           <Database size={20} />
           <div>
             <b>
-              {book.demo ? 'Simulazione' : prices.closed || prices.live ? prices.label : 'Archivio locale'}
+              {book.demo
+                ? 'Simulazione'
+                : prices.closed || prices.live || prices.estimated
+                  ? prices.label
+                  : 'Archivio locale'}
             </b>
             <small>
               {book.demo
                 ? 'Dati illustrativi'
-                : prices.closed || prices.live
+                : prices.closed || prices.live || prices.estimated
                   ? prices.detail
                   : book.fromPhoto && !book.quoteDate && !feed.marked
                     ? 'Foto · prezzi senza data'

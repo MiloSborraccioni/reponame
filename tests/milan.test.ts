@@ -281,6 +281,7 @@ test('errore sul file corrente: listino datato, nessuna sostituzione nella sedut
   assert.deepEqual(board.items.find((item) => item.symbol === 'ENEL.MI')?.quote, listing?.quote)
   const [missing] = await milanPrices(['ENEL.MI'], clock)
   assert.equal(missing.trade, undefined)
+  assert.equal(missing.noTradeDate, undefined)
   assert.match(missing.issue!, /2026-12-28/)
   assert.deepEqual(calls, [current, previous])
   clock += 30_000
@@ -291,6 +292,21 @@ test('errore sul file corrente: listino datato, nessuna sostituzione nella sedut
   clock += 1000
   await milanBoard(true)
   assert.deepEqual(calls, [current, previous, current, current])
+})
+
+test('la prima verifica a listino chiuso ignora la cache intraday e rileva un ritiro', async (t) => {
+  const closing = Date.parse('2026-12-16T16:30Z')
+  let live = true
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === previous) return new Response(file())
+    const stamp = { TradingDateTime: '2026-12-16T16:10:00Z' }
+    return new Response(file(trade({ ...stamp, MifidInstrumentID: pry }), ...(live ? [trade(stamp)] : [])))
+  })
+  assert.ok((await milanPrices(['ENEL.MI'], closing - 1000))[0].trade)
+  live = false
+  const [missing] = await milanPrices(['ENEL.MI'], closing + 1000)
+  assert.equal(missing.trade, undefined)
+  assert.equal(missing.noTradeDate, '2026-12-16')
 })
 
 test('prima dell’apertura vale la data della seduta, non il nome del file', async (t) => {

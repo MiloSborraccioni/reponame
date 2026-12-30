@@ -75,6 +75,7 @@ export function developments(current: Reading, prior: Reading | undefined, at: n
 // Display marks have already passed the feed's session and intradayQuote checks.
 // Never use archived prices for a priority or local notification.
 export function freshForAgenda(s: Position, now: number) {
+  if (s.marketMark?.lastTradeDate) return false
   const t = s.marketMark?.timestamp
   const code = listing(s)
   return (

@@ -14,7 +14,7 @@ export function reasons(s: Position, t: Thesis | undefined, day: string) {
   if (!t) return []
   const entries: { rank: number; text: string }[] = []
   if (t.state === 'Invalidata') entries.push({ rank: 0, text: t.state })
-  const eligible = !s.archived && !s.marketMark?.closeDate
+  const eligible = !s.archived && !s.marketMark?.closeDate && !s.marketMark?.lastTradeDate
   if (eligible && t.floor && s.price <= Number(t.floor.replace(',', '.')))
     entries.push({ rank: 1, text: 'Soglia inferiore raggiunta' })
   if (t.state === 'In revisione') entries.push({ rank: 2, text: t.state })

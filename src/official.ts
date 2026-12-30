@@ -1,6 +1,6 @@
 import { validCode } from './market.ts'
 
-type Print = { price: number; timestamp: number }
+type Print = { price: number; timestamp: number; observedAfterClose?: boolean }
 
 // A dated observation from the venue, not necessarily a tradable price.
 export type OfficialPrice = {
@@ -8,6 +8,8 @@ export type OfficialPrice = {
   isin: string
   source: 'Euronext' | 'Deutsche Börse'
   trade?: Print
+  // A replacement file for this session has no eligible print for this code.
+  noTradeDate?: string
   priorTrade?: Print
   book?: { bid: number; ask: number; timestamp: number }
   auctions?: Print[]

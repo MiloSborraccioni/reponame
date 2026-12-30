@@ -131,7 +131,8 @@ export async function runAnalysis(
   const access = book.demo ? offline : feeds
   const archived = rows.filter((s) => s.archived).length
   const closed = rows.filter((s) => s.marketMark?.closeDate).length
-  const scope = `${rows.length}/${book.stocks.length} posizioni. Pesi % sul portafoglio all’avvio${book.demo ? ' · simulazione' : archived ? ` · ${archived} prezzi di archivio su ${rows.length} (non attuali)` : ''}${closed ? ` · ${closed} prezzi di chiusura` : ''}.`
+  const estimated = rows.filter((s) => s.marketMark?.lastTradeDate).length
+  const scope = `${rows.length}/${book.stocks.length} posizioni. Pesi % sul portafoglio all’avvio${book.demo ? ' · simulazione' : archived ? ` · ${archived} prezzi di archivio su ${rows.length} (non attuali)` : ''}${closed ? ` · ${closed} prezzi di chiusura` : ''}${estimated ? ` · ${estimated} stime da ultimo scambio Euronext` : ''}.`
   const b: Brief = { book, rows, task, question, at: Date.now(), scope, issues: [] }
   function emit() {
     signal.throwIfAborted()
