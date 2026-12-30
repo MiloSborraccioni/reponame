@@ -101,6 +101,19 @@ test('una lacuna esclude entrambe le aree; sotto quattro coppie niente medie o I
   assert.equal(rotationEvidence(thin, now), null)
 })
 
+test('il vantaggio della media può dipendere da una sola società', () => {
+  const data = full()
+  data.set('SAP', { ...neutral, 21: 17 })
+  data.set('NOK', { ...neutral, 21: -1 })
+  data.set('ERIC', { ...neutral, 21: -1 })
+  const report = rotationReport(dates, data)
+  const [technology] = report.rows
+  assert.equal(technology.gap[21], 5)
+  assert.equal(technology.breadth.eu[21], 1)
+  assert.equal(technology.breadth.us[21], 0)
+  assert.match(rotationEvidence(report, now)!, /Europa 1\/3, USA 0\/3/)
+})
+
 test('evidenza breve, solo numeri derivati e testo fisso, mai dati demo o scaduti', () => {
   const data = full()
   data.set('SAP', rotationReturns(bars, dates))

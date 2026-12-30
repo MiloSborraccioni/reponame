@@ -111,7 +111,13 @@ export function rotationReport(dates: string[], observations: Map<string, Observ
   const pairs = rotationSectors.flatMap((sector) => {
     const eu = basket(sector.eu)
     const us = basket(sector.us)
-    return eu.length === 3 && us.length === 3 ? [{ sector, ...comparison(eu, us) }] : []
+    if (eu.length !== 3 || us.length !== 3) return []
+    const pair = comparison(eu, us)
+    // A single large price move can carry a three-stock basket.
+    const above = (stocks: Returns[], benchmark: Returns) =>
+      periods((key) => stocks.filter((r) => r[key] > benchmark[key] + 1e-9).length)
+    const breadth = { eu: above(eu, pair.us), us: above(us, pair.eu) }
+    return [{ sector, ...pair, breadth }]
   })
   const regional =
     pairs.length >= minimumSectors
@@ -151,8 +157,8 @@ export function rotationEvidence(report: RotationReport, now = Date.now()): stri
     `Campione fisso: ${rows.length}/${rotationSectors.length} settori completi, 3 titoli per lato, 64 chiusure nelle stesse date. Peso uguale dei titoli a inizio periodo e dei settori nella propria area. Inversione solo tra le due finestre di 21, da almeno 1 pp da un lato ad almeno 1 pp dall’altro. Scarti settoriali rispetto al proprio paniere regionale.`,
     `Aree nel campione. ${line(regional)}`,
     ...rows.map(
-      ({ sector, relative: rel, ...pair }) =>
-        `${sector.name} (${Object.keys(sector.eu).join(',')} vs ${Object.keys(sector.us).join(',')}). ${line(pair)} Scarto precedente → attuale: Europa ${relative(rel!.eu)}; USA ${relative(rel!.us)}.`,
+      ({ sector, relative: rel, breadth, ...pair }) =>
+        `${sector.name} (${Object.keys(sector.eu).join(',')} vs ${Object.keys(sector.us).join(',')}). ${line(pair)} Scarto precedente → attuale: Europa ${relative(rel!.eu)}; USA ${relative(rel!.us)}. Titoli sopra la media del settore opposto a 21 sedute: Europa ${breadth.eu[21]}/3, USA ${breadth.us[21]}/3.`,
     ),
     'Europa = ADR europei quotati negli USA, cambio incluso; USA = azioni statunitensi. Campione ristretto, non indici: imprese globali, attività non identiche, industria include anche tubi per energia. Nessuna conclusione sui settori esclusi, sui flussi di capitale, sulle cause o sulle prospettive.',
   ].join('\n')

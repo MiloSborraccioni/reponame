@@ -100,6 +100,10 @@ function SectorCard({ row, period, scale }: { row: Row; period: WindowSize; scal
           Rispetto all’area · Europa {pp(relative.eu[period])} · USA {pp(relative.us[period])}
         </small>
       )}
+      <small>
+        Battono la media dello stesso settore nell’altra area: Europa {row.breadth.eu[period]}/3 · USA{' '}
+        {row.breadth.us[period]}/3
+      </small>
       <details>
         <summary>
           {change
