@@ -178,6 +178,8 @@ export function parseReport(data: unknown, code: string): Report {
   return {
     code,
     name: text(g.Name),
+    ...(text(g.Sector) && { sector: text(g.Sector) }),
+    ...(text(g.Industry) && { industry: text(g.Industry) }),
     isin: text(g.ISIN).trim().toUpperCase(),
     exchange: usListing ? 'US' : exchange,
     asOf,

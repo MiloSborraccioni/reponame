@@ -12,10 +12,12 @@ export type HistorySeries = {
   basis: 'close' | 'adjusted'
   source?: 'EODHD' | 'Eulerpool' | 'SIX'
   note?: string
+  stopped?: boolean
 }
 
 // Distinguish missing bars from identity conflicts and denied requests.
 export class HistoryUnavailable extends Error {}
+export class HistoryConflict extends Error {}
 
 // Keep a single adjustment methodology across the entire graph. A longer
 // archive is useful even when it stops short of the last completed session.
@@ -48,7 +50,7 @@ export async function researchHistory(
           data.currency !== 'EUR' ||
           (isin && data.isin !== isin)
         )
-          throw Error('Verifica ISIN, valuta e listino prima di analizzare lo storico.')
+          throw new HistoryConflict('Verifica ISIN, valuta e listino prima di analizzare lo storico.')
         if (data.basis !== 'adjusted' && data.basis !== 'close')
           throw new MarketError('Rettifiche non verificate.', 422)
         basis = data.basis
@@ -82,6 +84,7 @@ export async function researchHistory(
       signal.throwIfAborted()
       if (!canRecover(error, signal) && !(euler && error instanceof MarketError && error.status === 400)) {
         if (!best) throw error
+        if (error instanceof MarketError && [401, 402, 403, 429].includes(error.status)) best.stopped = true
         notes.push((error as Error).message)
         break
       }
