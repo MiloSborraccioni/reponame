@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowLeftRight,
   Building2,
   ChartColumnBig,
   Database,
@@ -14,6 +15,7 @@ const stops = [
   { name: 'Mondo', icon: Globe2, hint: 'Atlante dei listini' },
   { name: 'Europa', icon: Landmark, hint: 'Listini europei' },
   { name: 'Radar', icon: Radar, hint: 'Storico, bilanci e notizie' },
+  { name: 'Rotazioni', icon: ArrowLeftRight, hint: 'Forza relativa dei settori in Europa e negli USA' },
   { name: 'Titoli', icon: Building2, hint: 'Società e strumenti' },
   { name: 'Fonti', icon: Database, hint: 'Piano dati' },
   { name: 'Opportunità', icon: ScanSearch, hint: 'Idee da approfondire' },

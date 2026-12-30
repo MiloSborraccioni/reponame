@@ -92,6 +92,7 @@ import { priceSummary } from './portfolioPrices'
 import './meridian.css'
 import { ChartDesk } from './chartDesk'
 import { Navigator } from './navigator'
+import { InvestmentDesk } from './investmentDesk'
 import type { Brief } from './assistant'
 import type { Destination } from './navigationIntent'
 import './studio03.css'
@@ -135,6 +136,8 @@ const groups: Record<number, string> = {
 const mobilePages = [0, 1, 7, 8]
 type Dialog =
   | 'Chiedi a Meridian'
+  | 'Imprese e fossati'
+  | 'Rotazioni'
   | 'Seduta'
   | 'Cerca'
   | 'Dati'
@@ -1116,6 +1119,20 @@ function App({ first }: { first: Book }) {
             <ArrowUpRight size={16} />
           </button>
         )}
+        {(page === 1 || page === 8) && (
+          <div className="iv-modes">
+            {!book.demo && stats.rows.length > 0 && (
+              <button onClick={() => show('Imprese e fossati')}>
+                <Sparkles size={16} />
+                Imprese e fossati
+              </button>
+            )}
+            <button onClick={() => show('Rotazioni')}>
+              <Radar size={16} />
+              Rotazioni Europa / USA
+            </button>
+          </div>
+        )}
         {page === 1 && (
           <>
             <PositionsMap {...{ stats, session, open, hidden }} showSession={() => show('Seduta')} />
@@ -1195,6 +1212,7 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && (
           <Analyst
+            codes={session.codes}
             {...{
               book: visibleBook,
               archive: book,
@@ -1276,8 +1294,12 @@ function App({ first }: { first: Book }) {
             if (leaveDossier()) show(null)
           }}
         >
-          {dialog === 'Chiedi a Meridian' && (
+          {(dialog === 'Chiedi a Meridian' || dialog === 'Imprese e fossati' || dialog === 'Rotazioni') && (
             <Navigator
+              initialStudy={
+                dialog === 'Imprese e fossati' ? 'companies' : dialog === 'Rotazioni' ? 'rotation' : undefined
+              }
+              codes={session.codes}
               initial={
                 page === 2
                   ? 'theses'
@@ -1310,6 +1332,12 @@ function App({ first }: { first: Book }) {
               research={research}
               europe={() => go(7, 'Europa')}
               configure={() => go(7, access.market ? 'Quotazioni' : 'Fonti')}
+            />
+          )}
+          {dialog === 'Dossier' && chosen && session.codes[chosen.id] && !book.demo && (
+            <InvestmentDesk
+              services={accessIssue ? offline : access}
+              targets={[{ code: session.codes[chosen.id], isin: chosen.isin }]}
             />
           )}
           {dialog === 'Dossier' && chosen && session.codes[chosen.id] && !book.demo && (

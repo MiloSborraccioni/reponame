@@ -16,6 +16,7 @@ import { marketData } from './marketData'
 import { Instruments, type ExploreProps } from './instruments'
 import { Sources } from './sources'
 import { MarketRadar } from './radar'
+import { Sectors } from './investmentDesk'
 import { Intraday, IntradayContext } from './intraday'
 import { MarketTransit } from './marketTransit'
 import { EuropeBoard } from './europeBoard'
@@ -546,32 +547,35 @@ function Explorer({
           warn('')
         }}
         source={
-          tab === 'Mondo'
-            ? 'Atlante dei listini'
-            : tab === 'Europa'
-              ? 'Scambi e chiusure per piazza'
-              : tab === 'Fonti'
-                ? 'Piano dati'
-                : tab === 'Titoli'
-                  ? 'SIX · Capital IQ · GLEIF · CONSOB · LSEG · FactSet'
-                  : euler && tab === 'Opportunità'
-                    ? eulerpool
-                      ? 'Eulerpool · su richiesta'
-                      : 'Eulerpool · da configurare'
-                    : (tab === 'Bilanci' || tab === 'Radar') && eulerpool
-                      ? enabled
-                        ? 'Eulerpool · EODHD'
-                        : 'Eulerpool · su richiesta'
-                      : catalog && tab === 'Opportunità'
-                        ? 'Milano · prezzi Euronext su richiesta'
-                        : enabled
-                          ? 'EODHD · richieste a consumo'
-                          : examples
-                            ? 'Esempi simulati · nessun dato di mercato'
-                            : 'EODHD non configurato'
+          tab === 'Rotazioni'
+            ? 'Performance settoriali · Europa e USA'
+            : tab === 'Mondo'
+              ? 'Atlante dei listini'
+              : tab === 'Europa'
+                ? 'Scambi e chiusure per piazza'
+                : tab === 'Fonti'
+                  ? 'Piano dati'
+                  : tab === 'Titoli'
+                    ? 'SIX · Capital IQ · GLEIF · CONSOB · LSEG · FactSet'
+                    : euler && tab === 'Opportunità'
+                      ? eulerpool
+                        ? 'Eulerpool · su richiesta'
+                        : 'Eulerpool · da configurare'
+                      : (tab === 'Bilanci' || tab === 'Radar') && eulerpool
+                        ? enabled
+                          ? 'Eulerpool · EODHD'
+                          : 'Eulerpool · su richiesta'
+                        : catalog && tab === 'Opportunità'
+                          ? 'Milano · prezzi Euronext su richiesta'
+                          : enabled
+                            ? 'EODHD · richieste a consumo'
+                            : examples
+                              ? 'Esempi simulati · nessun dato di mercato'
+                              : 'EODHD non configurato'
         }
       />
       {tab === 'Mondo' && <Atlas inspect={inspect} book={feed.marked ?? book} />}
+      {tab === 'Rotazioni' && <Sectors market={enabled} ai={services.ai} demo={book.demo} />}
       <EuropeBoard
         active={tab === 'Europa'}
         enabled={enabled}
@@ -652,6 +656,7 @@ function Explorer({
         tab !== 'Fonti' &&
         tab !== 'Mondo' &&
         tab !== 'Radar' &&
+        tab !== 'Rotazioni' &&
         tab !== 'Europa' && (
           <p>
             Per i dati aziendali configura EODHD nella versione web privata. Aziende, prezzi e bilanci di
@@ -692,7 +697,8 @@ function Explorer({
           saved={saved}
           toggle={toggle}
           demo={examples}
-          services={services}
+          services={{ ...services, ai: services.ai && !book.demo }}
+          blocked={feed.blocked}
           identities={identities}
           statements={({ report, pair }) => (
             <Statements key={report.code} data={report} demo={false} pair={pair} embedded />

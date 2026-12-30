@@ -30,6 +30,7 @@ test('storico grezzo del listino intatto anche senza risposta EODHD, nessuna chi
     { action: 'history', code },
   ])
   assert.equal(result.source, 'Eulerpool')
+  assert.equal(result.isin, isin)
   assert.equal(result.basis, 'close')
   assert.deepEqual(result.history, history.slice(0, 2))
   assert.deepEqual(trace(result.history, undefined, 12), [])

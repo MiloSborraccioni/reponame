@@ -138,6 +138,8 @@ export type Report = {
   // share. This identifier is never a quote, EPS or price-history target.
   statementCode?: string
   warnings?: string[]
+  sector?: string
+  industry?: string
   isin?: string
   exchange?: string
   code: string

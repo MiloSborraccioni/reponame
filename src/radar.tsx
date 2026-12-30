@@ -9,6 +9,7 @@ import { marketData } from './marketData'
 import { CatalystsPanel } from './catalysts'
 import { TickerField } from './tickerField'
 import { AnalystNote } from './analystNote'
+import { InvestmentDesk } from './investmentDesk'
 import { priceNote } from './marketNotes'
 import { Intraday } from './intraday'
 import './radar.css'
@@ -402,7 +403,8 @@ type RadarProps = {
   saved: string[]
   toggle: (code: string) => void
   report: (code: string) => void
-  services: { market: boolean; eulerpool: boolean }
+  services: { market: boolean; eulerpool: boolean; ai: boolean }
+  blocked: string[]
   identities: Record<string, string | undefined>
   statements: (result: Accounts) => ReactNode
 }
@@ -417,6 +419,7 @@ export function MarketRadar({
   toggle,
   report,
   services,
+  blocked,
   identities,
   statements,
 }: RadarProps) {
@@ -500,6 +503,7 @@ export function MarketRadar({
   }
   const selected = result?.main.code
   const ready = !busy && validCode(code) && (!other || validCode(other)) && code !== other
+  const researchCodes = [code, other].filter(Boolean)
   return (
     <>
       <section className="panel pad radar-form">
@@ -535,7 +539,7 @@ export function MarketRadar({
             ))}
           </datalist>
           <button type="submit" className="primary" disabled={!ready}>
-            {busy ? 'Caricamento…' : demo ? 'Analizza' : 'Analizza titolo'}
+            {busy ? 'Caricamento…' : demo ? 'Analizza' : 'Grafico e bilanci'}
           </button>
         </form>
         {!demo && (
@@ -548,6 +552,23 @@ export function MarketRadar({
             </button>
           </div>
         )}
+        {!demo &&
+          validCode(code) &&
+          (researchCodes.some((c) => blocked.includes(c)) ? (
+            <small className="amber">Conflitto di identità: verifica i codici prima dello studio AI.</small>
+          ) : (
+            <InvestmentDesk
+              disabled={!ready}
+              services={services}
+              targets={researchCodes.map((c) => ({
+                code: c,
+                isin: identities[c],
+                accounts: accounts?.report.code === c ? accounts : undefined,
+                series:
+                  result?.main.code === c ? result.main : result?.peer?.code === c ? result.peer : undefined,
+              }))}
+            />
+          ))}
         {!demo && <Intraday code={code} />}
         {!demo && other !== code && <Intraday code={other} />}
         {code && other === code && (
@@ -555,7 +576,7 @@ export function MarketRadar({
         )}
         {!demo && (
           <small>
-            Analizza titolo: fino a {Number(services.market) + Number(services.eulerpool)} richieste per
+            Grafico e bilanci: fino a {Number(services.market) + Number(services.eulerpool)} richieste per
             storico e {Number(services.market) + 4 * Number(services.eulerpool)} per i bilanci del primo
             titolo. Solo identificativi, nessun importo del portafoglio.
             {issuer &&

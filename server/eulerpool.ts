@@ -620,6 +620,7 @@ function buildReport(
   return {
     code: directoryCode(item),
     name: item.name,
+    ...(item.sector && { sector: item.sector }),
     isin: item.isin,
     exchange: directoryCode(item).split('.')[1],
     asOf: today,

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Sparkles } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, Microscope, Sparkles } from 'lucide-react'
 import { askOnline } from './askOnline'
 import type { Position } from './book'
 import { AssistantPanel, type AssistantProps } from './assistantPanel'
 import { prompts } from './assistant'
 import type { Task } from './assistantProtocol'
+import { PortfolioStudy, Sectors } from './investmentDesk'
+import { researchMode } from './investmentProtocol'
 import {
   localDestination,
   matchHoldings,
@@ -16,12 +18,15 @@ import {
 export function Navigator(
   input: AssistantProps & {
     initial: Task
+    initialStudy?: 'companies' | 'rotation'
+    codes: Record<string, string>
     visit: (dest: Destination, row?: Position) => void
     onTheses: () => void
   },
 ) {
   const { rows, ai, visit, onTheses } = input
   const [reading, lock] = useState(false)
+  const [mode, switchMode] = useState<'companies' | 'rotation' | 'brief'>(input.initialStudy ?? 'brief')
   const [question, setQuestion] = useState(input.initial === 'complete' ? '' : prompts[input.initial])
   const [message, report] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,6 +35,7 @@ export function Navigator(
   const matches = matchHoldings(rows, question)
   const command = localDestination(question)
   const batch = command === 'tesiPortafoglio'
+  const study = input.book.demo && mode === 'companies' ? 'brief' : mode
   useEffect(() => {
     lock(false)
     return () => pending.current?.abort()
@@ -83,9 +89,19 @@ export function Navigator(
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!busy && question.trim() && /^(apri|mostra|vai|portami)/i.test(question.trim()))
+            if (
+              !busy &&
+              study === 'brief' &&
+              question.trim() &&
+              /^(apri|mostra|vai|portami)/i.test(question.trim())
+            )
               navigate(command)
-            else e.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.ma-plan .primary')?.focus()
+            else
+              e.currentTarget.parentElement
+                ?.querySelector<HTMLButtonElement>(
+                  '.ma-plan .primary, .iv-actions .primary, .rt-actions .primary',
+                )
+                ?.focus()
           }}
         >
           <Sparkles size={20} />
@@ -97,13 +113,70 @@ export function Navigator(
             placeholder="Cosa devo sapere oggi?"
             onChange={(e) => {
               setQuestion(e.target.value)
+              const text = e.target.value
+              const next = researchMode(text)
+              if (next) switchMode(next)
+              else if (!text || localDestination(text) !== 'nessuna') switchMode('brief')
+              else if (
+                /\b(analizza|studia|confronta|esamina)\b/i.test(text) &&
+                matchHoldings(rows, text).length
+              )
+                switchMode('companies')
               report('')
               choose(undefined)
             }}
           />
         </form>
       )}
-      {!busy && (
+      {!busy && !reading && (
+        <div className="iv-modes" role="group" aria-label="Tipo di analisi">
+          <button
+            aria-pressed={study === 'brief'}
+            onClick={() => {
+              switchMode('brief')
+              setQuestion('')
+            }}
+          >
+            Portafoglio
+          </button>
+          {!input.book.demo && !!rows.length && (
+            <button
+              aria-pressed={study === 'companies'}
+              onClick={() => {
+                switchMode('companies')
+                if (question === prompts[input.initial]) setQuestion('')
+              }}
+            >
+              <Microscope size={16} />
+              Imprese e fossati
+            </button>
+          )}
+          <button
+            aria-pressed={study === 'rotation'}
+            onClick={() => {
+              switchMode('rotation')
+              if (question === prompts[input.initial]) setQuestion('')
+            }}
+          >
+            <ArrowLeftRight size={16} />
+            Rotazioni
+          </button>
+        </div>
+      )}
+      {study === 'companies' && (
+        <PortfolioStudy
+          key={matches.map((s) => s.id).join()}
+          rows={rows}
+          codes={input.codes}
+          services={{ ...input.feeds, ai }}
+          question={question}
+          focus={matches}
+        />
+      )}
+      {study === 'rotation' && (
+        <Sectors market={input.feeds.market} ai={ai} demo={input.book.demo} question={question} />
+      )}
+      {!busy && study === 'brief' && (
         <AssistantPanel
           key={`${input.book.asOf}:${ai}:${input.feeds.market}:${input.feeds.eulerpool}`}
           input={input}
@@ -117,7 +190,7 @@ export function Navigator(
           lock={lock}
         />
       )}
-      {!reading && (
+      {!reading && study === 'brief' && (
         <>
           {message && <p role="status">{message}</p>}
           {!!question.trim() && (

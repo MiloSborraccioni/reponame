@@ -1,12 +1,13 @@
 import { measuredFetch } from './meter'
 import { analystModel } from './analystModel'
 import type { Evidence } from './assistantProtocol'
+import type { Research } from './investmentProtocol'
 
 export async function askOnline(
   question: string,
-  context: string | Evidence,
+  context: string | Evidence | Research,
   signal: AbortSignal,
-  mode: 'route' | 'technical' | 'assisted',
+  mode: 'route' | 'technical' | 'assisted' | 'research',
 ) {
   const response = await measuredFetch('OpenAI', '/api/analyst', {
     method: 'POST',
@@ -16,8 +17,9 @@ export async function askOnline(
     signal: AbortSignal.any([signal, AbortSignal.timeout(analystModel.timeoutMs + 4000)]),
     body: JSON.stringify({
       question,
-      ...(mode === 'assisted' ? { evidence: context } : { context }),
-      [mode]: true,
+      ...(mode === 'research'
+        ? { research: context }
+        : { ...(mode === 'assisted' ? { evidence: context } : { context }), [mode]: true }),
       consent: true,
     }),
   })
