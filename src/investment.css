@@ -1,0 +1,131 @@
+.iv-panel,
+.iv-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.iv-panel {
+  background: radial-gradient(ellipse 320px 180px at 0 0, #0d454687, transparent), #0a1928;
+  border-radius: 16px;
+  border: 1px solid #22515f;
+  padding: clamp(12px, 3vw, 20px);
+  line-height: 1.5;
+  font-size: 14px;
+}
+.iv-panel p {
+  font-size: 14px;
+  color: #dce9f5;
+  margin: 0;
+  line-height: 1.55;
+}
+.iv-panel small {
+  display: block;
+  line-height: 1.55;
+  font-size: 12px;
+  color: #acc3d5;
+}
+.iv-heading,
+.iv-panel .iv-heading,
+.iv-busy,
+.iv-actions,
+.iv-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  color: var(--mint);
+}
+.iv-heading svg,
+.iv-actions svg,
+.iv-modes svg {
+  flex-shrink: 0;
+}
+.iv-panel button,
+.iv-modes button {
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 9px 12px;
+  gap: 7px;
+  flex: 1 1 auto;
+}
+.iv-modes button {
+  border: 1px solid #294961;
+  background: #0b2032;
+  color: #c4e1ef;
+}
+.iv-modes button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: #60dccc;
+  background: #13373d;
+}
+.iv-modes {
+  margin-bottom: 12px;
+}
+.iv-modes button:only-child {
+  flex: auto;
+}
+.iv-panel .iv-limit,
+.iv-limit,
+.iv-lens[data-lens='risk'] b,
+.iv-lens[data-lens='invalidate'] b {
+  color: #ffcb8b;
+}
+.iv-card,
+.iv-answer {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #264258;
+  border-radius: 12px;
+  background: #081420;
+}
+.iv-answer {
+  background: linear-gradient(110deg, #133840, #14233a);
+}
+.iv-answer b,
+.iv-card summary b {
+  color: var(--mint);
+}
+.iv-card summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+.iv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr));
+  gap: 1px;
+  background: #294056;
+  margin: 12px 0;
+  border: 1px solid #294056;
+  border-radius: 10px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.iv-grid > div {
+  background: #0e2133;
+  padding: 8px;
+  display: grid;
+  align-content: space-between;
+}
+.iv-lens {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid #1f3547;
+  color: #94d3fa;
+}
+.iv-panel :is(.iv-lens, .iv-answer) p,
+.iv-panel .iv-thesis {
+  margin-top: 6px;
+}
+@container (max-width: 360px) {
+  .iv-card {
+    padding: 10px;
+  }
+  .iv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
