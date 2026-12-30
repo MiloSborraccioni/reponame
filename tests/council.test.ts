@@ -247,62 +247,81 @@ test('notizie ed eventi: niente link, stime future come risultati o cache scadut
   assert.equal(eventContext(feed, 'MSFT.US', now), '')
 })
 
-test('raccolta, tre incarichi separati e sintesi senza dati privati; nessuna sostituzione implicita', async (t) => {
-  t.mock.method(Date, 'now', () => now)
-  const sent: Hearing[] = []
-  const snapshot: Minutes[] = []
-  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body))
-    if (url === '/api/market') {
-      if (body.action !== 'report') return Response.json([])
-      return Response.json({
-        code,
-        isin: book.stocks[0].isin,
-        name: 'Apple',
-        exchange: 'US',
-        sector: 'Technology',
-        asOf: '2026-12-29',
-        pe: 24,
-        quarterly: [],
-        yearly: Array.from({ length: 4 }, (_, i) => ({
-          date: `${2025 - i}-12-31`,
-          filed: null,
-          currency: 'USD',
-          revenue: 100 - i * 5,
-          income: 10,
-          operating: 12,
-          netDebt: 7,
-          fcf: 10,
-          equity: 40,
-        })),
+for (const denied of [false, true])
+  test(
+    denied
+      ? 'un rifiuto ferma la sintesi senza nuove richieste'
+      : 'raccolta, tre incarichi separati e sintesi senza dati privati; nessuna sostituzione implicita',
+    async (t) => {
+      t.mock.method(Date, 'now', () => now)
+      if (denied) t.mock.method(performance, 'now', () => 1000000)
+      const sent: Hearing[] = []
+      const snapshot: Minutes[] = []
+      t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body))
+        if (url === '/api/market') {
+          if (body.action !== 'report') return Response.json([])
+          return Response.json({
+            code,
+            isin: book.stocks[0].isin,
+            name: 'Apple',
+            exchange: 'US',
+            sector: 'Technology',
+            asOf: '2026-12-29',
+            pe: 24,
+            quarterly: [],
+            yearly: Array.from({ length: 4 }, (_, i) => ({
+              date: `${2025 - i}-12-31`,
+              filed: null,
+              currency: 'USD',
+              revenue: 100 - i * 5,
+              income: 10,
+              operating: 12,
+              netDebt: 7,
+              fcf: 10,
+              equity: 40,
+            })),
+          })
+        }
+        sent.push(body.hearing)
+        if (denied && body.hearing.role === 'challenge') return Response.json({}, { status: 429 })
+        return Response.json({
+          review: body.hearing.role === 'chair' ? verdict : opinion,
+          usage: { total_tokens: 10 },
+        })
       })
-    }
-    sent.push(body.hearing)
-    return Response.json({
-      review: body.hearing.role === 'chair' ? verdict : opinion,
-      usage: { total_tokens: 10 },
-    })
-  })
-  await runCouncil(
-    input,
-    rows,
-    options,
-    new AbortController().signal,
-    () => {},
-    (m) => snapshot.push(m),
+      const run = runCouncil(
+        input,
+        rows,
+        options,
+        new AbortController().signal,
+        () => {},
+        (m) => snapshot.push(m),
+      )
+      if (denied) {
+        await assert.rejects(run, /Limite OpenAI/)
+        assert.deepEqual(
+          sent.map((h) => h.role),
+          specialists,
+        )
+        assert.equal(snapshot.at(-1)?.groups[0].verdict, undefined)
+        assert.match(snapshot.at(-1)!.gaps.join(' '), /parziali/)
+        return
+      }
+      await run
+      assert.deepEqual(
+        sent.map((h) => h.role),
+        [...specialists, 'chair'],
+      )
+      assert.ok(sent.every((h) => validHearing(h) && 'panel' in h === (h.role === 'chair')))
+      assert.doesNotMatch(JSON.stringify(sent), /privat[oa]|segreto|segreta|US0378331005|743213|432112/i)
+      assert.match(sent[0].mandate.companies[0].models, /Modello EPS/)
+      assert.match(sent[0].mandate.companies[0].exposure, /Stress ipotetico/)
+      assert.throws(() => reviewedBook(book, snapshot.at(-1)!, [code]))
+      assert.equal(snapshot.at(-1)?.usage.length, 4)
+      assert.equal(snapshot[0].groups[0].verdict, undefined)
+    },
   )
-  assert.deepEqual(
-    sent.map((h) => h.role),
-    [...specialists, 'chair'],
-  )
-  assert.ok(sent.every((h) => validHearing(h) && 'panel' in h === (h.role === 'chair')))
-  assert.doesNotMatch(JSON.stringify(sent), /privat[oa]|segreto|segreta|US0378331005|743213|432112/i)
-  assert.match(sent[0].mandate.companies[0].models, /Modello EPS/)
-  assert.match(sent[0].mandate.companies[0].exposure, /Stress ipotetico/)
-  assert.throws(() => reviewedBook(book, snapshot.at(-1)!, [code]))
-  assert.equal(snapshot.at(-1)?.usage.length, 4)
-  assert.equal(snapshot[0].groups[0].verdict, undefined)
-})
 
 test('interruzione, demo e listino ambiguo non avviano chiamate', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail())
