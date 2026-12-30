@@ -43,6 +43,23 @@ function pause(ms: number, signal: AbortSignal) {
   })
 }
 
+export async function reserveRound(scope: Packet['scope'], signal: AbortSignal, waiting: () => void) {
+  const times = starts[scope]
+  signal.throwIfAborted()
+  while (times.length >= 4) {
+    const delay = times[0] + 61000 - performance.now()
+    if (delay <= 0) {
+      times.shift()
+      break
+    }
+    waiting()
+    signal.throwIfAborted()
+    await pause(delay, signal)
+    signal.throwIfAborted()
+  }
+  times.push(performance.now())
+}
+
 export async function runPanel(
   packet: Packet,
   prefix: Result[],
@@ -57,22 +74,12 @@ export async function runPanel(
   if (!ids.length || prefix.some((r, i) => r.role !== order[i] || !validOpinion(r.opinion, ids)))
     throw Error('Dati non verificabili.')
   let results = prefix
-  const times = starts[packet.scope]
   for (const role of order.slice(prefix.length, prefix.length + limit)) {
-    signal.throwIfAborted()
-    const delay = times.length < 4 ? 0 : times[0] + 61000 - performance.now()
-    if (delay > 0) {
-      progress(results, role, true)
-      signal.throwIfAborted()
-      await pause(delay, signal)
-      signal.throwIfAborted()
-    }
+    await reserveRound(packet.scope, signal, () => progress(results, role, true))
     progress(results, role, false)
     signal.throwIfAborted()
     const opinions = Object.fromEntries(dependencies(role).map((r, i) => [r, results[i].opinion]))
     const round: Round = { consent: true, role, packet, opinions }
-    times.push(performance.now())
-    if (times.length > 4) times.shift()
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(analystModel.timeoutMs + 5000)])
     let usage: Usage
     let response, data
