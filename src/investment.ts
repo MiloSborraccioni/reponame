@@ -18,7 +18,7 @@ import {
 } from './market.ts'
 import { marketData, MarketError, paceAnalysis } from './marketData.ts'
 import { reportIdentity, sectorModel, validPeriodDates } from './opportunityReview.ts'
-import { conflict } from './reconciliation.ts'
+import { conflict, counterpart } from './reconciliation.ts'
 import { HistoryConflict, researchHistory, type HistorySeries } from './researchHistory.ts'
 import { align, risk } from './riskLabModel.ts'
 import { lastSession } from './session.ts'
@@ -239,16 +239,22 @@ export async function investigateCompany(target: Target, services: Services, sig
     signal.throwIfAborted()
     stop = !!accounts.stop
     const { report: r } = accounts
+    const other = counterpart(r, accounts.pair)
     if (
       r.code !== code ||
       !reportIdentity(r) ||
       (isin && r.isin !== isin) ||
       (r.statementCode && statementIssuer(code)?.code !== r.statementCode) ||
-      (accounts.pair && accounts.pair.base.isin !== accounts.pair.other.isin)
+      (other &&
+        (other.code !== code || other.exchange !== r.exchange || (other.isin && other.isin !== r.isin)))
     )
       return { ...reject(), stop }
     verifiedIsin = r.isin ?? undefined
-    fundamentals(f, accounts, marketDate(code, Date.now()))
+    // A missing identifier cannot disprove a separately identified report,
+    // but no figure from the unidentified source can corroborate or fill it.
+    const unverified = other && !other.isin
+    if (unverified) f.limits.push(`${other.source ?? 'EODHD'}: bilancio senza ISIN escluso dal confronto.`)
+    fundamentals(f, unverified ? { report: r } : accounts, marketDate(code, Date.now()))
   } catch (e) {
     signal.throwIfAborted()
     stop ||= denied(e)

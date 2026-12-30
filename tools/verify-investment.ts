@@ -65,7 +65,7 @@ try {
     limits: f.limits,
     lenses: Object.keys(f.view ?? {}).length,
   }))
-  console.log({ results, paid, reads })
+  console.log(JSON.stringify({ results, paid, reads }))
   if (!results || results.length !== 2 || results.some((r) => r.lenses !== 7)) process.exitCode = 1
 } finally {
   globalThis.fetch = upstream

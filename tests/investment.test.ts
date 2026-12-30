@@ -99,6 +99,28 @@ test('bilanci incoerenti, cambio valuta, banche e serie non rettificate non prod
   r.isin = 'CH0012221716'
   assert.equal((await investigateCompany(item, services, signal)).finding.observations.length, 0)
 })
+test('un report senza ISIN non annulla quello verificato né gli presta dati', async (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const item = target()
+  const verified = item.accounts!.report
+  const incomplete = { ...verified, source: undefined, isin: '', pe: 91 }
+  verified.pe = null
+  item.accounts!.pair = { base: incomplete, other: verified }
+  const run = async () => (await investigateCompany(item, services, signal)).finding
+  const single = evidenceOf(await run()).facts
+  assert.match(single, /Eulerpool.*Ricavi CAGR/)
+  assert.match(single, /EODHD: bilancio senza ISIN escluso/)
+  assert.doesNotMatch(single, /P\/E della fonte/)
+  for (const patch of [
+    { isin: 'CH0012221716' },
+    { isin: 'invalido' },
+    { exchange: 'US' },
+    { code: 'AAPL.US' },
+  ]) {
+    item.accounts!.pair.base = { ...incomplete, ...patch }
+    assert.equal((await run()).observations.length, 0)
+  }
+})
 test('in assenza di bilanci verifica lo storico del portafoglio; non unisce ISIN discordanti dal Radar', async (t) => {
   t.mock.method(Date, 'now', () => now)
   const item = target()
