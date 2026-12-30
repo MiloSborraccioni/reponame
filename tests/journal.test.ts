@@ -12,7 +12,7 @@ import {
 import { journalFrames } from '../src/replay.ts'
 import { readArchive } from '../src/opening.ts'
 
-const stock: Stock = {
+const stock = {
   name: 'Alfa',
   symbol: 'AAA',
   exchange: 'MIL',
@@ -22,7 +22,7 @@ const stock: Stock = {
   quantity: 5,
   price: 12,
   opened: '2024-01-02',
-}
+} satisfies Stock
 const lot = { ...stock, symbol: 'MIL:AAA', ticker: 'AAA', qty: 5 }
 const closed = {
   ...lot,
@@ -164,7 +164,8 @@ test('eseguiti USD e giornate con più registrazioni: nessuna seconda conversion
   assert.equal(entries[0].price, 11)
   const frames = journalFrames(entries, false)
   assert.equal(frames.at(-1)?.events.length, 2)
-  assert.equal(frames.at(-1)?.realized, 7 / 1.2)
+  assert.equal(frames.at(-1)?.realized, sold.trades[0].realized)
+  assert.equal(frames.at(-1)?.realized.toFixed(2), '5.83')
   assert.equal(journalTotals(entries, false).even, 1)
   assert.ok(journalEntries({ ...book, demo: true }).every((e) => !e.lot))
 })
