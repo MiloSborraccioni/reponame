@@ -1,11 +1,6 @@
 import { calendarDate, fmt } from './book.ts'
-import {
-  annualGrowth,
-  financialSeries,
-  hasQuarterlyCadence,
-  priorYear,
-  type FinancialMetric,
-} from './financialMetrics.ts'
+import { averageReturn, marketDetails, metric, statementDetails, type Datum } from './companyEvidence.ts'
+import { annualGrowth, financialSeries, hasQuarterlyCadence, priorYear } from './financialMetrics.ts'
 import { validIsin } from './isin.ts'
 import {
   marketDate,
@@ -21,8 +16,9 @@ import { reportIdentity, sectorModel, validPeriodDates } from './opportunityRevi
 import { conflict, counterpart } from './reconciliation.ts'
 import { HistoryConflict, researchHistory, type HistorySeries } from './researchHistory.ts'
 import { align, risk } from './riskLabModel.ts'
-import { lastSession } from './session.ts'
+import { lastSession, validPrice } from './session.ts'
 import { prioritizedReport } from './sourcePriority.ts'
+import { statementFacts, tolerance } from './statementFacts.ts'
 import { askOnline } from './askOnline.ts'
 import {
   batchSize,
@@ -35,11 +31,11 @@ import {
 export type Target = { code: string; isin?: string; accounts?: Accounts; series?: HistorySeries }
 type Accounts = Awaited<ReturnType<typeof prioritizedReport>>
 type Services = { market: boolean; eulerpool: boolean }
-type Datum = { label: string; value: string }
 export type Finding = {
   code: string
   profile: string
   observations: Datum[]
+  details?: Datum[]
   sources: string[]
   limits: string[]
   tests: string[]
@@ -59,14 +55,17 @@ function observe(f: Finding, label: string, n: number | null, unit = '%') {
   if (n !== null && Number.isFinite(n) && Math.abs(n) < 1e7)
     f.observations.push({ label, value: `${fmt(n, 2)}${unit}` })
 }
-function metric(rows: Period[], key: FinancialMetric) {
-  return financialSeries([rows[0]], key, rows).points[0]
-}
 // Stop at the first missing or ambiguous fiscal year. Never infer durability
 // from a hand-picked series of profitable observations.
-function years(report: Report) {
+function years(report: Report, today: string) {
   const rows: Period[] = []
   let p: Period | undefined = report.yearly[0]
+  if (
+    !p ||
+    days(p.date, today) > 550 ||
+    report.yearly.slice(1).some((row) => !calendarDate(row.date) || row.date >= report.yearly[0].date)
+  )
+    return rows
   while (
     p &&
     rows.length < 5 &&
@@ -80,36 +79,88 @@ function years(report: Report) {
   return rows
 }
 
+function quarters(report: Report, today: string) {
+  const rows = report.quarterly
+  const pairs: [Period, Period][] = []
+  const valid = (p: Period) => p.currency === reportingCurrency(report) && validPeriodDates(p, report.asOf)
+  if (
+    !hasQuarterlyCadence(rows) ||
+    !valid(rows[1]) ||
+    days(rows[0].date, today) > 210 ||
+    rows.slice(1).some((row) => !calendarDate(row.date) || row.date >= rows[0].date)
+  )
+    return pairs
+  for (const q of rows.slice(0, 4)) {
+    const prior = priorYear(q.date, rows)
+    const last = pairs.at(-1)
+    if (
+      !valid(q) ||
+      rows.filter((p) => p.date === q.date).length !== 1 ||
+      prior.length !== 1 ||
+      !valid(prior[0]) ||
+      (last && (!hasQuarterlyCadence([last[0], q]) || !hasQuarterlyCadence([last[1], prior[0]])))
+    )
+      break
+    pairs.push([q, prior[0]])
+  }
+  return pairs
+}
+
 function fundamentals(f: Finding, accounts: Accounts, today: string) {
   const { report: r, pair } = accounts
   if (!calendarDate(r.asOf) || r.asOf > today || conflict(r, pair, today)) {
     f.limits.push('Bilanci non confrontabili o data della fonte non valida.')
     return
   }
+  const periods = years(r, today)
+  const interim = quarters(r, today)
+  // Reconciliation checks the latest reports. Historical trends also depend
+  // on older dates; compare only like-for-like items, never fill vendor gaps.
+  const other = counterpart(r, pair)
+  const disputed = (rows: Period[], frequency: 'yearly' | 'quarterly') =>
+    other &&
+    rows.some(({ date }) => {
+      if (!other[frequency].some((p) => p.date === date)) return false
+      const result = statementFacts([r, other], frequency, date, today)
+      return result.facts?.some((v) => v.gap !== null && v.gap > tolerance)
+    })
+  if (disputed(periods, 'yearly') || disputed(interim.flat(), 'quarterly')) {
+    f.limits.push('Bilanci discordanti nei periodi di confronto: trend e rapporti esclusi.')
+    return
+  }
   f.profile = [r.name, r.sector, r.industry].filter(Boolean).join(' · ').slice(0, 210)
   const specialist = sectorModel(`${r.industry ?? ''} ${r.sector ?? ''}`)
   const source = r.source ?? 'EODHD'
-  const periods = years(r)
   const a = periods[0]
-  const current =
-    a && days(a.date, today) <= 550 && r.yearly.slice(1).every((p) => calendarDate(p.date) && p.date < a.date)
   f.sources.push(`${source} · ${r.statementCode ?? r.code} · fonte ${r.asOf} · ${reportingCurrency(r)}`)
   if (r.warnings?.length || accounts.note) f.limits.push('Copertura parziale segnalata dalla fonte.')
-  if (specialist) f.limits.push('Modello specialistico: niente test su cassa o leva industriale.')
-  if (!current) f.limits.push('Esercizio recente univoco non verificato.')
+  if ([...periods, ...interim.flat()].some((p) => !p.filed))
+    f.limits.push('Non tutte le date di deposito sono disponibili.')
+  if (specialist) {
+    const missing = {
+      bank: 'CET1 e crediti deteriorati',
+      insurance: 'Solvency II e combined ratio',
+      property: 'LTV, occupazione e FFO per azione',
+      financial: 'Requisiti patrimoniali del comparto',
+    }
+    f.limits.push(
+      `Modello specialistico: niente test su cassa o leva industriale. ${missing[specialist]} non verificati.`,
+    )
+  }
+  if (!a) f.limits.push('Esercizio recente univoco non verificato.')
   else {
     f.sources.push(`Esercizi consecutivi ${periods.at(-1)!.date} → ${a.date}`)
-    if (periods.some((p) => !p.filed)) f.limits.push('Non tutte le date di deposito sono disponibili.')
     const sales = metric(periods, 'revenue').change
+    const income = metric(periods, 'income')
+    const equity = metric(periods, 'equity').value
     const margin = metric(periods, 'operatingMargin')
     observe(f, 'Ricavi a/a', sales)
-    observe(f, 'Utile a/a', metric(periods, 'income').change)
+    observe(f, 'Utile a/a', income.change)
     observe(f, 'Ricavi CAGR 3 anni', annualGrowth(periods, 'revenue', 3))
     observe(f, 'Utile CAGR 3 anni', annualGrowth(periods, 'income', 3))
-    if (a.income != null && a.income <= 0) f.limits.push('Ultimo esercizio senza utile positivo.')
-    const b = periods[1]
-    if (a.equity && a.equity > 0 && b?.equity && b.equity > 0 && a.income !== null)
-      observe(f, 'ROE su capitale medio', (200 * a.income) / (a.equity + b.equity))
+    if (income.value !== null && income.value <= 0) f.limits.push('Ultimo esercizio senza utile positivo.')
+    if (equity !== null && equity <= 0) f.limits.push('Patrimonio non positivo: ROE non significativo.')
+    observe(f, 'ROE su capitale medio', averageReturn(periods, 'equity'))
     if (specialist) {
       observe(f, 'Patrimonio / attivo', metric(periods, 'equityRatio').value)
       f.tests.push(
@@ -146,25 +197,23 @@ function fundamentals(f: Finding, accounts: Accounts, today: string) {
         f.tests.push(
           'Ricavi in crescita ma margine in calo: verifica se la crescita richiede sconti o maggiori costi.',
         )
+      const cash = metric(periods, 'operatingCash').value
+      if (income.value !== null && income.value > 0 && cash !== null && cash <= 0)
+        f.tests.push(
+          'Utile positivo ma cassa operativa non positiva: verifica incassi e capitale circolante.',
+        )
     }
   }
-  const q = r.quarterly[0]
-  if (
-    q &&
-    hasQuarterlyCadence(r.quarterly) &&
-    q.currency === reportingCurrency(r) &&
-    validPeriodDates(q, r.asOf) &&
-    days(q.date, today) <= 210 &&
-    r.quarterly.slice(1).every((p) => p.date < q.date)
-  ) {
-    const prior = priorYear(q.date, r.quarterly)
-    if (prior.length === 1 && prior[0].currency === q.currency && validPeriodDates(prior[0], r.asOf)) {
-      f.sources.push(`Trimestre ${q.date} vs ${prior[0].date}`)
-      observe(f, 'Ricavi trim. a/a', metric([q, ...prior], 'revenue').change)
-      observe(f, 'Utile trim. a/a', metric([q, ...prior], 'income').change)
-      if (!specialist) observe(f, 'Margine trim. a/a', metric([q, ...prior], 'operatingMargin').change, ' pp')
-    }
-  }
+  const latest = interim[0]
+  if (latest) {
+    const income = metric(latest, 'income')
+    f.sources.push(`Trimestre ${latest[0].date} vs ${latest[1].date}`)
+    observe(f, 'Ricavi trim. a/a', metric(latest, 'revenue').change)
+    observe(f, 'Utile trim. a/a', income.change)
+    if (!specialist) observe(f, 'Margine trim. a/a', metric(latest, 'operatingMargin').change, ' pp')
+    if (income.value !== null && income.value <= 0) f.limits.push('Ultimo trimestre senza utile positivo.')
+  } else f.limits.push('Trimestre recente con confronto a/a non verificato.')
+  f.details = statementDetails(periods, interim, specialist)
   if (
     !r.statementCode &&
     r.pe !== null &&
@@ -193,8 +242,7 @@ function market(f: Finding, series: HistorySeries, now: number) {
         !calendarDate(r.date) ||
         r.date > last ||
         (i > 0 && rows[i - 1].date >= r.date) ||
-        !r.adjusted ||
-        r.adjusted <= 0,
+        !validPrice(r.adjusted),
     )
   )
     throw Error()
@@ -206,7 +254,7 @@ function market(f: Finding, series: HistorySeries, now: number) {
   )
   const stats = risk(returns, [1], 95)
   f.sources.push(
-    `${series.source} · ${f.code} · rettificate in ${f.code.endsWith('.US') ? 'USD' : 'EUR'} · ${dates[0]} → ${dates.at(-1)}`,
+    `${series.source ?? 'Fonte non indicata'} · ${f.code} · rettificate in ${f.code.endsWith('.US') ? 'USD' : 'EUR'} · ${dates[0]} → ${dates.at(-1)}`,
   )
   if (dates.at(-1) !== last) f.limits.push(`Storico non aggiornato alla chiusura del ${last}.`)
   for (const n of [21, 63, 252])
@@ -214,14 +262,22 @@ function market(f: Finding, series: HistorySeries, now: number) {
       observe(f, `${n} intervalli`, 100 * (rows.at(-1)!.adjusted! / rows.at(-1 - n)!.adjusted! - 1))
   observe(f, 'Volatilità annua', 100 * stats.volatility)
   observe(f, 'Calo massimo', 100 * stats.drawdown)
+  f.details = [
+    ...marketDetails(
+      dates,
+      rows.map((r) => r.adjusted!),
+      stats,
+    ),
+    ...(f.details ?? []),
+  ]
 }
 
 export async function investigateCompany(target: Target, services: Services, signal: AbortSignal) {
   const { code, isin } = target
   const f: Finding = { code, profile: '', observations: [], sources: [], limits: [], tests: [] }
-  const reject = () => ({
+  const reject = (): { finding: Finding; stop: boolean } => ({
     finding: {
-      ...f,
+      code,
       profile: '',
       observations: [],
       tests: [],
@@ -231,7 +287,8 @@ export async function investigateCompany(target: Target, services: Services, sig
     stop: false,
   })
   signal.throwIfAborted()
-  if (!validCode(code) || (isin && !validIsin(isin))) return reject()
+  const issuer = statementIssuer(code)
+  if (!validCode(code) || (isin && (!validIsin(isin) || (issuer && issuer.isin !== isin)))) return reject()
   let stop = false
   let verifiedIsin: string | undefined
   try {
@@ -244,7 +301,8 @@ export async function investigateCompany(target: Target, services: Services, sig
       r.code !== code ||
       !reportIdentity(r) ||
       (isin && r.isin !== isin) ||
-      (r.statementCode && statementIssuer(code)?.code !== r.statementCode) ||
+      (issuer && issuer.isin !== r.isin) ||
+      (r.statementCode && issuer?.code !== r.statementCode) ||
       (other &&
         (other.code !== code || other.exchange !== r.exchange || (other.isin && other.isin !== r.isin)))
     )
@@ -262,11 +320,14 @@ export async function investigateCompany(target: Target, services: Services, sig
   }
   if (!stop)
     try {
-      const identity = verifiedIsin ?? isin
+      const identity = verifiedIsin ?? isin ?? issuer?.isin
       const series = target.series ?? (await researchHistory(code, services, signal, identity))
       signal.throwIfAborted()
       stop = !!series.stopped
-      if (series.code !== code || (series.isin && identity && series.isin !== identity))
+      if (
+        series.code !== code ||
+        (series.isin && (!validIsin(series.isin) || (identity && series.isin !== identity)))
+      )
         return { ...reject(), stop }
       if (isin && !verifiedIsin && !series.isin) {
         // An EODHD price series alone cannot establish a position's identity.
@@ -291,23 +352,32 @@ export async function investigateCompany(target: Target, services: Services, sig
       stop ||= denied(e)
       f.limits.push('Storico rettificato assente o troppo discontinuo.')
     }
-  if (!f.observations.length) f.limits.push('Dati insufficienti per la lettura AI.')
+  if (!f.observations.length) {
+    delete f.details
+    f.limits.push('Dati insufficienti per la lettura AI.')
+  }
   return { finding: f, stop }
 }
 
 export function evidenceOf(f: Finding) {
-  return {
-    code: f.code,
-    facts: [
-      f.profile,
-      ...f.sources,
-      ...f.observations.map((d) => `${d.label}: ${d.value}`),
-      ...f.tests,
-      ...f.limits,
-    ]
-      .filter(Boolean)
-      .join(' | '),
+  // Keep caveats and provenance ahead of optional history. Never cut a
+  // number, unit or qualification in half to fit the research protocol.
+  const line = (d: Datum) => `${d.label}: ${d.value}`
+  const parts = [
+    ...f.limits,
+    ...f.sources,
+    f.profile,
+    ...f.observations.map(line),
+    ...f.tests,
+    ...(f.details ?? []).map(line),
+  ]
+  let facts = ''
+  for (const part of parts) {
+    if (!part.trim()) continue
+    const next = facts ? `${facts} | ${part}` : part
+    if (next.length <= 3000) facts = next
   }
+  return { code: f.code, facts: facts || 'Dati insufficienti per la lettura AI.' }
 }
 export async function interpretResearch(research: Research, question: string, signal: AbortSignal) {
   signal.throwIfAborted()

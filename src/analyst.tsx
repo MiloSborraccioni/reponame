@@ -36,11 +36,13 @@ import type releases from './news.json'
 import './analyst.css'
 import './briefMixer.css'
 import { analystModel, deskNames, type Desk } from './analystModel'
+import { analystNotice, useServiceStatus } from './serviceStatus'
 import { committeeContext, committeeEvidence, deskBrief } from './committee'
 import { CommitteeAnswer, CommitteePanel, ModelReferences } from './committeePanel'
 import { CommitteeRoom } from './committeeRoom'
 import { CommitteeTheses } from './committeeTheses'
-import { localDestination, matchHoldings } from './navigationIntent'
+import { councilIntent, localDestination, matchHoldings } from './navigationIntent'
+import type { CouncilView } from './councilDesk'
 import { PortfolioStudy, Sectors } from './investmentDesk'
 import { researchMode } from './investmentProtocol'
 import { mandates, order, type Role } from './committeeProtocol'
@@ -623,6 +625,7 @@ function SignalMixer({ b, draft }: { b: Brief; draft?: Draft }) {
 }
 
 function Assistant({
+  council,
   prepare,
   onTheses,
   feeds,
@@ -633,6 +636,7 @@ function Assistant({
   desk,
   prompt,
 }: {
+  council: CouncilView
   prepare: Ref<Prepare>
   onTheses: () => void
   feeds: { market: boolean; eulerpool: boolean }
@@ -653,7 +657,10 @@ function Assistant({
   const editor = useRef<HTMLTextAreaElement>(null)
   const [symbols, setSymbols] = useState(false)
   const [focus, focusOn] = useState('')
-  const study = !b.demo && !batch && question !== prompt && question.length <= 400 && researchMode(question)
+  const reviewing =
+    !b.demo && !!b.holdings.length && question !== prompt && question.length <= 400 && councilIntent(question)
+  const study =
+    !reviewing && !b.demo && !batch && question !== prompt && question.length <= 400 && researchMode(question)
   const rows = b.holdings.map(({ s }) => s)
   const selected = focus ? rows.filter((s) => s.id === focus) : matchHoldings(rows, question)
   const [shareChecks, share] = useState(false)
@@ -823,6 +830,7 @@ function Assistant({
             }}
           />
         </label>
+        {reviewing && council(question, batch ? [] : selected)}
         {study === 'rotation' && <Sectors market={feeds.market} ai demo={false} question={question} />}
         {study === 'companies' && rows.length > 0 && (
           <PortfolioStudy
@@ -836,9 +844,7 @@ function Assistant({
         )}
         {study && <small>In alternativa, consulta il comitato con il solo contesto già disponibile.</small>}
         <div className="statusrow">
-          {batch && (
-            <small>Il comitato usa l’archivio locale per tutte le posizioni. Nessun invio a OpenAI.</small>
-          )}
+          {batch && <small>Alternativa locale: usa solo l’archivio, senza invii a OpenAI.</small>}
           {!batch && !!b.holdings.length && (
             <label className="check">
               <input
@@ -860,8 +866,13 @@ function Assistant({
               Interrompi · {deskNames[pending]}
             </button>
           ) : batch ? (
-            <button className="primary" disabled={busy} onClick={onTheses}>
-              Prepara tutte le tesi
+            <button
+              className="secondary"
+              aria-label="Prepara tutte le tesi"
+              disabled={busy}
+              onClick={onTheses}
+            >
+              Prepara tutte le tesi in locale
             </button>
           ) : (
             <button
@@ -934,7 +945,17 @@ function Assistant({
   )
 }
 
+function LocalNotice() {
+  const status = useServiceStatus()
+  return (
+    <small>
+      Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. {analystNotice(status)}
+    </small>
+  )
+}
+
 export function Analyst({
+  council,
   book,
   archive,
   thesisRequest,
@@ -946,6 +967,7 @@ export function Analyst({
   enabled,
   open,
 }: {
+  council: CouncilView
   book: Book
   archive: Book
   thesisRequest: number
@@ -999,7 +1021,7 @@ export function Analyst({
         </CommitteePanel>
         {enabled ? (
           <Assistant
-            {...{ b, markets, evidence, desk, prepare, onTheses, feeds, codes }}
+            {...{ b, markets, evidence, desk, prepare, onTheses, feeds, codes, council }}
             prompt={report.prompt}
           />
         ) : (
@@ -1008,10 +1030,7 @@ export function Analyst({
               <h2>
                 <ShieldCheck /> Modalità locale
               </h2>
-              <small>
-                Le cinque prospettive e la sintesi sono calcoli locali, non risposte IA. Per consultare{' '}
-                {analystModel.name} serve una chiave API OpenAI abilitata.
-              </small>
+              <LocalNotice />
             </section>
             <SignalMixer b={b} />
           </>

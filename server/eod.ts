@@ -781,7 +781,10 @@ export function marketQuery(input: unknown) {
   if (action === 'coverage' && validCode(code)) return inspect(code)
   if (action === 'lookup' && validLookup(query))
     return load(`search/${encodeURIComponent(query)}`, { type: 'stock', limit: '100' }, 900000, parseListings)
-  if (action === 'catalysts' && validCode(code)) return catalysts(code, load)
+  if (action === 'catalysts' && validCode(code))
+    return catalysts(code, load, (_, e) => {
+      if (fatal(e) || (e instanceof ProviderError && e.status === 403)) throw e
+    })
   if (action === 'history' && validCode(code)) return daily(code, true).then(({ bars }) => bars)
   if (action === 'session' && validCode(code)) return daily(code, false).then(({ references }) => references)
   if (

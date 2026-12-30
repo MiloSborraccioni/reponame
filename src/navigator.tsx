@@ -7,7 +7,9 @@ import { prompts } from './assistant'
 import type { Task } from './assistantProtocol'
 import { PortfolioStudy, Sectors } from './investmentDesk'
 import { researchMode } from './investmentProtocol'
+import type { CouncilView } from './councilDesk'
 import {
+  councilIntent,
   localDestination,
   matchHoldings,
   parseDestination,
@@ -18,6 +20,7 @@ import {
 export function Navigator(
   input: AssistantProps & {
     initial: Task
+    council: CouncilView
     initialStudy?: 'companies' | 'rotation'
     codes: Record<string, string>
     visit: (dest: Destination, row?: Position) => void
@@ -26,7 +29,10 @@ export function Navigator(
 ) {
   const { rows, ai, visit, onTheses } = input
   const [reading, lock] = useState(false)
-  const [mode, switchMode] = useState<'companies' | 'rotation' | 'brief'>(input.initialStudy ?? 'brief')
+  const canReview = !input.book.demo && !!rows.length
+  const [mode, switchMode] = useState<'companies' | 'rotation' | 'brief' | 'council'>(
+    input.initialStudy ?? (canReview && input.initial === 'theses' ? 'council' : 'brief'),
+  )
   const [question, setQuestion] = useState(input.initial === 'complete' ? '' : prompts[input.initial])
   const [message, report] = useState('')
   const [busy, setBusy] = useState(false)
@@ -99,7 +105,7 @@ export function Navigator(
             else
               e.currentTarget.parentElement
                 ?.querySelector<HTMLButtonElement>(
-                  '.ma-plan .primary, .iv-actions .primary, .rt-actions .primary',
+                  '.cc-run, .ma-plan .primary, .iv-actions .primary, .rt-actions .primary',
                 )
                 ?.focus()
           }}
@@ -115,7 +121,8 @@ export function Navigator(
               setQuestion(e.target.value)
               const text = e.target.value
               const next = researchMode(text)
-              if (next) switchMode(next)
+              if (canReview && councilIntent(text)) switchMode('council')
+              else if (next) switchMode(next)
               else if (!text || localDestination(text) !== 'nessuna') switchMode('brief')
               else if (
                 /\b(analizza|studia|confronta|esamina)\b/i.test(text) &&
@@ -139,6 +146,11 @@ export function Navigator(
           >
             Portafoglio
           </button>
+          {canReview && (
+            <button aria-pressed={study === 'council'} onClick={() => switchMode('council')}>
+              Comitato tesi
+            </button>
+          )}
           {!input.book.demo && !!rows.length && (
             <button
               aria-pressed={study === 'companies'}
@@ -162,6 +174,16 @@ export function Navigator(
             Rotazioni
           </button>
         </div>
+      )}
+      {study === 'council' && (
+        <>
+          {input.council(question, batch ? [] : matches)}
+          {batch && (
+            <button className="secondary" aria-label="Prepara tutte le tesi" onClick={onTheses}>
+              Prepara tutte le tesi in locale
+            </button>
+          )}
+        </>
       )}
       {study === 'companies' && (
         <PortfolioStudy
@@ -243,7 +265,7 @@ export function Navigator(
                   onClick={() => {
                     setQuestion(text)
                     const dest = localDestination(text)
-                    if (dest === 'tesiPortafoglio') return onTheses()
+                    if (dest === 'tesiPortafoglio') return canReview ? switchMode('council') : onTheses()
                     visit(dest, dest === 'grafico' || dest === 'fondamentali' ? rows[0] : undefined)
                   }}
                 >

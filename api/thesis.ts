@@ -4,6 +4,8 @@ import { openAIKey } from '../server/credentials.ts'
 import { specialist } from '../server/openai.ts'
 import { analystModel } from '../src/analystModel.ts'
 import { reviewSchema, reviewTokenCap, validateRequest, validReview } from '../src/thesisProtocol.ts'
+import { councilSchema, validAnswer, validHearing } from '../src/councilProtocol.ts'
+import { councilInstructions } from '../server/council.ts'
 
 export const maxDuration = 90
 
@@ -24,10 +26,13 @@ export async function POST(req: Request) {
   // browser Fetch Metadata checks, not a comparison to that upstream URL.
   const denied = await authorize(req, 'thesis', 4)
   if (denied) return denied
-  const body = await payload(req, 40_000)
+  const body = await payload(req, 135_000)
+  const hearing = body?.hearing
+  if (body && Object.hasOwn(body, 'hearing') && (Object.keys(body).length !== 1 || !validHearing(hearing)))
+    return error('Verifica il mandato del comitato e il consenso.', 400)
   if (body && Object.hasOwn(body, 'round')) return specialist(req, body.round, 'thesis')
-  const ctx = validateRequest(body)
-  if (!ctx) return error('Controlla anteprima, opzioni e consenso.', 400)
+  const ctx = hearing ? undefined : validateRequest(body)
+  if (!ctx && !hearing) return error('Controlla anteprima, opzioni e consenso.', 400)
   const token = openAIKey()
   if (!token) return error('Revisione online non configurata.', 503)
   if (req.signal.aborted) return error('Richiesta interrotta.', 408)
@@ -42,9 +47,16 @@ export async function POST(req: Request) {
         store: false,
         reasoning: { effort: analystModel.effort },
         max_output_tokens: reviewTokenCap,
-        instructions,
-        input: body.input,
-        text: { format: { type: 'json_schema', name: 'thesis_review', strict: true, schema: reviewSchema } },
+        instructions: hearing ? councilInstructions(hearing.role) : instructions,
+        input: hearing ? JSON.stringify(hearing) : body.input,
+        text: {
+          format: {
+            type: 'json_schema',
+            name: hearing ? 'portfolio_council' : 'thesis_review',
+            strict: true,
+            schema: hearing ? councilSchema(hearing) : reviewSchema,
+          },
+        },
       }),
     })
     if (response.status === 429) return error('Limite OpenAI raggiunto. Verifica il credito API.', 429)
@@ -58,13 +70,13 @@ export async function POST(req: Request) {
       content?.length !== 1 ||
       content[0].type !== 'output_text' ||
       typeof content[0].text !== 'string' ||
-      content[0].text.length > 9000 ||
+      content[0].text.length > (hearing ? 24000 : 9000) ||
       typeof data.model !== 'string' ||
       !/^[\w.-]{1,100}$/.test(data.model)
     )
       throw Error()
     const review: unknown = JSON.parse(content[0].text)
-    if (!validReview(review, ctx)) throw Error()
+    if (hearing ? !validAnswer(review, hearing) : !ctx || !validReview(review, ctx)) throw Error()
     return json({ model: data.model, review, usage: tokenUsage(data.usage) })
   } catch {
     return error('Revisione non disponibile o risposta non verificabile. Nessun invio ripetuto.', 502)

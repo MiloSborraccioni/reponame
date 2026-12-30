@@ -16,6 +16,7 @@ import { marketData } from './marketData'
 import type { Usage } from './priceHistory'
 import { saveFile } from './forms'
 import { ProviderCheck } from './providerCheck'
+import { keyLabel, serviceMessages, useServiceStatus } from './serviceStatus'
 import './sources.css'
 
 const products = [
@@ -137,11 +138,15 @@ function Configuration({ keys }: { keys: string }) {
   )
 }
 
-function KeyStatus({ configured }: { configured: boolean }) {
+function KeyStatus({ provider }: { provider: keyof Services }) {
+  const status = useServiceStatus()
   return (
-    <small className="source-key" data-configured={configured}>
+    <small
+      className="source-key"
+      data-configured={status.phase === 'verified' ? status.last[provider] : undefined}
+    >
       <KeyRound aria-hidden size={14} />
-      {configured ? 'Chiave configurata' : 'Non disponibile qui'}
+      {keyLabel(status, provider)}
     </small>
   )
 }
@@ -222,18 +227,26 @@ function EodControls({ explore, navigate }: Pick<SourcesProps, 'explore' | 'navi
 import { MeterDesk } from './meterDesk'
 export function Sources({ book, services, explore, navigate }: SourcesProps) {
   const [index, select] = useState(0)
+  const status = useServiceStatus()
   const [key, name, url, , text, where, keys, cta] = products[index]
   const request = letters[key]
   return (
     <>
-      <ProviderCheck book={book} services={services} />
+      {status.phase === 'verified' && status.last.eulerpool !== undefined ? (
+        <ProviderCheck book={book} services={services} />
+      ) : (
+        <p role="status">
+          {serviceMessages[status.phase] || 'Il server non ha indicato lo stato di tutte le fonti.'} Le prove
+          su un titolo sono sospese.
+        </p>
+      )}
       <MeterDesk />
       <div className="source-desk">
         <small>Web privata · Chiave e quota non confermano la copertura dei singoli titoli.</small>
         <section className="panel pad source-plan" aria-label="EODHD">
           <div className="panel-title">
             <h2>EODHD</h2>
-            <KeyStatus configured={services.market} />
+            <KeyStatus provider="market" />
           </div>
           <p>Prezzi del portafoglio, storico e notizie in Radar, selezione in Opportunità e bilanci.</p>
           {services.market ? (
@@ -245,9 +258,9 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
               </small>
               <EodControls explore={explore} navigate={navigate} />
             </>
-          ) : (
-            <small>Per attivare i controlli, verifica la chiave e l’accesso alla versione web privata.</small>
-          )}
+          ) : status.phase === 'verified' && status.last.market === false ? (
+            <small>Configura EODHD sul server per attivare i controlli.</small>
+          ) : null}
           <details>
             <summary>Configura EODHD · piani e richiesta di prova</summary>
             <div className="source-setup">
@@ -277,18 +290,20 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
         <section className="panel pad source-plan" aria-label="Eulerpool">
           <div className="panel-title">
             <h2>Eulerpool</h2>
-            <KeyStatus configured={services.eulerpool} />
+            <KeyStatus provider="eulerpool" />
           </div>
           <p>
             Prima scelta in Opportunità sugli otto listini europei in euro. In Bilanci interviene anche negli
             Stati Uniti se EODHD è incompleto. In Quotazioni può recuperare uno scambio recente su richiesta.
             Una chiusura giornaliera non aggiorna mai i prezzi intraday.
           </p>
-          <small>
-            {services.eulerpool
-              ? 'Opportunità → Eulerpool · scegli il listino e avvia l’analisi per verificare i dati.'
-              : 'Verifica la chiave e l’accesso alla versione web privata per usare la prova in Opportunità.'}
-          </small>
+          {services.eulerpool ? (
+            <small>
+              Opportunità → Eulerpool · scegli il listino e avvia l’analisi per verificare i dati.
+            </small>
+          ) : status.phase === 'verified' && status.last.eulerpool === false ? (
+            <small>Configura Eulerpool sul server per usare la prova in Opportunità.</small>
+          ) : null}
           <dl className="source-cost">
             <div>
               <dt>Analisi</dt>
@@ -346,9 +361,7 @@ export function Sources({ book, services, explore, navigate }: SourcesProps) {
         </div>
         <div className="panel-title">
           <h2>{name}</h2>
-          <small className={services[key] ? 'green' : ''}>
-            {services[key] ? 'Credenziali presenti' : 'Non disponibile qui'}
-          </small>
+          <KeyStatus provider={key} />
         </div>
         <p>{text}</p>
         <a className="vendor-link" href={url} rel="noreferrer" target="_blank">

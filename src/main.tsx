@@ -52,6 +52,7 @@ import { Markets } from './markets'
 import { Finder } from './finder'
 import type { Equity } from '../server/directory'
 import { offline } from './procurement'
+import { initialStatus, ServiceContext, serviceMessages, watchServiceStatus } from './serviceStatus'
 import { addPhotoHistory, readArchive, startPortfolio, storageKey as webKey } from './opening'
 import { needsPhotoUpdate, PhotoConflict } from './photoUpdate'
 import { useQuotes } from './quotes'
@@ -92,12 +93,16 @@ import { priceSummary } from './portfolioPrices'
 import './meridian.css'
 import { ChartDesk } from './chartDesk'
 import { Navigator } from './navigator'
+import { CouncilDesk, type CouncilView } from './councilDesk'
+import type { Minutes } from './council'
+import { marketBrief } from './brief'
 import { InvestmentDesk } from './investmentDesk'
 import type { Brief } from './assistant'
 import type { Destination } from './navigationIntent'
 import './studio03.css'
 import './macroStrip.css'
 import './console.css'
+import './ambra.css'
 
 const sections = [
   { name: 'Panoramica', icon: LayoutDashboard, hint: 'Patrimonio e priorità' },
@@ -277,7 +282,11 @@ function App({ first }: { first: Book }) {
   const saving = useRef(false)
   const dirtyThesis = useRef(false)
   const [lastBrief, rememberBrief] = useState<Brief>()
-  useEffect(() => rememberBrief(undefined), [book])
+  const [lastCouncil, rememberCouncil] = useState<Minutes>()
+  useEffect(() => {
+    rememberBrief(undefined)
+    rememberCouncil(undefined)
+  }, [book])
   const [period, setPeriod] = useState('6M')
   const [charts, setCharts] = useState(true)
   const [chartId, selectChart] = useState<string>()
@@ -300,10 +309,12 @@ function App({ first }: { first: Book }) {
   const [seriesChecks, setSeriesChecks] = useState<Check[]>([])
   const [pressChecks, setPressChecks] = useState<Check[]>([])
   const refreshing = useRef(false)
-  const [access, setAccess] = useState(offline)
-  const [privateOpening, allowOpening] = useState(false)
-  const [accessIssue, setAccessIssue] = useState(false)
-  const [accessAttempt, retryAccess] = useState(0)
+  const [serviceStatus, setServiceStatus] = useState(() =>
+    initialStatus(location.protocol === 'file:' ? 'local' : 'checking'),
+  )
+  const { access, privateOpening } = serviceStatus
+  const accessIssue = serviceStatus.phase !== 'verified'
+  const serviceMonitor = useRef<ReturnType<typeof watchServiceStatus> | null>(null)
   const [historyFailed, setHistoryFailed] = useState('')
   const [historyAttempt, retryHistory] = useState(0)
   const pendingPhotos = book.fromPhoto && !book.demo && (!book.activity || needsPhotoUpdate(book))
@@ -577,74 +588,13 @@ function App({ first }: { first: Book }) {
   })
   useEffect(() => {
     if (location.protocol === 'file:') return
-    let checked = 0
-    let current: AbortController | undefined
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let failures = 0
-    const update = () => {
-      if (document.hidden || !navigator.onLine || current) return
-      clearTimeout(retry)
-      const controller = (current = new AbortController())
-      void fetch('/api/market', {
-        cache: 'no-store',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
-      })
-        .then((r) => {
-          if (controller.signal.aborted) return
-          if (r.status >= 400 && r.status < 500 && r.status !== 408) failures = 3
-          if ([401, 403].includes(r.status) || r.redirected) {
-            allowOpening(false)
-            setAccess(offline)
-            failures = 3
-            throw Error()
-          }
-          if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error()
-          return r.json()
-        })
-        .then((a) => {
-          if (controller.signal.aborted) return
-          if (typeof a?.market !== 'boolean') throw Error()
-          failures = 0
-          setAccessIssue(false)
-          allowOpening(a.privateOpening === true && a.preview !== true)
-          setAccess({
-            market: a.market === true,
-            eulerpool: a.eulerpool === true,
-            ai: a.ai === true,
-            institutional: a.institutional === true,
-            lseg: a.lseg === true,
-            six: a.six === true,
-            capitalIq: a.capitalIq === true,
-            calendar: a.calendar === true,
-          })
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return
-          // A failed status refresh is not evidence of credential revocation.
-          // Do not tear down working price streams during a transient outage.
-          setAccessIssue(true)
-          if (failures < 3) retry = setTimeout(update, [3000, 10000, 30000][failures++])
-        })
-        .finally(() => {
-          current = undefined
-        })
-      if (Date.now() - checked >= 900000) {
-        checked = Date.now()
-        backgroundRefresh()
-      }
-    }
-    update()
-    const timer = setInterval(update, 900000)
-    window.addEventListener('online', update)
-    document.addEventListener('visibilitychange', update)
+    const monitor = watchServiceStatus(setServiceStatus, () => backgroundRefresh())
+    serviceMonitor.current = monitor
     return () => {
-      current?.abort()
-      clearTimeout(retry)
-      clearInterval(timer)
-      window.removeEventListener('online', update)
-      document.removeEventListener('visibilitychange', update)
+      monitor.dispose()
+      serviceMonitor.current = null
     }
-  }, [accessAttempt])
+  }, [])
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -668,6 +618,19 @@ function App({ first }: { first: Book }) {
   const count = plan.active
   const view = { book: visibleBook, stats, open },
     props = { book, commit }
+  const councilProps = {
+    ...props,
+    lastCouncil,
+    rememberCouncil,
+    rows: stats.rows,
+    codes: session.codes,
+    markets: marketBrief(series, news),
+    feeds: accessIssue ? offline : access,
+    ai: access.ai && !accessIssue,
+  }
+  const council: CouncilView = (question, focus) => (
+    <CouncilDesk key={focus.map((s) => s.id).join()} {...councilProps} question={question} focus={focus} />
+  )
   const overview = page === 0 && charts
   const links = (
     <DeskLinks page={page} go={go} web={!device && location.protocol !== 'file:'} holdings={!!stats.nav} />
@@ -682,7 +645,7 @@ function App({ first }: { first: Book }) {
       }}
     />
   )
-  return (
+  const studio = (
     <div className={`studio${compact ? ' rail-closed' : ''}`} data-desk={page}>
       <header>
         <div className="wrap top">
@@ -783,12 +746,14 @@ function App({ first }: { first: Book }) {
         </div>
       </header>
       {!overview && page !== 1 && indicators}
-      {accessIssue && (
+      {accessIssue && serviceStatus.phase !== 'local' && (
         <div className="wrap sub-error" role="status">
-          Stato dei servizi non verificato. Controlla rete e accesso all’app.
-          <button className="text-button" onClick={() => retryAccess((n) => n + 1)}>
-            Riprova
-          </button>
+          {serviceMessages[serviceStatus.phase]}
+          {serviceStatus.phase !== 'checking' && (
+            <button className="text-button" onClick={() => serviceMonitor.current?.retry()}>
+              Riprova
+            </button>
+          )}
         </div>
       )}
       {vault.active && vault.attention && (
@@ -812,7 +777,7 @@ function App({ first }: { first: Book }) {
           <button onClick={radar.stop}>{radar.selection ? 'Interrompi' : 'Chiudi'}</button>
         </div>
       )}
-      {privateOpening && !device && !localSource && (
+      {serviceStatus.hadPrivateAccess && !device && !localSource && (
         <div className="wrap" hidden={accessIssue}>
           <SubscriptionMonitor feed={feed} size={book.stocks.length} prices={() => go(7, 'Quotazioni')} />
         </div>
@@ -1108,19 +1073,21 @@ function App({ first }: { first: Book }) {
             )}
           </>
         )}
-        {stats.rows.length > 0 && [2, 3, 8].includes(page) && (
+        {stats.rows.length > 0 && [3, 8].includes(page) && (
           <button className="ma-launch" onClick={() => show('Chiedi a Meridian')}>
             <Sparkles size={17} />
-            {page === 2
-              ? 'Prepara le tesi dai bilanci'
-              : page === 3
-                ? 'Simula il rischio dai dati storici'
-                : 'Analizza il portafoglio con Meridian'}
+            {page === 3 ? 'Simula il rischio dai dati storici' : 'Analizza il portafoglio con Meridian'}
             <ArrowUpRight size={16} />
           </button>
         )}
         {(page === 1 || page === 8) && (
           <div className="iv-modes">
+            {!book.demo && stats.rows.length > 0 && (
+              <button onClick={() => go(2)}>
+                <Sparkles size={16} />
+                Comitato tesi
+              </button>
+            )}
             {!book.demo && stats.rows.length > 0 && (
               <button onClick={() => show('Imprese e fossati')}>
                 <Sparkles size={16} />
@@ -1176,7 +1143,12 @@ function App({ first }: { first: Book }) {
             {indicators}
           </>
         )}
-        {page === 2 && <ThesisList {...view} />}
+        {page === 2 && (
+          <>
+            <CouncilDesk {...councilProps} />
+            <ThesisList {...view} />
+          </>
+        )}
         {page === 3 && (
           <>
             <Risk {...view} initial={shock} />
@@ -1212,6 +1184,7 @@ function App({ first }: { first: Book }) {
         )}
         {page === 8 && (
           <Analyst
+            council={council}
             codes={session.codes}
             {...{
               book: visibleBook,
@@ -1296,6 +1269,7 @@ function App({ first }: { first: Book }) {
         >
           {(dialog === 'Chiedi a Meridian' || dialog === 'Imprese e fossati' || dialog === 'Rotazioni') && (
             <Navigator
+              council={council}
               initialStudy={
                 dialog === 'Imprese e fossati' ? 'companies' : dialog === 'Rotazioni' ? 'rotation' : undefined
               }
@@ -1542,6 +1516,7 @@ function App({ first }: { first: Book }) {
       )}
     </div>
   )
+  return <ServiceContext value={serviceStatus}>{studio}</ServiceContext>
 }
 createRoot(document.getElementById('root')!).render(<Launch />)
 if (import.meta.env.PROD && !localSource && location.protocol !== 'file:' && 'serviceWorker' in navigator) {

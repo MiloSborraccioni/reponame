@@ -1,0 +1,1208 @@
+/* Ambra — shell and desk surfaces only. Paper and embedded charts keep their own palettes. */
+@media screen {
+  :root,
+  .studio {
+    --bg: #171513;
+    --chrome: #1d1a18;
+    --card: #25221f;
+    --raised: #302b26;
+    --weak: #35302a;
+    --line: #484039;
+    --field: #1a1715;
+    --field-line: #877969;
+    --text: #fff6e8;
+    --copy: #e5dbcd;
+    --sub: #c4b8a8;
+    --amber: #ffbf73;
+    --gold: #ffd391;
+    --copper: #f4a17a;
+    --on-amber: #28190c;
+    --accent-wash: #49321f;
+    --accent-border: #96683f;
+    --mint: #84dfb0;
+    --red: #ff9189;
+    --cyan: var(--amber);
+    --surface: linear-gradient(125deg, #ffffff04, transparent 45%), var(--card);
+    --lift: inset 0 1px #ffedd509, 0 4px 14px #100b071a;
+    --feature:
+      radial-gradient(ellipse at 5% -20%, #a3512738, transparent 64%),
+      var(--card);
+    color: var(--text);
+    background: var(--bg);
+  }
+  .studio[data-desk] {
+    --desk: var(--amber);
+  }
+  ::selection {
+    background: var(--gold);
+    color: var(--on-amber);
+  }
+  html {
+    scroll-padding-block-start: calc(78px + env(safe-area-inset-top));
+    scrollbar-color: #786858 var(--bg);
+  }
+  .studio header {
+    background: var(--chrome);
+    box-shadow: 0 3px 18px #0f09041c;
+  }
+  .studio .brand {
+    color: var(--text);
+    letter-spacing: -0.047em;
+  }
+  .brand #crest stop:first-child {
+    stop-color: #ffe1a1;
+  }
+  .brand #crest stop:nth-child(2) {
+    stop-color: var(--amber);
+  }
+  .brand #crest stop:last-child {
+    stop-color: #e78051;
+  }
+  .studio .tools .search {
+    background: var(--field);
+    color: var(--sub);
+    border-color: #5d5145;
+    border-radius: 12px;
+  }
+  .studio .search kbd {
+    background: var(--raised);
+    color: var(--copy);
+  }
+  .studio .tools :is(.icon, .search > svg),
+  .studio .icon {
+    color: var(--copy);
+  }
+  .studio .tools .data-health {
+    background: var(--accent-wash);
+    border-color: var(--accent-border);
+    color: var(--gold);
+    font-weight: 590;
+    padding-inline: 13px;
+  }
+  .studio .icon i {
+    background: var(--copper);
+    box-shadow: 0 0 0 2px var(--chrome);
+  }
+  .studio .studio-nav nav button.active {
+    background: var(--accent-wash);
+    color: var(--gold);
+    font-weight: 630;
+  }
+  .studio .page-heading h1,
+  .studio .dialog-body > .panel-title h2 {
+    font-family: var(--display);
+    font-weight: 630;
+    letter-spacing: -0.042em;
+    text-wrap: balance;
+  }
+  .studio .page-heading h1 {
+    font-size: clamp(29px, 2.55vw, 40px);
+  }
+  .studio .book {
+    color: var(--copy);
+    background: var(--card);
+    border-color: var(--line);
+  }
+  .studio .primary {
+    border: 1px solid var(--gold);
+    background: linear-gradient(115deg, #ffcc87, var(--amber) 55%, #ffab6e);
+    color: var(--on-amber);
+    box-shadow:
+      inset 0 1px #fff5da66,
+      0 3px 10px #15100b42;
+    font-weight: 660;
+  }
+  .studio .secondary,
+  .studio .desk-links button,
+  .studio .section-launcher button,
+  .studio .bridge-actions button,
+  .studio .bridge-focus .session-buttons button,
+  .studio .flight-links button {
+    background: var(--raised);
+    color: var(--copy);
+    border-color: #5b5045;
+    box-shadow: inset 0 1px #ffeed309;
+  }
+  .studio .section-launcher button[aria-current],
+  .studio .desk-links button[aria-current],
+  .studio .secondary[aria-pressed="true"] {
+    color: var(--gold);
+    background: var(--accent-wash);
+    border-color: var(--amber);
+  }
+  .studio .desk-links button:hover,
+  .studio .bridge-actions button:is(:hover, :focus-visible) {
+    transform: none;
+  }
+  .studio .bridge-actions button svg:first-child {
+    color: var(--amber);
+    filter: none;
+  }
+  .studio .panel:not(.heat, .inspector, .planet-panel, .orbit),
+  .studio
+    :is(
+      .ac-box,
+      .intel-box,
+      .leaders,
+      .session-card,
+      .positions-map,
+      .atlas-board,
+      .peer-desk
+    ) {
+    background: var(--surface);
+    border-color: var(--line);
+    box-shadow: var(--lift);
+  }
+  .studio :is(.panel, dialog) p,
+  .studio .flow-return,
+  .studio .signal-cell {
+    color: var(--copy);
+  }
+  .studio :is(.panel, .ac-box, .intel-box) h2 {
+    letter-spacing: -0.026em;
+    font-weight: 620;
+  }
+  .studio
+    :is(
+      .signal-cell time,
+      .signal-cell small,
+      .pulse small,
+      .flow-controls,
+      .match svg
+    ) {
+    color: var(--sub);
+  }
+  .studio .tape {
+    background: var(--chrome);
+  }
+  .studio .signal-name {
+    color: var(--text);
+  }
+
+  /* Overview: one illuminated surface for capital; quieter, aligned ledgers below. */
+  .studio .flow-hero {
+    background:
+      radial-gradient(ellipse 62% 140% at 0 0, #98451b51, transparent),
+      radial-gradient(ellipse 48% 160% at 75% 115%, #714c2b33, transparent),
+      linear-gradient(112deg, #30251e, #201d1b 56%, #27221e);
+    border-color: #71523c;
+    box-shadow:
+      inset 0 1px #ffe6b71a,
+      0 6px 24px #10090130;
+  }
+  .studio .flow-hero::before {
+    background: radial-gradient(#ffdfa535 0.7px, transparent 1px) center / 13px
+      13px;
+    pointer-events: none;
+  }
+  .studio .flow-value > div:first-child {
+    color: var(--gold);
+    text-transform: uppercase;
+    letter-spacing: 0.115em;
+    font-size: 12px;
+    font-weight: 620;
+  }
+  .studio .flow-value > div:first-child button {
+    width: 40px;
+    height: 40px;
+    color: var(--copy);
+  }
+  .studio .flow-value > strong {
+    font-weight: 600;
+    letter-spacing: -0.052em;
+    color: #fff8ed;
+  }
+  .studio .flow-return span {
+    font-size: max(12px, 0.82em);
+    padding: 4px 8px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, currentColor 26%, transparent);
+  }
+  .studio .capital-source[data-mode="demo"] i {
+    background: var(--copper);
+  }
+  .studio .flow-value .session-jump {
+    border-color: #ffdbac33;
+  }
+  .studio .leaders-head > button,
+  .studio .flow-controls > span {
+    color: var(--text);
+    font-weight: 610;
+    letter-spacing: -0.022em;
+  }
+  .studio :is(.session-jump, .leaders-head) svg,
+  .studio .bridge-focus .session-buttons button:first-child {
+    color: var(--amber);
+  }
+  .studio .flow-members,
+  .studio .flow-members button:first-child {
+    background: var(--raised);
+  }
+  .studio .flow-members {
+    box-shadow: 0 8px 24px #0004;
+    border-color: var(--accent-border);
+  }
+  .studio .leader > span:nth-child(3) {
+    color: var(--sub);
+  }
+  .studio .leader > span:nth-child(3) i,
+  .studio .bridge-focus .session-movers button i,
+  .studio .driver > div,
+  .studio .brief-track,
+  .studio .positions .holding-bar {
+    background: var(--line);
+  }
+  .studio .leader em {
+    background: var(--copper);
+  }
+  .studio .leader.leader-labels {
+    font-weight: 530;
+  }
+  .studio .bridge-focus .session-movers button span {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .studio .bridge-focus .session-movers button i::before {
+    border-color: var(--sub);
+  }
+  .studio .flight-links .ask-meridian,
+  .studio .ma-launch {
+    color: var(--text);
+    font-weight: 600;
+    border-color: #976143;
+    background: linear-gradient(110deg, #52311f, #34251f 60%, #45291f);
+  }
+  .studio .ask-meridian i {
+    background:
+      radial-gradient(circle at 66% 70%, #78351d, transparent 50%),
+      conic-gradient(from 60deg, #fff2bb, #ef8b45, #c36542, #ffb451, #fff2bb);
+    box-shadow:
+      inset 0 0 3px #fff0b9,
+      0 0 14px #ff954038;
+  }
+  .studio :is(.ask-meridian small, .ask-meridian svg, .ma-launch svg) {
+    color: var(--gold);
+  }
+  .studio .ask-meridian small {
+    font-weight: 480;
+  }
+  .studio :is(.home-fold, .all-tools, .bridge-coverage) > summary {
+    min-height: 50px;
+    font-weight: 550;
+    color: var(--copy);
+  }
+  .studio :is(.home-fold, .all-tools, .bridge-coverage) > summary::after {
+    color: var(--amber);
+    background: var(--raised);
+    border-radius: 8px;
+    min-width: 26px;
+    text-align: center;
+  }
+  .studio :is(.home-fold, .all-tools, .bridge-coverage)[open] > summary {
+    color: var(--gold);
+  }
+  .studio .pulse button:last-child,
+  .studio .panel.orbit,
+  .studio .desk > .inspector,
+  .studio .control-deck {
+    background: var(--feature);
+    border-color: var(--line);
+  }
+  .studio .desk .heat {
+    background:
+      linear-gradient(90deg, #f7ce930a 1px, transparent 1px) 50% 0 / 32px 32px,
+      linear-gradient(#f7ce930a 1px, transparent 1px) 50% 0 / 32px 32px,
+      var(--card);
+    border-color: var(--line);
+  }
+  .studio .desk .tile {
+    background:
+      linear-gradient(
+        145deg,
+        rgba(var(--ink), var(--heat)),
+        rgba(var(--ink), 0.07)
+      ),
+      var(--field);
+  }
+  .studio .desk .tile.blue {
+    --ink: 212, 126, 55;
+    --signal: #ffe1ab;
+  }
+  .studio .desk .tile.peer[aria-pressed="true"] {
+    --frame: var(--text);
+  }
+  .studio .desk .tile span {
+    color: var(--text);
+  }
+  .studio .desk .tile:is([aria-pressed="true"], :focus-visible) {
+    box-shadow: inset 0 0 0 2px var(--frame);
+  }
+
+  /* Portfolio. The legend and the tiles share one signed scale, including missing values. */
+  .studio .positions-map {
+    --pm-muted: var(--sub);
+    --pm-aqua: var(--amber);
+    --pm-ground: var(--field);
+    --pm-line: var(--line);
+    color: var(--text);
+  }
+  .studio .positions-map [data-heat="-3"] {
+    background: #a03e39;
+  }
+  .studio .positions-map [data-heat="-2"] {
+    background: #783932;
+  }
+  .studio .positions-map [data-heat="-1"] {
+    background: #522f2a;
+  }
+  .studio .positions-map [data-heat="0"] {
+    background: #504b43;
+  }
+  .studio .positions-map [data-heat="1"] {
+    background: #233f35;
+  }
+  .studio .positions-map [data-heat="2"] {
+    background: #235743;
+  }
+  .studio .positions-map [data-heat="3"] {
+    background: #196d4d;
+  }
+  .studio .positions-map [data-heat="missing"] {
+    background: repeating-linear-gradient(
+      135deg,
+      #302c27 0 4px,
+      #252320 4px 8px
+    );
+    border-color: var(--sub);
+  }
+  .studio .pm-tile:not([data-heat="missing"]),
+  .studio .pm-picker b {
+    color: var(--text);
+  }
+  .studio .pm-tile:has(:checked) {
+    outline: 2px solid var(--text);
+    outline-offset: -3px;
+  }
+  .studio .pm-tile:hover {
+    filter: none;
+    box-shadow: inset 0 0 0 2px var(--amber);
+  }
+  .studio .pm-tile:has(:focus-visible) {
+    outline: 3px solid var(--gold);
+    box-shadow: inset 0 0 0 5px var(--field);
+  }
+  .studio .pm-detail [data-sign="1"] {
+    color: var(--mint);
+  }
+  .studio .pm-detail [data-sign="-1"] {
+    color: var(--red);
+  }
+  .studio .pm-picker {
+    padding-inline: 10px;
+    border: 1px solid #706255;
+    background: var(--field);
+    border-radius: 10px;
+  }
+  .studio .pm-open {
+    color: var(--gold);
+    border: 1px solid var(--accent-border);
+    background: var(--accent-wash);
+    min-height: 40px;
+  }
+  .studio .panel.positions {
+    --holding-accent: var(--amber);
+    --holding-muted: var(--sub);
+    --holding-line: var(--line);
+  }
+  .studio .positions td[data-field]:not([data-field="value"]) {
+    color: var(--copy);
+  }
+  .studio .panel th {
+    background: var(--chrome);
+  }
+  .studio .positions th[aria-sort] {
+    color: var(--amber);
+  }
+  /* These two light green badges specify white initials inline. */
+  .studio .logo:is(.SU, .NVDA) {
+    color: #142014 !important;
+  }
+  .studio
+    :is(
+      .count,
+      .tag,
+      .day-context,
+      .day-coverage span,
+      .peer-strip,
+      .watchlist span
+    ) {
+    background: var(--weak);
+  }
+  .studio :is(.count, .tag) {
+    color: var(--copy);
+  }
+  .studio .positions .count {
+    background: var(--accent-wash);
+    color: var(--gold);
+  }
+  .studio .peer-desk .peer-toggle {
+    background: var(--feature);
+  }
+  .studio .peer-strip i {
+    box-shadow: inset -2px 0 var(--card);
+  }
+  .studio .peer-scenario {
+    background: var(--chrome);
+  }
+
+  /* Dialogs keep their heading and close action in reach while scrolling. */
+  .studio dialog {
+    --inset-dialog: clamp(14px, 4vw, 23px);
+    background: var(--card);
+    border-color: #716050;
+    box-shadow:
+      0 25px 95px #090501a6,
+      inset 0 1px #ffebcf12;
+    scroll-padding-block: 80px 18px;
+    overscroll-behavior: contain;
+  }
+  .studio dialog::backdrop {
+    background: #100c09bf;
+  }
+  .studio dialog:has(.navigator, .section-launcher) {
+    width: min(680px, 96vw);
+  }
+  .studio .dialog-body {
+    padding: 0 var(--inset-dialog) var(--inset-dialog);
+  }
+  .studio .dialog-body > .panel-title:first-child {
+    position: sticky;
+    z-index: 5;
+    top: 0;
+    margin: 0 calc(-1 * var(--inset-dialog)) var(--inset-dialog);
+    padding: 12px var(--inset-dialog);
+    background: linear-gradient(100deg, #382a21, var(--card) 76%);
+    border-color: #5b4939;
+  }
+  .studio .dialog-body > .panel-title h2 {
+    font-size: clamp(20px, 4vw, 24px);
+  }
+  .studio .dialog-body > .panel-title .icon {
+    min-width: 42px;
+    min-height: 42px;
+    background: var(--weak);
+    border: 1px solid #685744;
+    border-radius: 12px;
+    color: var(--text);
+  }
+  .studio .section-launcher small {
+    line-height: 1.4;
+  }
+  .studio .dialog-body .tabs {
+    flex-wrap: wrap;
+  }
+  .studio .dialog-body .tabs button {
+    flex: 1 0 auto;
+    min-height: 40px;
+    border-radius: 9px;
+  }
+  .studio label:not(.pm-tile, .pm-picker) {
+    color: var(--copy);
+  }
+  .studio
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="range"]),
+      textarea,
+      select
+    ):not(
+      .quick *,
+      .query-line *,
+      .select-mini *,
+      .navigator form *,
+      .board-controls input
+    ),
+  .studio
+    :is(
+      .upload,
+      .quick,
+      .select-mini,
+      .query-line,
+      .explore-search,
+      .board-controls label
+    ),
+  .studio .positions .filters :is(.quick, .holding-direction) {
+    background-color: var(--field);
+    border-color: var(--field-line);
+    border-radius: 10px;
+    color: var(--text);
+  }
+  .studio :is(.query-line, .quick, .navigator form, .board-controls) input {
+    background: transparent;
+    color: var(--text);
+  }
+  .studio :is(input, textarea)::placeholder {
+    color: #b9aa98;
+    opacity: 1;
+  }
+  .studio :is(input, select, textarea) {
+    caret-color: var(--amber);
+  }
+  .studio
+    :is(.fields, .filters, .dialog-body form)
+    :is(input:not([type]), select, input[type="date"]) {
+    min-height: 42px;
+  }
+  .studio .upload {
+    background: var(--chrome);
+    padding: 18px;
+    line-height: 1.5;
+  }
+  .studio
+    :is(
+      .navigator form,
+      .query-line,
+      .quick,
+      .board-controls label
+    ):focus-within {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  .studio
+    :is(.navigator form, .query-line, .quick, .board-controls label)
+    input:focus-visible {
+    outline: none;
+  }
+  .studio .execution-preview {
+    background: var(--feature);
+    border-color: var(--accent-border);
+  }
+  .studio .navigator form {
+    background: var(--field);
+    border-color: var(--accent-border);
+    box-shadow: inset 0 1px 3px #110b064d;
+    color: var(--text);
+    gap: 10px;
+  }
+  .studio .navigator form svg {
+    color: var(--gold);
+    filter: none;
+  }
+  .studio .navigator form button {
+    background: var(--accent-wash);
+  }
+  .studio .navigator small:not(.ma-warning, .iv-limit, [role="alert"]),
+  .studio .analyst-note :is(.an-limit, .an-byline small) {
+    color: var(--sub);
+  }
+  .studio
+    :is(
+      .ma-top,
+      .ma-running,
+      .ma-answer strong,
+      .ma-results b,
+      .iv-heading,
+      .iv-lens
+    ),
+  .studio :is(.ma-results, .navigator > details, .rotation-desk) summary,
+  .studio .team-stage article small:first-child,
+  .studio .cm-heading div small,
+  .studio .cm-checks strong {
+    color: var(--gold);
+  }
+  .studio :is(.ma-results, .brief-answer, .brief-detail, .iv-panel) p,
+  .studio .analyst-note {
+    line-height: 1.62;
+    color: var(--copy);
+  }
+  .studio .ma-results > details,
+  .studio .analyst-note .an-fold {
+    border-color: var(--line);
+  }
+  .studio
+    :is(
+      .team-stage,
+      .ma-plan,
+      .ma-answer,
+      .ma-running,
+      .analyst-note,
+      .iv-answer,
+      .rt-overview
+    ) {
+    border-color: #69513d;
+    background: var(--feature);
+    box-shadow: var(--lift);
+  }
+  .studio
+    :is(
+      .cm-checks,
+      .cr-room,
+      .tl-monitor,
+      .iv-panel,
+      .iv-card,
+      .rt-grid > *,
+      .brief-mixer
+    ) {
+    background: var(--chrome);
+    border-color: var(--line);
+  }
+  .studio .iv-grid {
+    background: var(--line);
+    border-color: var(--line);
+  }
+  .studio .iv-grid > div {
+    background: var(--card);
+  }
+  .studio .cm-track {
+    background:
+      repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 25%),
+      var(--field);
+  }
+  .studio .cm-track b {
+    background: linear-gradient(90deg, #348762, var(--mint));
+  }
+  .studio .cm-track b.cm-down {
+    background: linear-gradient(90deg, var(--red), #a5463d);
+  }
+  .studio .bm-channels {
+    background:
+      repeating-linear-gradient(0deg, transparent 0 24px, #ffc9891a 24px 25px)
+        center / 100% 101px no-repeat,
+      var(--field);
+    border-color: var(--line);
+  }
+  .studio .bm-meter::before {
+    background: var(--weak);
+  }
+  .studio .bm-meter i {
+    background: linear-gradient(
+      0deg,
+      color-mix(in srgb, currentColor 48%, var(--field)),
+      currentColor
+    );
+  }
+  .studio .bm-channels button {
+    --beam: var(--copper);
+    color: var(--copy);
+  }
+  .studio .bm-channels button:nth-child(2) {
+    --beam: #a1c6fa;
+  }
+  .studio .bm-channels button:nth-child(3) {
+    --beam: var(--gold);
+  }
+  .studio .bm-channels button:nth-child(4) {
+    --beam: #d4baff;
+  }
+  .studio .bm-channels button:nth-child(5) {
+    --beam: var(--mint);
+  }
+
+  /* Research desks: retain the individual scales, plots, legends and moving parts. */
+  .studio .intel {
+    --sky: var(--gold);
+    --haze: #99552e;
+  }
+  .studio .intel-night {
+    --sky: #ffc0a4;
+    --haze: #803f41;
+  }
+  .studio .intel-hero {
+    color: var(--text);
+    background:
+      radial-gradient(ellipse 70% 60% at 75% 102%, var(--haze), transparent),
+      var(--surface);
+  }
+  .studio .intel-glass {
+    background: linear-gradient(145deg, #544032, #29221f 60%, #3d2f29);
+  }
+  .studio .intel-nav button {
+    background: var(--chrome);
+  }
+  .studio .thesis-deck {
+    background: radial-gradient(ellipse at 50% 40%, #8b4a255c, transparent 68%);
+  }
+  .studio :is(.td-back, .td-face) {
+    border-color: #9a7150;
+    box-shadow:
+      inset 0 1px #ffe2c13d,
+      0 12px 26px #0005;
+    background: linear-gradient(145deg, #493021, #281e19);
+  }
+  .studio .td-face {
+    background:
+      linear-gradient(110deg, transparent 24%, #ffddae17 50%, transparent 74%)
+        calc(50% - var(--slide) * 100%) 0 / 190% 100%,
+      radial-gradient(ellipse at 90% 0, #97552c57, transparent 60%),
+      var(--card);
+  }
+  .studio
+    :is(
+      .td-meta,
+      .td-company,
+      .td-body > small,
+      .td-prices small,
+      .td-limits,
+      .intel-hero small
+    ) {
+    color: var(--copy);
+  }
+  .studio .td-rail {
+    background: var(--line);
+  }
+  .studio .replay-screen {
+    background:
+      linear-gradient(#f9d7a713 1px, transparent 1px) 0 0 / 100% 20%,
+      linear-gradient(90deg, #f9d7a713 1px, transparent 1px) 0 0 / 10% 100%,
+      var(--field);
+  }
+  .studio .replay-events > div {
+    border-color: var(--copper);
+    background: var(--raised);
+  }
+  .studio
+    :is(
+      .replay-controls span,
+      .replay-modes button,
+      .vp-heading b,
+      .tv-launch p,
+      .day-line small
+    ) {
+    color: var(--copy);
+  }
+  .studio .panel.macro-scope {
+    --ms-line: var(--line);
+  }
+  .studio .mi-legs label,
+  .studio .orbit .allocation-foot > div {
+    background: var(--chrome);
+  }
+  .studio
+    :is(
+      .rl-grid,
+      .trajectory,
+      .vp-stage,
+      .fact-map,
+      .source-checks > div,
+      .stress-field
+    ) {
+    background:
+      radial-gradient(ellipse at 80% 0, #895e3526, transparent 66%),
+      var(--field);
+    border-color: var(--line);
+  }
+  .studio
+    :is(
+      .ms-detail,
+      .sf-inputs span,
+      .market-stats,
+      .td-meta > b,
+      .td-prices,
+      .study-values div
+    ) {
+    background: var(--field);
+    border-color: var(--line);
+  }
+  .studio .sensitivity-grid button:not(.green, .red) {
+    background: var(--weak);
+  }
+  .studio .sensitivity-grid button.green {
+    background: #193b2e;
+  }
+  .studio .sensitivity-grid button.red {
+    background: #492823;
+  }
+  .studio .tv-launch {
+    background:
+      repeating-radial-gradient(
+        ellipse at center,
+        #ffe2b510 0 1px,
+        transparent 1px 26px
+      ),
+      radial-gradient(ellipse, #493322, var(--field) 75%);
+  }
+  .studio .chart-desk .panel.tv-profile {
+    background: var(--feature);
+    border-color: var(--line);
+  }
+  .studio .planet-panel {
+    border-color: var(--line);
+    background:
+      radial-gradient(ellipse at 50% 50%, #92613d46, transparent 66%),
+      radial-gradient(1px 1px at 8px 13px, #ffe6bda6, transparent) 0 0 / 59px
+        71px,
+      radial-gradient(1px 1px at 5px 5px, #ffc09477, transparent) 0 0 / 43px
+        37px,
+      #141211;
+  }
+  .studio .planet-orbit {
+    border-color: #ffcd8954;
+    box-shadow:
+      0 0 0 8px #ffd29708,
+      0 0 0 16px #ffd29705;
+  }
+  .studio .mt-route {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .studio .mt-route button {
+    --station: var(--amber);
+    color: var(--copy);
+  }
+  .studio
+    .mt-route
+    button:is(
+      :nth-of-type(2),
+      :nth-of-type(3),
+      :nth-of-type(5),
+      :nth-of-type(6)
+    ) {
+    --station: #adcfbb;
+  }
+  .studio .mt-route > svg {
+    stroke: var(--amber);
+  }
+  .studio .mt-route path + path {
+    stroke: #adcfbb;
+  }
+  .studio .mt-route button span {
+    background: var(--chrome);
+    box-shadow: 0 0 0 2px var(--card);
+  }
+  .studio .mt-signal {
+    background: #ffc28626;
+    border-color: var(--amber);
+    box-shadow: 0 0 14px #ffc28644;
+  }
+  .studio .mt-route button[aria-current],
+  .studio .mt-destination b {
+    color: var(--gold);
+  }
+
+  /* Shared choices. Only navigation and view controls, never chart points or financial tags. */
+  .studio
+    :is(
+      .view-toggle,
+      .flow-controls > div,
+      .leaders-head > div,
+      .pm-switch,
+      .peer-toolbar > div,
+      .measure,
+      .orbit-switch,
+      .holding-metrics,
+      .bce-views,
+      .mi-switch,
+      .study-tabs,
+      .vp-switch,
+      .replay-modes,
+      .rt-picks
+    ) {
+    background: var(--field);
+    border-color: var(--line);
+    box-shadow: inset 0 0 0 1px #ffe3bc12;
+  }
+  .studio :is(.flow-controls, .leaders-head) > div,
+  .studio .view-toggle {
+    border-radius: 12px;
+  }
+  .studio :is(.flow-controls, .leaders-head) > div button,
+  .studio .view-toggle button {
+    min-height: 34px;
+    border-radius: 9px;
+    font-weight: 560;
+  }
+  .studio :is(.measure, .desk-modes, .sim-scope, .vp-switch) button {
+    color: var(--sub);
+  }
+  .studio
+    :is(
+      .ma-options,
+      .iv-modes,
+      .suggestions,
+      .cm-desks,
+      .cr-desks,
+      .analyst-prompts,
+      .ticker-matches,
+      .control-links,
+      .bm-readout,
+      .focus-actions,
+      .td-controls,
+      .atlas-areas,
+      .atlas-exposure,
+      .globe-buttons,
+      .board-pages,
+      .board-heading,
+      .ms-strip,
+      .ms-base,
+      .ms-limits,
+      .trajectory-presets,
+      .sf-nodes,
+      .stress-presets,
+      .replay-controls
+    )
+    button,
+  .studio :is(.td-preview, .tv-size, .tl-paths div, .planet-legend, .go-board),
+  .studio .vp-cards button[aria-pressed="false"] {
+    background: var(--raised);
+    border-color: #635548;
+    color: var(--copy);
+    box-shadow: none;
+  }
+  .studio
+    :is(.thesis-strip, .flow-tabs, .cash-strip)
+    button:not([aria-pressed="true"]) {
+    background: var(--chrome);
+    color: var(--copy);
+  }
+  .studio
+    :is(
+      .view-toggle,
+      .flow-controls,
+      .leaders-head,
+      .pm-switch,
+      .peer-toolbar,
+      .holding-metrics,
+      .measure,
+      .sim-scope,
+      .desk-modes,
+      .orbit-switch,
+      .bce-views,
+      .mi-switch,
+      .study-tabs,
+      .vp-switch,
+      .replay-modes,
+      .rt-picks,
+      .ma-options,
+      .iv-modes,
+      .cm-desks,
+      .cr-desks,
+      .ms-strip,
+      .atlas-areas,
+      .trajectory-presets,
+      .stress-presets,
+      .thesis-strip,
+      .flow-tabs,
+      .cash-strip
+    )
+    button[aria-pressed="true"],
+  .studio .ranges button.selected,
+  .studio .tabs button.selected,
+  .studio .estimate-row.selected,
+  .studio .focus-actions button:first-child {
+    color: var(--gold);
+    background: var(--accent-wash);
+    border-color: var(--accent-border);
+    box-shadow: inset 0 0 0 1px #ffbd6e52;
+  }
+  .studio .mt-route button[aria-current] span,
+  .studio .td-controls .td-edit,
+  .studio .replay-controls button:nth-child(2) {
+    background: var(--amber);
+    color: var(--on-amber);
+    border-color: var(--gold);
+  }
+  .studio .panel tbody tr:is(:hover, :focus-within),
+  .studio .panel :is(.driver, .journal, .thesis, .estimate-row, .news):hover,
+  .studio .leaders button.leader:hover,
+  .studio :is(.tape button, .peer-row, .match, .nav-example, .day-line):hover,
+  .studio .match:focus-visible {
+    background: var(--weak);
+  }
+  .studio .primary:hover:enabled,
+  .studio a.primary:hover {
+    color: var(--on-amber);
+    background: var(--gold);
+  }
+  .studio .secondary:hover:enabled,
+  .studio .tools :is(.icon, .search):hover,
+  .studio .atlas button:not(:disabled):hover,
+  .studio
+    .bridge-focus
+    :is(.flight-links, .session-buttons)
+    button:enabled:hover,
+  .studio
+    :is(
+      .desk-links,
+      .bridge-actions,
+      .section-launcher,
+      .ma-options,
+      .iv-modes,
+      .cm-desks,
+      .cr-desks,
+      .suggestions,
+      .ticker-matches,
+      .control-links,
+      .analyst-prompts
+    )
+    button:enabled:hover {
+    border-color: var(--amber);
+    background: var(--accent-wash);
+    color: var(--text);
+  }
+}
+
+@media screen and (min-width: 1100px) {
+  .studio .studio-nav {
+    background:
+      linear-gradient(170deg, #39291c66, transparent 30%), var(--chrome);
+    scrollbar-color: #635244 transparent;
+  }
+  .studio .studio-nav nav {
+    gap: 3px;
+  }
+  .studio .studio-nav nav button:not(.more),
+  .studio .studio-bottom button {
+    color: var(--copy);
+  }
+  .studio .studio-nav nav button:not(.more) {
+    height: clamp(34px, calc((100dvh - 352px) / 13), 48px);
+  }
+  .studio:not(.rail-closed) .nav-group {
+    color: #c1a687;
+    padding: 15px 14px 6px;
+    font-size: 10.5px;
+    letter-spacing: 0.15em;
+  }
+  .studio .studio-nav nav button.active {
+    background: linear-gradient(102deg, #604027, #3d2d1f);
+    box-shadow:
+      inset 3px 0 var(--amber),
+      inset 0 0 0 1px #ffca8b21;
+    color: var(--gold);
+    font-weight: 640;
+  }
+  .studio .studio-nav nav button:not(.active):hover,
+  .studio .studio-bottom button:hover {
+    background: var(--weak);
+  }
+  .studio .studio-bottom {
+    gap: 5px;
+    padding-top: 10px;
+  }
+  .studio .studio-bottom button:last-child {
+    background: var(--raised);
+    border-color: #5a4e42;
+    color: var(--text);
+  }
+  .studio .studio-bottom button svg:first-child {
+    color: var(--amber);
+  }
+  .studio .studio-nav nav button b {
+    background: #693b26;
+    color: #ffdcad;
+  }
+}
+
+@media screen and (min-width: 651px) and (max-width: 1099px) {
+  html {
+    scroll-padding-block-start: calc(115px + env(safe-area-inset-top));
+  }
+  .studio .studio-nav nav {
+    gap: 7px;
+    padding-block: 4px;
+  }
+  .studio .studio-nav nav button:not(.more) {
+    padding: 0 11px;
+    border: 0;
+    flex: none;
+  }
+  .studio .page-heading .title {
+    flex-direction: column;
+    align-items: start;
+    gap: 3px;
+  }
+  .studio .page-heading .book {
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+  }
+}
+
+@media screen and (max-width: 650px) {
+  html {
+    scroll-padding-block: calc(60px + env(safe-area-inset-top))
+      calc(74px + env(safe-area-inset-bottom));
+  }
+  .studio .studio-nav nav {
+    background: #211d19fa;
+    box-shadow: 0 -5px 24px #0e09054d;
+    border-top-color: #544639;
+    letter-spacing: -0.018em;
+  }
+  .studio .studio-nav nav button.active {
+    background: none;
+  }
+  .studio .studio-nav nav button.active svg {
+    background: var(--amber);
+    color: var(--on-amber);
+    stroke-width: 2;
+  }
+  .studio .tools .search,
+  .studio .tools .data-health,
+  .studio .page-heading .book {
+    background: transparent;
+    border: none;
+  }
+  .studio .tools .data-health {
+    padding-inline: 8px;
+    color: var(--amber);
+  }
+  .studio .page-heading {
+    padding-block: 13px 12px;
+  }
+  .studio .page-heading h1 {
+    font-size: clamp(20px, 6.25vw, 28px);
+  }
+  .studio .page-heading .book {
+    min-height: 30px;
+    font-size: 12px;
+    color: var(--sub);
+  }
+  .studio .actions .primary {
+    border-radius: 13px;
+  }
+  .studio .actions .primary svg {
+    width: 21px;
+    height: 21px;
+  }
+  .studio .flow-hero {
+    border-radius: 17px;
+  }
+  .studio .flow-value > div:first-child {
+    font-size: 11px;
+  }
+  .studio .flow-controls > div button,
+  .studio .leaders-head > div button,
+  .studio .view-toggle button,
+  .studio .pm-switch button {
+    min-height: 38px;
+  }
+  .studio .flow-docks button,
+  .studio .capital-source {
+    min-height: 40px;
+  }
+  .studio .dialog-body > .panel-title:first-child {
+    padding-block: 8px;
+  }
+  .studio .dialog-body > .panel-title .icon,
+  .studio .navigator form button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .studio .dialog-body :is(.primary, .secondary, .tabs button),
+  .studio .bridge-focus .session-buttons button,
+  .studio .ma-panel button,
+  .studio .pm-open {
+    min-height: 44px;
+  }
+  .studio
+    :is(.dialog-body, .filters, .panel, .atlas, .team-stage)
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="range"]),
+      select,
+      textarea
+    ) {
+    font-size: 16px;
+  }
+}
