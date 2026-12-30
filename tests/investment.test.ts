@@ -99,6 +99,31 @@ test('bilanci incoerenti, cambio valuta, banche e serie non rettificate non prod
   r.isin = 'CH0012221716'
   assert.equal((await investigateCompany(item, services, signal)).finding.observations.length, 0)
 })
+test('in assenza di bilanci verifica lo storico del portafoglio; non unisce ISIN discordanti dal Radar', async (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const item = target()
+  item.series!.isin = 'CH0012221716'
+  const run = async () => (await investigateCompany(item, services, signal)).finding
+  assert.equal((await run()).observations.length, 0)
+  delete item.series!.isin
+  delete item.accounts
+  const match = { code, isin, currency: 'EUR' }
+  let lookup = [match]
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) =>
+    JSON.parse(String(init.body)).action === 'lookup'
+      ? Response.json(lookup)
+      : Response.json({}, { status: 404 }),
+  )
+  assert.match(evidenceOf(await run()).facts, /Volatilità annua/)
+  for (lookup of [
+    [],
+    [match, match],
+    [{ ...match, currency: 'USD' }],
+    [{ ...match, isin: 'CH0012221716' }],
+  ]) {
+    assert.equal((await run()).observations.length, 0)
+  }
+})
 test('consenso e scheda per codice: domanda, rotazioni, fonti, limiti; rifiuta risposte incomplete o scambiate', async (t) => {
   t.mock.method(Date, 'now', () => now)
   const requests: Research[] = []

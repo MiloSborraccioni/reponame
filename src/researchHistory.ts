@@ -8,6 +8,7 @@ import { canRecover, preferEuler } from './sourcePriority.ts'
 
 export type HistorySeries = {
   code: string
+  isin?: string
   history: ChartBar[]
   basis: 'close' | 'adjusted'
   source?: 'EODHD' | 'Eulerpool' | 'SIX'
@@ -37,6 +38,7 @@ export async function researchHistory(
     signal.throwIfAborted()
     try {
       let bars: ChartBar[]
+      let verifiedIsin: string | undefined
       let basis: HistorySeries['basis'] = 'adjusted'
       if (euler) {
         const data = await marketData<HistorySeries & { isin: string; currency: string }>(
@@ -53,6 +55,7 @@ export async function researchHistory(
           throw new HistoryConflict('Verifica ISIN, valuta e listino prima di analizzare lo storico.')
         if (data.basis !== 'adjusted' && data.basis !== 'close')
           throw new MarketError('Rettifiche non verificate.', 422)
+        verifiedIsin = data.isin
         basis = data.basis
         bars = data.history
       } else bars = await marketData<Bar[]>({ action: 'history', code }, signal)
@@ -78,7 +81,7 @@ export async function researchHistory(
           history.length >= previous.length * 0.95 &&
           (best?.basis === 'close' || end > previous.at(-1)!.date || history.length > previous.length))
       )
-        best = { code, history, source, basis }
+        best = { code, history, source, basis, ...(verifiedIsin && { isin: verifiedIsin }) }
       if (basis === 'adjusted' && end === last && history.length >= 1000) break
     } catch (error) {
       signal.throwIfAborted()

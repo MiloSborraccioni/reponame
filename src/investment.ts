@@ -12,10 +12,11 @@ import {
   reportingCurrency,
   statementIssuer,
   validCode,
+  type ListingMatch,
   type Period,
   type Report,
 } from './market.ts'
-import { MarketError, paceAnalysis } from './marketData.ts'
+import { marketData, MarketError, paceAnalysis } from './marketData.ts'
 import { reportIdentity, sectorModel, validPeriodDates } from './opportunityReview.ts'
 import { conflict } from './reconciliation.ts'
 import { HistoryConflict, researchHistory, type HistorySeries } from './researchHistory.ts'
@@ -232,7 +233,7 @@ export async function investigateCompany(target: Target, services: Services, sig
   signal.throwIfAborted()
   if (!validCode(code) || (isin && !validIsin(isin))) return reject()
   let stop = false
-  let identity = isin
+  let verifiedIsin: string | undefined
   try {
     const accounts = target.accounts ?? (await prioritizedReport(code, services, signal))
     signal.throwIfAborted()
@@ -246,7 +247,7 @@ export async function investigateCompany(target: Target, services: Services, sig
       (accounts.pair && accounts.pair.base.isin !== accounts.pair.other.isin)
     )
       return { ...reject(), stop }
-    identity = r.isin
+    verifiedIsin = r.isin ?? undefined
     fundamentals(f, accounts, marketDate(code, Date.now()))
   } catch (e) {
     signal.throwIfAborted()
@@ -255,11 +256,28 @@ export async function investigateCompany(target: Target, services: Services, sig
   }
   if (!stop)
     try {
+      const identity = verifiedIsin ?? isin
       const series = target.series ?? (await researchHistory(code, services, signal, identity))
       signal.throwIfAborted()
       stop = !!series.stopped
-      if (!f.profile && series.source === 'EODHD' && isin)
-        f.limits.push('Storico del codice, senza riscontro indipendente dell’ISIN.')
+      if (series.code !== code || (series.isin && identity && series.isin !== identity))
+        return { ...reject(), stop }
+      if (isin && !verifiedIsin && !series.isin) {
+        // An EODHD price series alone cannot establish a position's identity.
+        if (stop || !services.market) return { ...reject(), stop }
+        const matches = await marketData<ListingMatch[]>(
+          { action: 'lookup', query: code.split('.')[0] },
+          signal,
+        )
+        signal.throwIfAborted()
+        const exact = matches.filter((m) => m.code === code)
+        if (
+          exact.length !== 1 ||
+          exact[0].isin !== isin ||
+          exact[0].currency !== (code.endsWith('.US') ? 'USD' : 'EUR')
+        )
+          return reject()
+      }
       market(f, series, Date.now())
     } catch (e) {
       signal.throwIfAborted()
